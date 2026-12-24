@@ -1,0 +1,811 @@
+// =========================================================================
+// BRAWLKUY / GETAMPED V2 — ANIME-INSPIRED SKINS & 3D HEADGEAR BUILDER
+// Copyright-safe original shonen homage skins + modular 3D chibi sculpts.
+// Zero external imports: pass `THREE` into `buildAnimeHeadgear(...)`.
+// =========================================================================
+
+/**
+ * 12 distinct anime-inspired homage skins.
+ * Matches `main.js` / `scene3d.js` palette schema (`id, name, main, sub, trim, skin, hair`)
+ * plus rich shop & 3D visual metadata (`headGearOverride, capeColor, auraColor,
+ * price, currency, rarity, desc, iconTag, starter`).
+ */
+export const ANIME_SKINS = [
+  // ── STARTER FREE SKINS (4) ──────────────────────────────────────────────
+  {
+    id: 'crimson',
+    name: 'Crimson Striker',
+    main: '#ef4444',
+    sub: '#1e293b',
+    trim: '#fbbf24',
+    skin: '#fdd5b1',
+    hair: '#1e1b2e',
+    headGearOverride: null,
+    capeColor: null,
+    auraColor: null,
+    price: 0,
+    currency: 'coins',
+    rarity: 'Common',
+    desc: 'Gi bela diri merah klasik dengan sabuk emas dan rambut gelap runcing.',
+    iconTag: '🔥',
+    starter: true
+  },
+  {
+    id: 'cobalt',
+    name: 'Cobalt Pulse',
+    main: '#3b82f6',
+    sub: '#0f172a',
+    trim: '#38bdf8',
+    skin: '#f5cfa8',
+    hair: '#1e1b4b',
+    headGearOverride: null,
+    capeColor: null,
+    auraColor: null,
+    price: 0,
+    currency: 'coins',
+    rarity: 'Common',
+    desc: 'Jaket tempur biru elektrik dengan aksen garis sian berkilau.',
+    iconTag: '⚡',
+    starter: true
+  },
+  {
+    id: 'emerald',
+    name: 'Emerald Gale',
+    main: '#10b981',
+    sub: '#1e293b',
+    trim: '#bef264',
+    skin: '#fed7aa',
+    hair: '#14532d',
+    headGearOverride: null,
+    capeColor: null,
+    auraColor: null,
+    price: 0,
+    currency: 'coins',
+    rarity: 'Common',
+    desc: 'Setelan ninja angin giok dengan aksen hijau limau lincah.',
+    iconTag: '🌪️',
+    starter: true
+  },
+  {
+    id: 'amber',
+    name: 'Amber Titan',
+    main: '#f59e0b',
+    sub: '#292524',
+    trim: '#fef08a',
+    skin: '#f6c89f',
+    hair: '#451a03',
+    headGearOverride: null,
+    capeColor: null,
+    auraColor: null,
+    price: 0,
+    currency: 'coins',
+    rarity: 'Common',
+    desc: 'Zirah ksatria keemasan tangguh berbalut trim kuning cerah.',
+    iconTag: '🛡️',
+    starter: true
+  },
+
+  // ── ANIME HOMAGE COLLECTION (8) ─────────────────────────────────────────
+  {
+    id: 'shinobi',
+    name: 'Orange Shinobi',
+    main: '#f97316',
+    sub: '#0f172a',
+    trim: '#38bdf8',
+    hair: '#facc15',
+    skin: '#fdd5b1',
+    headGearOverride: 'shinobi',
+    capeColor: null,
+    auraColor: null,
+    price: 250,
+    currency: 'coins',
+    rarity: 'Epic',
+    desc: 'Rambut emas runcing, ikat kepala pelat besi shinobi & jumpsuit oranye-hitam!',
+    iconTag: '🌀',
+    starter: false
+  },
+  {
+    id: 'pirate',
+    name: 'Straw Captain',
+    main: '#dc2626',
+    sub: '#2563eb',
+    trim: '#facc15',
+    hair: '#111827',
+    skin: '#f6c89f',
+    headGearOverride: 'strawhat',
+    capeColor: null,
+    auraColor: null,
+    price: 300,
+    currency: 'coins',
+    rarity: 'Epic',
+    desc: 'Topi jerami emas lebar berpita merah ikonik, rompi merah & sabuk kuning!',
+    iconTag: '👒',
+    starter: false
+  },
+  {
+    id: 'saiyan',
+    name: 'Turtle Master Gi',
+    main: '#ea580c',
+    sub: '#1d4ed8',
+    trim: '#38bdf8',
+    hair: '#fde047',
+    skin: '#f5cfa8',
+    headGearOverride: 'superspikes',
+    capeColor: null,
+    auraColor: '#fde047',
+    price: 350,
+    currency: 'coins',
+    rarity: 'Legendary',
+    desc: 'Rambut super runcing keemasan menyala, aura ki emas, gi oranye & sabuk biru!',
+    iconTag: '💥',
+    starter: false
+  },
+  {
+    id: 'onepunch',
+    name: 'Caped Baldy',
+    main: '#facc15',
+    sub: '#dc2626',
+    trim: '#ffffff',
+    hair: '#fdd5b1',
+    skin: '#fdd5b1',
+    headGearOverride: 'bald',
+    capeColor: '#f8fafc',
+    auraColor: null,
+    price: 350,
+    currency: 'coins',
+    rarity: 'Legendary',
+    desc: 'Kepala botak chibi berkilau, kostum pahlawan kuning, sarung merah & jubah putih berkibar!',
+    iconTag: '🥊',
+    starter: false
+  },
+  {
+    id: 'reaper',
+    name: 'Hollow Blade',
+    main: '#0f172a',
+    sub: '#f8fafc',
+    trim: '#ef4444',
+    hair: '#f97316',
+    skin: '#fde2c4',
+    headGearOverride: 'spiky',
+    capeColor: null,
+    auraColor: null,
+    price: 300,
+    currency: 'coins',
+    rarity: 'Epic',
+    desc: 'Rambut runcing oranye menyala dengan haori hitam-putih & selempang merah!',
+    iconTag: '⚔️',
+    starter: false
+  },
+  {
+    id: 'slayer',
+    name: 'Checkered Demon',
+    main: '#10b981',
+    sub: '#0f172a',
+    trim: '#f43f5e',
+    hair: '#7f1d1d',
+    skin: '#fdd5b1',
+    headGearOverride: 'headband',
+    capeColor: null,
+    auraColor: null,
+    price: 300,
+    currency: 'coins',
+    rarity: 'Epic',
+    desc: 'Haori petarung zamrud-hitam dengan rambut merah tua & ikat kepala tempur!',
+    iconTag: '🌊',
+    starter: false
+  },
+  {
+    id: 'sakura',
+    name: 'Sakura Striker',
+    main: '#f472b6',
+    sub: '#1e1b4b',
+    trim: '#fef08a',
+    hair: '#f9a8d4',
+    skin: '#fde2c4',
+    headGearOverride: null,
+    capeColor: null,
+    auraColor: null,
+    price: 350,
+    currency: 'coins',
+    rarity: 'Epic',
+    desc: 'Kostum petarung kelopak sakura merah muda dengan trim emas lembut!',
+    iconTag: '🌸',
+    starter: false
+  },
+  {
+    id: 'goldking',
+    name: 'Golden Champion',
+    main: '#facc15',
+    sub: '#1e1b4b',
+    trim: '#ffffff',
+    hair: '#fef08a',
+    skin: '#f5cfa8',
+    headGearOverride: null,
+    capeColor: '#f59e0b',
+    auraColor: '#fde047',
+    price: 30,
+    currency: 'gems',
+    rarity: 'Legendary',
+    desc: 'Zirah juara emas eksklusif berhiaskan jubah raja & aura keemasan menyala!',
+    iconTag: '👑',
+    starter: false
+  }
+];
+
+/**
+ * Lookup map of all anime skins keyed by `id`.
+ */
+export const ANIME_SKIN_MAP = Object.freeze(
+  ANIME_SKINS.reduce((acc, skin) => {
+    acc[skin.id] = skin;
+    return acc;
+  }, {})
+);
+
+// =========================================================================
+// 3D ANIME HEADGEAR, HERO CAPE & ENERGY AURA BUILDER
+// =========================================================================
+
+/**
+ * Adds a standard chibi hair cap if one is not already present in `headGroup`.
+ */
+function ensureHairTop(THREE, headGroup, hairMat, height = 5.2, y = 7.2) {
+  if (headGroup.children.length > 1) return;
+  const hairTop = new THREE.Mesh(new THREE.BoxGeometry(18.6, height, 17.6), hairMat);
+  hairTop.position.set(0, y, -0.5);
+  hairTop.castShadow = true;
+  hairTop.name = 'anime_hair_top';
+  headGroup.add(hairTop);
+}
+
+/**
+ * Builds the Orange Shinobi spiky golden hair + metallic forehead-plate headband.
+ */
+function buildShinobiHeadgear(THREE, headGroup, pal, hairMat, toon, glossy) {
+  ensureHairTop(THREE, headGroup, hairMat, 4.8, 7.1);
+
+  const g = new THREE.Group();
+  g.name = 'anime_shinobi_headband';
+
+  // Multi-directional golden shinobi hair spikes
+  const crownSpikes = [
+    { pos: [0, 12.1, 0.8],     rot: [-0.15, 0, 0],     r: 4.0, h: 9.6 },
+    { pos: [-5.4, 11.4, 0.4],  rot: [-0.12, 0, 0.34],  r: 3.6, h: 8.8 },
+    { pos: [5.4, 11.4, 0.4],   rot: [-0.12, 0, -0.34], r: 3.6, h: 8.8 },
+    { pos: [-8.0, 8.8, -0.6],  rot: [-0.1, 0, 0.72],   r: 3.0, h: 7.4 },
+    { pos: [8.0, 8.8, -0.6],   rot: [-0.1, 0, -0.72],  r: 3.0, h: 7.4 },
+    { pos: [-4.4, 10.6, -5.0], rot: [-0.48, 0, 0.22],  r: 3.5, h: 8.4 },
+    { pos: [4.4, 10.6, -5.0],  rot: [-0.48, 0, -0.22], r: 3.5, h: 8.4 },
+    { pos: [0, 10.2, -6.4],    rot: [-0.62, 0, 0],     r: 3.9, h: 8.6 }
+  ];
+  for (const s of crownSpikes) {
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(s.r, s.h, 7), hairMat);
+    spike.position.set(s.pos[0], s.pos[1], s.pos[2]);
+    spike.rotation.set(s.rot[0], s.rot[1], s.rot[2]);
+    spike.castShadow = true;
+    g.add(spike);
+  }
+
+  // Cheek-framing golden side bangs peeking beneath the headband
+  for (const side of [-1, 1]) {
+    const bang = new THREE.Mesh(new THREE.ConeGeometry(2.2, 6.2, 6), hairMat);
+    bang.position.set(side * 8.4, 2.2, 5.8);
+    bang.rotation.set(0.18, 0, side * -2.85);
+    bang.castShadow = true;
+    g.add(bang);
+  }
+
+  // Navy/black shinobi cloth headband wrapping the forehead
+  const clothMat = toon(pal.sub || '#0f172a');
+  const band = new THREE.Mesh(new THREE.BoxGeometry(19.2, 3.6, 18.2), clothMat);
+  band.position.set(0, 4.7, 0);
+  band.castShadow = true;
+  g.add(band);
+
+  // Gleaming brushed-steel metal forehead plate
+  const plateMat = glossy('#cbd5e1', 0.85, 0.18);
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(10.6, 3.0, 1.3), plateMat);
+  plate.position.set(0, 4.7, 9.15);
+  plate.castShadow = true;
+  g.add(plate);
+
+  // Rivets & etched stylized village crest bar on the metal plate
+  const darkMetal = glossy('#334155', 0.75, 0.25);
+  for (const rx of [-4.2, 4.2]) {
+    for (const ry of [5.4, 4.0]) {
+      const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), darkMetal);
+      rivet.position.set(rx, ry, 9.85);
+      g.add(rivet);
+    }
+  }
+  const crestRing = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.22, 6, 14), darkMetal);
+  crestRing.position.set(0, 4.7, 9.88);
+  g.add(crestRing);
+  const crestSlash = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.34, 0.2), darkMetal);
+  crestSlash.position.set(0.35, 4.7, 9.9);
+  crestSlash.rotation.z = 0.25;
+  g.add(crestSlash);
+
+  // Trailing twin headband ties (pivoted at back knot so scene3d can flutter `ribbon.rotation.x`)
+  const ribbon = new THREE.Group();
+  ribbon.position.set(0, 4.2, -9.0);
+  ribbon.name = 'anime_shinobi_ribbon';
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(1.7, 10, 8), clothMat);
+  ribbon.add(knot);
+  for (const side of [-1, 1]) {
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.2, 10.5), clothMat);
+    tail.position.set(side * 1.9, -1.2, -5.0);
+    tail.rotation.set(-0.22, side * 0.22, 0);
+    tail.castShadow = true;
+    ribbon.add(tail);
+  }
+  headGroup.add(g, ribbon);
+  return ribbon;
+}
+
+/**
+ * Builds the iconic wide golden Straw Hat with red band + dark messy hair bangs.
+ */
+function buildStrawHatHeadgear(THREE, headGroup, pal, hairMat, toon) {
+  const g = new THREE.Group();
+  g.name = 'anime_strawhat';
+
+  // Clean dark hair base tucked neatly under the hat
+  const hairBase = new THREE.Mesh(new THREE.SphereGeometry(10.4, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.45), hairMat);
+  hairBase.position.set(0, 1.4, -0.4);
+  hairBase.castShadow = true;
+  g.add(hairBase);
+
+  // Messy black anime bangs peeking out below the straw brim
+  const bangs = [
+    { pos: [-5.2, 5.2, 8.6], rot: [0.22, 0, -2.95], r: 2.0, h: 4.4 },
+    { pos: [-1.4, 5.0, 8.8], rot: [0.25, 0, -3.10], r: 2.1, h: 4.8 },
+    { pos: [2.6, 5.1, 8.8],  rot: [0.24, 0, 2.98],  r: 2.0, h: 4.6 },
+    { pos: [6.0, 5.3, 8.5],  rot: [0.20, 0, 2.84],  r: 1.9, h: 4.2 }
+  ];
+  for (const b of bangs) {
+    const tuft = new THREE.Mesh(new THREE.ConeGeometry(b.r, b.h, 6), hairMat);
+    tuft.position.set(b.pos[0], b.pos[1], b.pos[2]);
+    tuft.rotation.set(b.rot[0], b.rot[1], b.rot[2]);
+    g.add(tuft);
+  }
+  // Nape hair tufts at back
+  for (const sx of [-5.2, 0, 5.2]) {
+    const backTuft = new THREE.Mesh(new THREE.ConeGeometry(2.6, 5.5, 6), hairMat);
+    backTuft.position.set(sx, 2.2, -8.5);
+    backTuft.rotation.set(-2.75, 0, sx * 0.04);
+    g.add(backTuft);
+  }
+
+  // Straw Hat assembly (tilted back heroically so chibi anime eyes shine clearly!)
+  const hat = new THREE.Group();
+  hat.position.set(0, 8.4, -0.8);
+  hat.rotation.x = -0.18;
+
+  const strawMat = toon('#facc15');
+  const strawWarmMat = toon('#eab308');
+  const strawBrightMat = toon('#fde047');
+  const redBandMat = toon('#dc2626');
+
+  // Wide woven circular brim
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(18.0, 19.2, 1.4, 28), strawMat);
+  brim.position.y = 0;
+  brim.castShadow = true;
+  brim.receiveShadow = true;
+  hat.add(brim);
+
+  // Thick woven outer edge torus ring
+  const brimRim = new THREE.Mesh(new THREE.TorusGeometry(18.6, 0.72, 8, 28), strawWarmMat);
+  brimRim.rotation.x = Math.PI / 2;
+  brimRim.position.y = -0.15;
+  hat.add(brimRim);
+
+  // Cylindrical lower crown + rounded dome top
+  const crownBase = new THREE.Mesh(new THREE.CylinderGeometry(10.0, 10.8, 4.2, 24), strawBrightMat);
+  crownBase.position.y = 2.4;
+  crownBase.castShadow = true;
+  hat.add(crownBase);
+
+  const crownDome = new THREE.Mesh(
+    new THREE.SphereGeometry(10.0, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    strawBrightMat
+  );
+  crownDome.position.y = 4.2;
+  crownDome.scale.set(1.0, 0.62, 1.0);
+  crownDome.castShadow = true;
+  hat.add(crownDome);
+
+  // Subtle dark woven top stitch ring
+  const topStitch = new THREE.Mesh(new THREE.TorusGeometry(6.8, 0.25, 6, 20), strawWarmMat);
+  topStitch.rotation.x = Math.PI / 2;
+  topStitch.position.y = 8.4;
+  hat.add(topStitch);
+
+  // Iconic bold crimson ribbon band around the crown base
+  const redBand = new THREE.Mesh(new THREE.CylinderGeometry(10.55, 11.05, 2.5, 24), redBandMat);
+  redBand.position.y = 1.65;
+  redBand.castShadow = true;
+  hat.add(redBand);
+
+  g.add(hat);
+  headGroup.add(g);
+  return null;
+}
+
+/**
+ * Builds blazing golden upward-swept Super Spiky Hair (`superspikes` — Turtle Master Gi).
+ */
+function buildSuperSpikesHeadgear(THREE, headGroup, pal, hairMat) {
+  const g = new THREE.Group();
+  g.name = 'anime_superspikes';
+
+  // Luminous golden super-hair material (subtle warm emissive pop without over-blooming)
+  const superHairMat = new THREE.MeshToonMaterial({
+    color: pal.hair || '#fde047',
+    emissive: new THREE.Color('#f59e0b'),
+    emissiveIntensity: 0.28,
+    gradientMap: hairMat ? hairMat.gradientMap : null
+  });
+
+  // Sculpted golden hair crown base
+  const baseCap = new THREE.Mesh(new THREE.SphereGeometry(10.6, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), superHairMat);
+  baseCap.position.set(0, 1.2, -0.4);
+  baseCap.castShadow = true;
+  g.add(baseCap);
+
+  // Towering flared golden anime hair spikes
+  const spikes = [
+    // Tallest central hero flame spike
+    { pos: [0, 15.6, -0.8],    rot: [-0.14, 0, 0],     r: 4.3, h: 15.2 },
+    // Flanking upper crown spikes
+    { pos: [-5.2, 14.2, -0.2], rot: [-0.12, 0, 0.34],  r: 3.9, h: 13.4 },
+    { pos: [5.2, 14.2, -0.2],  rot: [-0.12, 0, -0.34], r: 3.9, h: 13.4 },
+    // Outer wide side spikes
+    { pos: [-8.8, 10.6, -0.8], rot: [-0.10, 0, 0.70],  r: 3.3, h: 10.8 },
+    { pos: [8.8, 10.6, -0.8],  rot: [-0.10, 0, -0.70], r: 3.3, h: 10.8 },
+    // Rear upper fan spikes
+    { pos: [-4.8, 11.8, -5.8], rot: [-0.52, 0, 0.28],  r: 3.5, h: 11.4 },
+    { pos: [4.8, 11.8, -5.8],  rot: [-0.52, 0, -0.28], r: 3.5, h: 11.4 },
+    { pos: [0, 11.6, -7.0],    rot: [-0.66, 0, 0],     r: 4.0, h: 11.6 },
+    // Lower back swept spikes
+    { pos: [-6.6, 7.6, -7.2],  rot: [-0.85, 0, 0.48],  r: 2.8, h: 8.6 },
+    { pos: [6.6, 7.6, -7.2],   rot: [-0.85, 0, -0.48], r: 2.8, h: 8.6 }
+  ];
+  for (const s of spikes) {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(s.r, s.h, 7), superHairMat);
+    m.position.set(s.pos[0], s.pos[1], s.pos[2]);
+    m.rotation.set(s.rot[0], s.rot[1], s.rot[2]);
+    m.castShadow = true;
+    g.add(m);
+  }
+
+  // Iconic sharp golden bangs sweeping down across the brow
+  const bangs = [
+    { pos: [0, 6.2, 8.6],    rot: [0.22, 0, Math.PI],       r: 2.0, h: 5.8 },
+    { pos: [-4.4, 7.4, 8.3], rot: [0.18, 0, Math.PI - 0.3], r: 2.1, h: 5.2 },
+    { pos: [4.4, 7.4, 8.3],  rot: [0.18, 0, Math.PI + 0.3], r: 2.1, h: 5.2 }
+  ];
+  for (const b of bangs) {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(b.r, b.h, 6), superHairMat);
+    m.position.set(b.pos[0], b.pos[1], b.pos[2]);
+    m.rotation.set(b.rot[0], b.rot[1], b.rot[2]);
+    g.add(m);
+  }
+
+  headGroup.add(g);
+  return null;
+}
+
+/**
+ * Builds the gleaming bald chibi cranium dome + specular comic shine (`bald` — Caped Baldy).
+ */
+function buildBaldHeadgear(THREE, headGroup, pal, glossy) {
+  const g = new THREE.Group();
+  g.name = 'anime_bald_dome';
+
+  // Smooth polished bald cranium cap sitting cleanly atop headBox
+  const domeMat = glossy(pal.skin || '#fdd5b1', 0.14, 0.20);
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(9.6, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    domeMat
+  );
+  dome.position.set(0, 6.6, 0);
+  dome.scale.set(0.95, 0.58, 0.90);
+  dome.castShadow = true;
+  dome.receiveShadow = true;
+  g.add(dome);
+
+  // Iconic bright white anime specular shine glint on the upper temple!
+  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const mainGlint = new THREE.Mesh(new THREE.SphereGeometry(1.75, 12, 10), glintMat);
+  mainGlint.position.set(3.8, 10.6, 3.8);
+  mainGlint.scale.set(1.35, 0.32, 0.72);
+  mainGlint.rotation.set(0.45, -0.35, -0.45);
+  g.add(mainGlint);
+
+  const dotGlint = new THREE.Mesh(new THREE.SphereGeometry(0.65, 10, 8), glintMat);
+  dotGlint.position.set(5.7, 9.3, 5.1);
+  dotGlint.scale.set(1.0, 0.35, 0.8);
+  dotGlint.rotation.set(0.5, -0.4, -0.5);
+  g.add(dotGlint);
+
+  headGroup.add(g);
+  return null;
+}
+
+/**
+ * Builds wild flame-orange layered anime spikes (`spiky` — Hollow Blade).
+ */
+function buildSpikyHeadgear(THREE, headGroup, body, pal, hairMat, toon) {
+  ensureHairTop(THREE, headGroup, hairMat, 4.8, 7.2);
+
+  const g = new THREE.Group();
+  g.name = 'anime_spiky_hair';
+
+  const spikes = [
+    { pos: [-4.6, 12.0, 1.4],  rot: [-0.22, 0, 0.30],  r: 3.8, h: 10.4 },
+    { pos: [0.4, 12.6, 1.0],   rot: [-0.18, 0, -0.06], r: 4.1, h: 11.2 },
+    { pos: [5.2, 11.8, 1.2],   rot: [-0.20, 0, -0.36], r: 3.7, h: 10.0 },
+    { pos: [-7.6, 9.2, 0.4],   rot: [-0.14, 0, 0.72],  r: 3.0, h: 8.2 },
+    { pos: [7.6, 9.2, 0.4],    rot: [-0.14, 0, -0.72], r: 3.0, h: 8.2 },
+    { pos: [-3.8, 10.6, -5.2], rot: [-0.55, 0, 0.22],  r: 3.6, h: 9.2 },
+    { pos: [3.8, 10.6, -5.2],  rot: [-0.55, 0, -0.22], r: 3.6, h: 9.2 },
+    { pos: [0, 9.8, -6.8],     rot: [-0.72, 0, 0],     r: 3.9, h: 9.4 }
+  ];
+  for (const s of spikes) {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(s.r, s.h, 7), hairMat);
+    m.position.set(s.pos[0], s.pos[1], s.pos[2]);
+    m.rotation.set(s.rot[0], s.rot[1], s.rot[2]);
+    m.castShadow = true;
+    g.add(m);
+  }
+
+  // Sharp forward jagged bangs & edgy cheek sideburns
+  for (const bx of [-4.2, -0.4, 3.8]) {
+    const bang = new THREE.Mesh(new THREE.ConeGeometry(2.0, 5.6, 6), hairMat);
+    bang.position.set(bx, 5.4, 8.6);
+    bang.rotation.set(0.24, 0, Math.PI + bx * 0.05);
+    g.add(bang);
+  }
+  for (const side of [-1, 1]) {
+    const sideburn = new THREE.Mesh(new THREE.ConeGeometry(2.0, 6.8, 6), hairMat);
+    sideburn.position.set(side * 8.6, 1.8, 5.2);
+    sideburn.rotation.set(0.14, 0, side * -2.92);
+    g.add(sideburn);
+  }
+
+  headGroup.add(g);
+
+  // Subtle spirit-reaper high collar & crimson diagonal sash accent on torso
+  if (body) {
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(8.6, 9.4, 3.4, 14), toon(pal.sub || '#f8fafc'));
+    collar.position.set(0, 9.4, 0);
+    collar.name = 'anime_reaper_collar';
+    body.add(collar);
+  }
+  return null;
+}
+
+/**
+ * Builds a flowing shoulder-mounted 3D Hero Cape attached to `body` (e.g., Caped Baldy, Golden Champion).
+ */
+function buildHeroCape(THREE, body, pal, toon, glossy) {
+  if (!body || !pal || !pal.capeColor) return null;
+
+  const capeGroup = new THREE.Group();
+  // Anchored cleanly at back of shoulders so rotating `capeGroup.rotation.x` billows naturally
+  capeGroup.position.set(0, 9.0, -6.0);
+  capeGroup.name = 'anime_hero_cape';
+
+  const capeMat = toon(pal.capeColor, { side: THREE.DoubleSide });
+  const claspMat = glossy(pal.id === 'onepunch' ? '#1e293b' : (pal.trim || '#fde047'), 0.65, 0.25);
+
+  // Shoulder mantle wrap across upper collar
+  const mantle = new THREE.Mesh(new THREE.BoxGeometry(17.8, 2.4, 12.6), capeMat);
+  mantle.position.set(0, 0.4, 5.6);
+  mantle.castShadow = true;
+  capeGroup.add(mantle);
+
+  // Twin circular hero cape clasps at front collarbone
+  for (const side of [-1, 1]) {
+    const clasp = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 1.0, 12), claspMat);
+    clasp.rotation.x = Math.PI / 2;
+    clasp.position.set(side * 5.8, 0.6, 11.8);
+    capeGroup.add(clasp);
+  }
+
+  // Upper flowing drape panel
+  const upperDrape = new THREE.Mesh(new THREE.BoxGeometry(17.2, 11.5, 1.3), capeMat);
+  upperDrape.position.set(0, -5.4, -1.6);
+  upperDrape.rotation.x = 0.20;
+  upperDrape.castShadow = true;
+  capeGroup.add(upperDrape);
+
+  // Lower flared billowing cape hem
+  const lowerDrape = new THREE.Mesh(new THREE.BoxGeometry(21.4, 12.5, 1.1), capeMat);
+  lowerDrape.position.set(0, -16.2, -4.4);
+  lowerDrape.rotation.x = 0.30;
+  lowerDrape.castShadow = true;
+  capeGroup.add(lowerDrape);
+
+  // Optional decorative trim bar at bottom hem (for Golden Champion royal cape)
+  if (pal.trim && pal.trim.toLowerCase() !== pal.capeColor.toLowerCase() && pal.id !== 'onepunch') {
+    const hemTrim = new THREE.Mesh(new THREE.BoxGeometry(21.6, 2.0, 1.3), glossy(pal.trim, 0.5, 0.25));
+    hemTrim.position.set(0, -21.8, -6.1);
+    hemTrim.rotation.x = 0.30;
+    capeGroup.add(hemTrim);
+  }
+
+  body.add(capeGroup);
+  return capeGroup;
+}
+
+/**
+ * Builds a persistent translucent anime energy aura around `body` (e.g., Turtle Master Gi, Golden Champion).
+ */
+function buildEnergyAura(THREE, body, auraColor) {
+  if (!body || !auraColor) return null;
+
+  const auraGroup = new THREE.Group();
+  auraGroup.position.set(0, -2, 0);
+  auraGroup.name = 'anime_energy_aura';
+
+  const baseCol = new THREE.Color(auraColor);
+  const brightCol = baseCol.clone().multiplyScalar(1.4);
+
+  // Ground energy halo ring
+  const ringGeo = new THREE.RingGeometry(14.5, 20.5, 28);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: brightCol,
+    transparent: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+  const baseRing = new THREE.Mesh(ringGeo, ringMat);
+  baseRing.position.y = -13.5;
+  auraGroup.add(baseRing);
+
+  // Translucent rising aura shell
+  const shellMat = new THREE.MeshBasicMaterial({
+    color: baseCol,
+    transparent: true,
+    opacity: 0.14,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+  const shell = new THREE.Mesh(new THREE.CylinderGeometry(12.5, 16.5, 32, 16, 1, true), shellMat);
+  shell.position.y = 3;
+  auraGroup.add(shell);
+
+  // 5 stylized rising anime ki flame shards surrounding the fighter
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: brightCol,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false
+  });
+  for (let i = 0; i < 5; i++) {
+    const ang = (i / 5) * Math.PI * 2;
+    const shard = new THREE.Mesh(new THREE.ConeGeometry(3.2, 22 + (i % 2) * 5, 5), flameMat);
+    shard.position.set(Math.cos(ang) * 14.2, 1.5 + (i % 2) * 2.5, Math.sin(ang) * 14.2);
+    shard.rotation.y = -ang;
+    shard.rotation.z = Math.cos(ang) * -0.14;
+    shard.rotation.x = Math.sin(ang) * 0.14;
+    auraGroup.add(shard);
+  }
+
+  body.add(auraGroup);
+  return auraGroup;
+}
+
+/**
+ * Builds the 3D headgear, hair, optional flowing cape, and optional energy aura
+ * for a chibi fighter rig in `scene3d.js`.
+ *
+ * Supports anime overrides (`'shinobi'`, `'strawhat'`, `'superspikes'`, `'bald'`, `'spiky'`)
+ * as well as all default combat style headgears (`'headband'`, `'visor'`, `'helmet'`, `'scarf'`).
+ *
+ * @param {object} THREE - Three.js namespace
+ * @param {object} headGroup - Fighter head THREE.Group (contains `headBox`)
+ * @param {object} body - Fighter torso/body THREE.Group
+ * @param {string} styleHeadGear - Default style headgear (`'headband'|'visor'|'helmet'|'scarf'`)
+ * @param {object} pal - Skin / palette object from `ANIME_SKINS`
+ * @param {object} hairMat - Three.js material for base hair
+ * @param {Function} toon - Helper `(col, extra?) => THREE.MeshToonMaterial`
+ * @param {Function} glossy - Helper `(col, metal?, rough?) => THREE.MeshStandardMaterial`
+ * @returns {{ ribbon: object|null, cape: object|null, aura: object|null, effectiveGear: string }}
+ */
+export function buildAnimeHeadgear(THREE, headGroup, body, styleHeadGear, pal, hairMat, toon, glossy) {
+  const safePal = pal || {};
+  const effectiveGear = safePal.headGearOverride || styleHeadGear || 'headband';
+
+  let ribbon = null;
+
+  if (effectiveGear === 'shinobi') {
+    ribbon = buildShinobiHeadgear(THREE, headGroup, safePal, hairMat, toon, glossy);
+  } else if (effectiveGear === 'strawhat') {
+    ribbon = buildStrawHatHeadgear(THREE, headGroup, safePal, hairMat, toon);
+  } else if (effectiveGear === 'superspikes') {
+    ribbon = buildSuperSpikesHeadgear(THREE, headGroup, safePal, hairMat);
+  } else if (effectiveGear === 'bald') {
+    ribbon = buildBaldHeadgear(THREE, headGroup, safePal, glossy);
+  } else if (effectiveGear === 'spiky') {
+    ribbon = buildSpikyHeadgear(THREE, headGroup, body, safePal, hairMat, toon);
+  } else if (effectiveGear === 'headband') {
+    ensureHairTop(THREE, headGroup, hairMat);
+    const isSlayer = safePal.id === 'slayer';
+    const bandColor = isSlayer ? (safePal.trim || '#f43f5e') : 0xef4444;
+    for (const sx of [-5, 0, 5]) {
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(4.4, 9.5, 8), hairMat);
+      spike.position.set(sx, 11.5, 1.5);
+      spike.rotation.z = sx * -0.07;
+      spike.rotation.x = -0.2;
+      spike.castShadow = true;
+      headGroup.add(spike);
+    }
+    // Checkered Demon extra crimson-tipped back spikes & signature ear-charm accents
+    if (isSlayer) {
+      const tipMat = toon(safePal.trim || '#f43f5e');
+      for (const sx of [-4.2, 4.2]) {
+        const backSpike = new THREE.Mesh(new THREE.ConeGeometry(3.4, 7.8, 7), tipMat);
+        backSpike.position.set(sx, 10.0, -5.2);
+        backSpike.rotation.set(-0.55, 0, sx * -0.06);
+        headGroup.add(backSpike);
+      }
+    }
+    const band = new THREE.Mesh(new THREE.BoxGeometry(19, 3.6, 18), toon(bandColor));
+    band.position.set(0, 4.6, 0);
+    headGroup.add(band);
+    ribbon = new THREE.Mesh(new THREE.BoxGeometry(4.5, 2.2, 11), toon(bandColor));
+    ribbon.position.set(0, 3.2, -12.5);
+    headGroup.add(ribbon);
+  } else if (effectiveGear === 'visor') {
+    ensureHairTop(THREE, headGroup, hairMat);
+    for (const s of [-1, 1]) {
+      const hp = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 3.2, 14), glossy(0x0ea5e9, 0.7, 0.2));
+      hp.rotation.z = Math.PI / 2;
+      hp.position.set(s * 9.8, 0.5, 0);
+      headGroup.add(hp);
+    }
+  } else if (effectiveGear === 'helmet') {
+    ensureHairTop(THREE, headGroup, hairMat);
+    const trimMat = glossy(safePal.trim || '#fbbf24', 0.5, 0.3);
+    const helm = new THREE.Mesh(new THREE.BoxGeometry(19.6, 8.2, 18.8), glossy(safePal.main || '#ef4444', 0.6, 0.25));
+    helm.position.set(0, 5.8, 0);
+    helm.castShadow = true;
+    headGroup.add(helm);
+    const crest = new THREE.Mesh(new THREE.ConeGeometry(3.2, 10, 8), trimMat);
+    crest.position.set(0, 12.2, 1);
+    headGroup.add(crest);
+    const vHorn = new THREE.Mesh(
+      new THREE.BoxGeometry(12, 2.4, 2.6),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.0, 0.5) })
+    );
+    vHorn.position.set(0, 6.8, 9.5);
+    headGroup.add(vHorn);
+  } else if (effectiveGear === 'scarf') {
+    ensureHairTop(THREE, headGroup, hairMat);
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(6.5, 9.5, 8), hairMat);
+    spike.position.set(0, 11, -3);
+    spike.rotation.x = -0.5;
+    headGroup.add(spike);
+    const scarf = new THREE.Mesh(new THREE.CylinderGeometry(9.6, 10.2, 4.6, 14), toon(0xf43f5e));
+    scarf.position.set(0, -8.5, 0);
+    headGroup.add(scarf);
+    ribbon = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.6, 13.5), toon(0xf43f5e));
+    ribbon.position.set(-2.5, -10.5, -10.5);
+    headGroup.add(ribbon);
+  } else {
+    ensureHairTop(THREE, headGroup, hairMat);
+  }
+
+  // Optional flowing 3D Hero Cape (`onepunch`, `goldking`, or any skin with `capeColor`)
+  const cape = buildHeroCape(THREE, body, safePal, toon, glossy);
+
+  // Optional persistent 3D Energy Aura (`saiyan`, `goldking`, or any skin with `auraColor`)
+  const aura = buildEnergyAura(THREE, body, safePal.auraColor);
+
+  return { ribbon, cape, aura, effectiveGear };
+}

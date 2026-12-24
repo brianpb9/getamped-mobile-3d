@@ -62,38 +62,12 @@ function createDailyQuests(dateStr = getTodayDateString()) {
   };
 }
 
+import { ANIME_SKINS } from './skins.js';
+
 // =========================================================================
-// EXCLUSIVE SHOP PALETTES (Compatible with main.js PALETTES & scene3d.js)
+// EXCLUSIVE SHOP PALETTES (All non-starter Anime-inspired skins!)
 // =========================================================================
-export const EXTRA_PALETTES = [
-  {
-    id: 'obsidian',
-    name: 'Shadow King',
-    main: '#0f172a',
-    sub: '#1e1b2e',
-    trim: '#f43f5e',
-    skin: '#f3d1b0',
-    hair: '#020617'
-  },
-  {
-    id: 'sakura',
-    name: 'Sakura Striker',
-    main: '#f472b6',
-    sub: '#3b0764',
-    trim: '#fef08a',
-    skin: '#fde2c4',
-    hair: '#831843'
-  },
-  {
-    id: 'goldking',
-    name: 'Golden Champion',
-    main: '#facc15',
-    sub: '#1e1b4b',
-    trim: '#fef08a',
-    skin: '#f6c89f',
-    hair: '#78350f'
-  }
-];
+export const EXTRA_PALETTES = ANIME_SKINS.filter((s) => !s.starter);
 
 // =========================================================================
 // HIT TRAILS / SLASH VFX
@@ -150,86 +124,31 @@ export const TRAILS = {
 // SHOP CATALOG (Organized by category)
 // =========================================================================
 export const SHOP_CATEGORIES = [
-  { id: 'featured',    label: 'Featured',    icon: '⭐' },
-  { id: 'skins',       label: 'Skins',       icon: '🎨' },
-  { id: 'accessories', label: 'Aksesoris',   icon: '⚔️' },
-  { id: 'trails',      label: 'Slash VFX',   icon: '✨' },
-  { id: 'titles',      label: 'Title',       icon: '🏷️' },
-  { id: 'bundles',     label: 'Bundles',     icon: '🎁' }
+  { id: 'featured',    label: 'Featured',    icon: '' },
+  { id: 'skins',       label: 'Anime Skins', icon: '' },
+  { id: 'accessories', label: 'Aksesoris',   icon: '' },
+  { id: 'trails',      label: 'Slash VFX',   icon: '' },
+  { id: 'titles',      label: 'Title',       icon: '' },
+  { id: 'bundles',     label: 'Bundles',     icon: '' }
 ];
 
-const SHOP_SKINS = [
-  {
-    id: 'skin_violet',
-    kind: 'palette',
-    targetId: 'violet',
-    category: 'skins',
-    featured: false,
-    name: 'Cyber Neon',
-    desc: 'Balutan armor ungu neon dengan aksen magenta futuristik.',
-    rarity: 'rare',
-    currency: 'coins',
-    price: 250,
-    badge: null,
-    preview: { main: '#8b5cf6', sub: '#1e1b4b', trim: '#f472b6' }
-  },
-  {
-    id: 'skin_arctic',
-    kind: 'palette',
-    targetId: 'arctic',
-    category: 'skins',
-    featured: false,
-    name: 'Frost Samurai',
-    desc: 'Kostum putih salju bersih dengan trim oranye samurai.',
-    rarity: 'rare',
-    currency: 'coins',
-    price: 300,
-    badge: null,
-    preview: { main: '#f1f5f9', sub: '#334155', trim: '#f97316' }
-  },
-  {
-    id: 'skin_sakura',
-    kind: 'palette',
-    targetId: 'sakura',
-    category: 'skins',
-    featured: true,
-    name: 'Sakura Striker',
-    desc: 'Skin eksklusif kelopak sakura dengan aksen emas lembut.',
-    rarity: 'epic',
-    currency: 'coins',
-    price: 400,
-    badge: 'NEW',
-    preview: { main: '#f472b6', sub: '#3b0764', trim: '#fef08a' }
-  },
-  {
-    id: 'skin_obsidian',
-    kind: 'palette',
-    targetId: 'obsidian',
-    category: 'skins',
-    featured: true,
-    name: 'Shadow King',
-    desc: 'Armor hitam obsidian dengan aura crimson mengintimidasi.',
-    rarity: 'epic',
-    currency: 'coins',
-    price: 450,
-    badge: 'HOT',
-    preview: { main: '#0f172a', sub: '#1e1b2e', trim: '#f43f5e' }
-  },
-  {
-    id: 'skin_goldking',
-    kind: 'palette',
-    targetId: 'goldking',
-    category: 'skins',
-    featured: true,
-    name: 'Golden Champion',
-    desc: 'Kostum juara emas berkilau khusus petarung papan atas.',
-    rarity: 'legendary',
-    currency: 'gems',
-    price: 30,
-    badge: 'EXCLUSIVE',
-    preview: { main: '#facc15', sub: '#1e1b4b', trim: '#fef08a' }
-  }
-];
+const SHOP_SKINS = ANIME_SKINS.filter((s) => !s.starter).map((s) => ({
+  id: 'skin_' + s.id,
+  kind: 'palette',
+  grantKind: 'palette',
+  grantId: s.id,
+  targetId: s.id,
+  category: 'skins',
+  featured: ['shinobi', 'pirate', 'saiyan', 'onepunch', 'goldking'].includes(s.id),
+  name: s.name,
+  desc: s.desc,
+  rarity: s.rarity || 'Epic',
+  currency: s.currency || 'coins',
+  price: s.price || 300,
+  badge: s.rarity === 'Legendary' ? 'LEGEND' : 'ANIME',
+  previewColor: s.main,
+  preview: { main: s.main, sub: s.sub, trim: s.trim }
+}));
 
 const SHOP_ACCESSORIES = [
   {

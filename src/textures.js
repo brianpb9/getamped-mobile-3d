@@ -1,133 +1,340 @@
 import * as THREE from 'three';
+import { drawArenaFloorExtra } from './arenas.js';
 
 const cache = new Map();
 
-// 4-Band Smooth Anime Toon Gradient Map
+// Deterministic PRNG for crisp, repeatable procedural textures
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// 4-Band Crisp Anime Cel-Shading Toon Gradient Map
 export function getToonGradient() {
   if (cache.has('toonGrad')) return cache.get('toonGrad');
   const data = new Uint8Array([
-    125, 125, 125, 255,
-    175, 175, 175, 255,
-    225, 225, 225, 255,
+    108, 108, 108, 255,
+    166, 166, 166, 255,
+    224, 224, 224, 255,
     255, 255, 255, 255
   ]);
   const tex = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
   tex.needsUpdate = true;
   cache.set('toonGrad', tex);
   return tex;
 }
 
-// HD 512x512 Anime Chibi Face Texture (normal / shout / hurt / visor)
+// HD 512x512 Transparent Anime Chibi Face Decal Texture (normal / shout / hurt / visor)
+// Designed to composite seamlessly onto the curved front face patch of the sculpted chibi head sphere!
 export function getFaceTexture(skinHex, hairHex, eyeHex, expr = 'normal', isVisor = false) {
-  const key = `face_${skinHex}_${hairHex}_${eyeHex}_${expr}_${isVisor}`;
+  const key = `face_v2_${skinHex}_${hairHex}_${eyeHex}_${expr}_${isVisor}`;
   if (cache.has(key)) return cache.get(key);
 
   const c = document.createElement('canvas');
-  c.width = 512; c.height = 512;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 512, 512);
 
-  // Soft warm skin gradient with anime cheek lighting
-  const bg = ctx.createLinearGradient(0, 0, 0, 512);
-  bg.addColorStop(0, skinHex);
-  bg.addColorStop(1, skinHex);
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 512, 512);
+  // Subtle soft anime bangs shadow across top forehead
+  const foreSh = ctx.createLinearGradient(0, 0, 0, 128);
+  foreSh.addColorStop(0, 'rgba(15, 23, 42, 0.22)');
+  foreSh.addColorStop(0.65, 'rgba(15, 23, 42, 0.06)');
+  foreSh.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  ctx.fillStyle = foreSh;
+  ctx.fillRect(0, 0, 512, 128);
 
-  // Subtle top hair shadow on forehead
-  const sh = ctx.createLinearGradient(0, 0, 0, 145);
-  sh.addColorStop(0, 'rgba(15, 23, 42, 0.24)');
-  sh.addColorStop(1, 'rgba(15, 23, 42, 0)');
-  ctx.fillStyle = sh;
-  ctx.fillRect(0, 0, 512, 145);
-
-  // Soft rosy anime cheeks
-  for (const cx of [118, 394]) {
-    const cg = ctx.createRadialGradient(cx, 336, 6, cx, 336, 48);
-    cg.addColorStop(0, 'rgba(244, 63, 94, 0.25)');
+  // Soft rosy anime chibi cheeks + cute diagonal blush marks
+  for (const cx of [106, 406]) {
+    const cg = ctx.createRadialGradient(cx, 326, 6, cx, 326, 56);
+    cg.addColorStop(0, 'rgba(244, 63, 94, 0.36)');
+    cg.addColorStop(0.6, 'rgba(244, 63, 94, 0.14)');
     cg.addColorStop(1, 'rgba(244, 63, 94, 0)');
     ctx.fillStyle = cg;
-    ctx.beginPath(); ctx.arc(cx, 336, 48, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, 326, 56, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cute subtle anime blush hatch ticks
+    ctx.strokeStyle = 'rgba(244, 63, 94, 0.38)';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(cx + i * 16 - 5, 336);
+      ctx.lineTo(cx + i * 16 + 5, 318);
+      ctx.stroke();
+    }
   }
 
   if (isVisor) {
-    // Sleek glowing cyber visor glass across face
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath(); ctx.roundRect(42, 168, 428, 138, 34); ctx.fill();
-    const vg = ctx.createLinearGradient(58, 180, 454, 290);
-    vg.addColorStop(0, '#0284c7'); vg.addColorStop(0.5, '#38bdf8'); vg.addColorStop(1, '#a5f3fc');
+    // Sleek cyber HUD cheek reflection + glowing visor display lines beneath 3D wrap visor
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect(38, 174, 436, 124, 42);
+    ctx.fill();
+
+    const vg = ctx.createLinearGradient(52, 184, 460, 290);
+    vg.addColorStop(0, '#0284c7');
+    vg.addColorStop(0.45, '#38bdf8');
+    vg.addColorStop(0.75, '#7dd3fc');
+    vg.addColorStop(1, '#22d3ee');
     ctx.fillStyle = vg;
-    ctx.beginPath(); ctx.roundRect(58, 182, 396, 110, 26); ctx.fill();
-    // Diagonal specular glass glint
-    ctx.fillStyle = 'rgba(255,255,255,0.52)';
     ctx.beginPath();
-    ctx.moveTo(110, 182); ctx.lineTo(175, 182); ctx.lineTo(125, 292); ctx.lineTo(72, 292);
+    ctx.roundRect(50, 186, 412, 100, 34);
+    ctx.fill();
+
+    // Subtle cyber scanlines
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.14)';
+    for (let y = 194; y < 282; y += 12) {
+      ctx.fillRect(58, y, 396, 3);
+    }
+
+    // Glowing expression eye-slits inside cyber visor
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 10;
+    ctx.lineCap = 'round';
+    if (expr === 'hurt') {
+      ctx.beginPath();
+      ctx.moveTo(128, 214); ctx.lineTo(174, 236); ctx.lineTo(128, 258);
+      ctx.moveTo(384, 214); ctx.lineTo(338, 236); ctx.lineTo(384, 258);
+      ctx.stroke();
+    } else if (expr === 'shout') {
+      ctx.beginPath();
+      ctx.moveTo(118, 224); ctx.lineTo(192, 244);
+      ctx.moveTo(394, 224); ctx.lineTo(320, 244);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath();
+      ctx.roundRect(126, 224, 62, 18, 9);
+      ctx.roundRect(324, 224, 62, 18, 9);
+      ctx.fill();
+    }
+
+    // Crisp diagonal glass specular glints
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.beginPath();
+    ctx.moveTo(104, 186); ctx.lineTo(162, 186); ctx.lineTo(116, 286); ctx.lineTo(68, 286);
     ctx.closePath(); ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(200, 182); ctx.lineTo(226, 182); ctx.lineTo(176, 292); ctx.lineTo(154, 292);
+    ctx.moveTo(186, 186); ctx.lineTo(208, 186); ctx.lineTo(162, 286); ctx.lineTo(142, 286);
     ctx.closePath(); ctx.fill();
+    ctx.restore();
   } else {
-    // Expressive HD Anime Eyes!
+    // Expressive HD Anime Chibi Eyes
     const drawEye = (cx, flip) => {
       ctx.save();
-      ctx.translate(cx, 255);
+      ctx.translate(cx, 248);
+
       if (expr === 'hurt') {
-        // >< wince eyes
-        ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 22; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        // Crisp anime >< wince eyes
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 22;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
         ctx.beginPath();
-        ctx.moveTo(-42 * flip, -34); ctx.lineTo(30 * flip, 0); ctx.lineTo(-42 * flip, 34);
+        ctx.moveTo(-44 * flip, -36);
+        ctx.lineTo(34 * flip, 0);
+        ctx.lineTo(-44 * flip, 36);
         ctx.stroke();
       } else {
-        // White sclera
+        // Pure white sclera
         ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.ellipse(0, 0, 50, 58, 0, 0, Math.PI * 2); ctx.fill();
-        // Rich iris gradient
-        const ig = ctx.createLinearGradient(0, -44, 0, 48);
-        ig.addColorStop(0, '#0f172a'); ig.addColorStop(0.55, eyeHex); ig.addColorStop(1, '#38bdf8');
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 54, 62, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Clip interior details neatly inside sclera
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 53, 61, 0, 0, Math.PI * 2);
+        ctx.clip();
+
+        // Subtle upper sclera shadow
+        const sclSh = ctx.createLinearGradient(0, -60, 0, -10);
+        sclSh.addColorStop(0, 'rgba(15, 23, 42, 0.24)');
+        sclSh.addColorStop(1, 'rgba(15, 23, 42, 0)');
+        ctx.fillStyle = sclSh;
+        ctx.fillRect(-60, -62, 120, 56);
+
+        // Rich multi-stop anime iris
+        const ix = flip * 5;
+        const ig = ctx.createLinearGradient(0, -48, 0, 52);
+        ig.addColorStop(0, '#090d1a');
+        ig.addColorStop(0.28, eyeHex);
+        ig.addColorStop(0.76, eyeHex);
+        ig.addColorStop(1, '#e0f2fe');
         ctx.fillStyle = ig;
-        ctx.beginPath(); ctx.ellipse(flip * 4, 4, 36, 46, 0, 0, Math.PI * 2); ctx.fill();
-        // Pupil
+        ctx.beginPath();
+        ctx.ellipse(ix, 6, 40, 50, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Dark outer iris ring
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.ellipse(ix, 6, 40, 50, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Luminous lower anime iris crescent highlight
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+        ctx.beginPath();
+        ctx.ellipse(ix, 36, 24, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Deep pupil
         ctx.fillStyle = '#020617';
-        ctx.beginPath(); ctx.ellipse(flip * 4, 4, 18, 24, 0, 0, Math.PI * 2); ctx.fill();
-        // Crisp anime catchlights
+        ctx.beginPath();
+        ctx.ellipse(ix, 4, 19, 25, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Iconic crisp anime double catchlights
         ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.arc(-14, -18, 13, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(16, 18, 6.5, 0, Math.PI * 2); ctx.fill();
-        // Bold upper eyelash arc
-        ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 18; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.arc(0, 6, 52, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(ix - 17, -18, 15, 13, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(ix + 18, 18, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(ix + 14, -26, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+
+        // Bold tapered upper eyelash arc with outer hero flick
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 17;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 8, 55, Math.PI * 1.12, Math.PI * 1.88);
+        ctx.stroke();
+
+        // Outer wing eyelash tip
+        ctx.lineWidth = 12;
+        ctx.beginPath();
+        ctx.moveTo(-48 * flip, -16);
+        ctx.lineTo(-61 * flip, -26);
+        ctx.stroke();
+
+        // Delicate lower lash rim
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 6, 56, Math.PI * 0.25, Math.PI * 0.75);
+        ctx.stroke();
+
+        // Subtle upper eyelid crease line
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 66, Math.PI * 1.24, Math.PI * 1.76);
+        ctx.stroke();
       }
       ctx.restore();
     };
-    drawEye(158, 1);
-    drawEye(354, -1);
 
-    // Fierce anime eyebrows
-    ctx.strokeStyle = hairHex; ctx.lineWidth = 22; ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(96, expr === 'shout' ? 148 : 162); ctx.lineTo(212, expr === 'shout' ? 182 : 176);
-    ctx.moveTo(416, expr === 'shout' ? 148 : 162); ctx.lineTo(300, expr === 'shout' ? 182 : 176);
-    ctx.stroke();
+    drawEye(152, 1);
+    drawEye(360, -1);
+
+    // Expressive Anime Eyebrows (dark outer edge + hairHex fill for clarity on any hair color)
+    const drawBrows = (strokeCol, width) => {
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      if (expr === 'shout') {
+        ctx.moveTo(86, 134); ctx.quadraticCurveTo(150, 142, 208, 174);
+        ctx.moveTo(426, 134); ctx.quadraticCurveTo(362, 142, 304, 174);
+      } else if (expr === 'hurt') {
+        ctx.moveTo(92, 168); ctx.quadraticCurveTo(150, 152, 208, 138);
+        ctx.moveTo(420, 168); ctx.quadraticCurveTo(362, 152, 304, 138);
+      } else {
+        ctx.moveTo(88, 150); ctx.quadraticCurveTo(152, 146, 210, 164);
+        ctx.moveTo(424, 150); ctx.quadraticCurveTo(360, 146, 302, 164);
+      }
+      ctx.stroke();
+    };
+    drawBrows('#0f172a', 24);
+    drawBrows(hairHex, 15);
   }
 
-  // Expressive Mouth
+  // Cute minimal anime nose accent
+  ctx.fillStyle = 'rgba(120, 53, 15, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(256, 312, 8, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+  ctx.beginPath();
+  ctx.arc(253, 306, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Expressive Anime Mouth
   ctx.save();
-  ctx.translate(256, 386);
-  if (expr === 'shout' || expr === 'hurt') {
+  ctx.translate(256, 378);
+  if (expr === 'shout') {
+    // Open energetic anime battle shout!
     ctx.fillStyle = '#7f1d1d';
-    ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 10;
-    ctx.beginPath(); ctx.roundRect(-54, -26, 108, 62, 26); ctx.fill(); ctx.stroke();
-    // Upper teeth bar
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(-54, -22);
+    ctx.quadraticCurveTo(0, -30, 54, -22);
+    ctx.quadraticCurveTo(60, 38, 0, 40);
+    ctx.quadraticCurveTo(-60, 38, -54, -22);
+    ctx.closePath();
+    ctx.fill();
+
+    // Clip inside mouth for teeth & tongue
+    ctx.save();
+    ctx.clip();
     ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.roundRect(-42, -20, 84, 18, 8); ctx.fill();
-    // Tongue
-    ctx.fillStyle = '#f43f5e';
-    ctx.beginPath(); ctx.ellipse(0, 22, 34, 14, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(-56, -30, 112, 22);
+    ctx.fillStyle = '#fb7185';
+    ctx.beginPath();
+    ctx.ellipse(0, 30, 38, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.stroke();
+  } else if (expr === 'hurt') {
+    // Expressive gritted / wince mouth
+    ctx.fillStyle = '#991b1b';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.roundRect(-48, -18, 96, 46, 20);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(-38, -12, 76, 15, 6);
+    ctx.fill();
+    ctx.stroke();
   } else {
-    // Confident anime grin
-    ctx.strokeStyle = '#451a03'; ctx.lineWidth = 12; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(-42, -4); ctx.quadraticCurveTo(0, 24, 46, -10); ctx.stroke();
+    // Cute confident anime hero grin!
+    ctx.strokeStyle = '#3b120c';
+    ctx.lineWidth = 11;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-42, -4);
+    ctx.quadraticCurveTo(0, 22, 46, -12);
+    ctx.stroke();
+    // Subtle lower lip shadow
+    ctx.strokeStyle = 'rgba(180, 83, 9, 0.25)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 20, 16, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
   }
   ctx.restore();
 
@@ -138,56 +345,162 @@ export function getFaceTexture(skinHex, hairHex, eyeHex, expr = 'normal', isViso
   return tex;
 }
 
-// HD 512x512 Outfit / Armor / Gi Torso Texture
+// HD 512x512 Wrap-Around Outfit / Armor / Gi Torso Texture (Center x=256 is Front Chest, Edges are Back)
 export function getTorsoTexture(mainHex, subHex, trimHex, styleId) {
-  const key = `torso_${mainHex}_${subHex}_${trimHex}_${styleId}`;
+  const key = `torso_v2_${mainHex}_${subHex}_${trimHex}_${styleId}`;
   if (cache.has(key)) return cache.get(key);
 
   const c = document.createElement('canvas');
-  c.width = 512; c.height = 512;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d');
+
+  // Base outfit color + subtle sculpted anime vertical shading
   ctx.fillStyle = mainHex;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle fabric/plate vertical sheen
-  const g = ctx.createLinearGradient(0, 0, 512, 512);
-  g.addColorStop(0, 'rgba(255,255,255,0.16)');
-  g.addColorStop(0.5, 'rgba(255,255,255,0)');
-  g.addColorStop(1, 'rgba(0,0,0,0.22)');
-  ctx.fillStyle = g;
+  const vGrad = ctx.createLinearGradient(0, 0, 0, 512);
+  vGrad.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
+  vGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
+  vGrad.addColorStop(1, 'rgba(15, 23, 42, 0.26)');
+  ctx.fillStyle = vGrad;
   ctx.fillRect(0, 0, 512, 512);
 
+  // Subtle side seam contours (separating front x=128..384 from back)
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+  ctx.fillRect(120, 0, 14, 512);
+  ctx.fillRect(378, 0, 14, 512);
+
   if (styleId === 'fighter') {
-    // Martial arts gi V-neck lapel & sash
+    // Martial Arts Gi crossed lapel V-neck on front (x=128..384)
     ctx.fillStyle = subHex;
-    ctx.beginPath(); ctx.moveTo(155, 0); ctx.lineTo(256, 220); ctx.lineTo(357, 0); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = trimHex; ctx.lineWidth = 24;
-    ctx.beginPath(); ctx.moveTo(155, 0); ctx.lineTo(256, 220); ctx.lineTo(357, 0); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(192, 60); ctx.lineTo(256, 250); ctx.lineTo(320, 60);
+    ctx.closePath(); ctx.fill();
+
+    // Bold crossed trim lapels
+    ctx.strokeStyle = trimHex;
+    ctx.lineWidth = 22;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(188, 66); ctx.lineTo(278, 290);
+    ctx.moveTo(324, 66); ctx.lineTo(240, 255);
+    ctx.stroke();
+
+    // Crisp dark ink edge on lapels
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(176, 66); ctx.lineTo(266, 294);
+    ctx.moveTo(336, 66); ctx.lineTo(252, 255);
+    ctx.stroke();
+
+    // Subtle back martial circle emblem (split on x=0 and x=512 seam!)
+    for (const bx of [0, 512]) {
+      ctx.strokeStyle = trimHex;
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.arc(bx, 225, 42, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   } else if (styleId === 'armor') {
-    // Cyber-knight chest plate seams & rivets
-    ctx.strokeStyle = 'rgba(15,23,42,0.55)'; ctx.lineWidth = 14;
-    ctx.strokeRect(48, 36, 416, 270);
+    // Mecha Knight Segmented Armor Plates
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.beginPath();
+    ctx.roundRect(156, 126, 200, 126, 24);
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 10;
+    ctx.stroke();
+
+    // Center metallic ab-plates
     ctx.fillStyle = subHex;
-    ctx.fillRect(184, 306, 144, 110);
-    ctx.strokeStyle = trimHex; ctx.lineWidth = 10;
-    ctx.beginPath(); ctx.moveTo(48, 175); ctx.lineTo(175, 225); ctx.moveTo(464, 175); ctx.lineTo(337, 225); ctx.stroke();
+    ctx.fillRect(204, 258, 104, 96);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(204, 258, 104, 96);
+
+    // Trim armor energy seams
+    ctx.strokeStyle = trimHex;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(156, 184); ctx.lineTo(222, 212);
+    ctx.moveTo(356, 184); ctx.lineTo(290, 212);
+    ctx.stroke();
+
+    // Back thruster vent panel
+    for (const bx of [0, 512]) {
+      ctx.fillStyle = subHex;
+      ctx.fillRect(bx - 44, 155, 88, 115);
+      ctx.strokeStyle = trimHex;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(bx - 44, 155, 88, 115);
+    }
   } else if (styleId === 'esper') {
-    // Tech jacket zipper + neon glowing stripes
-    ctx.fillStyle = subHex; ctx.fillRect(228, 0, 56, 420);
-    ctx.fillStyle = '#38bdf8'; ctx.fillRect(248, 0, 16, 420);
-    ctx.fillRect(72, 110, 96, 18); ctx.fillRect(344, 110, 96, 18);
+    // Futuristic Tech Jacket with glowing neon piping & center zip
+    ctx.fillStyle = subHex;
+    ctx.fillRect(232, 75, 48, 295);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(250, 75, 12, 295);
+
+    // Chest cyber chevron strips
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(154, 175); ctx.lineTo(212, 198);
+    ctx.moveTo(358, 175); ctx.lineTo(300, 198);
+    ctx.stroke();
+
+    // Jacket collar seam + pocket trim
+    ctx.fillStyle = trimHex;
+    ctx.fillRect(166, 250, 48, 14);
+    ctx.fillRect(298, 250, 48, 14);
+
+    // Back neon chevron
+    for (const bx of [0, 512]) {
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(bx - 42, 178); ctx.lineTo(bx, 224); ctx.lineTo(bx + 42, 178);
+      ctx.stroke();
+    }
   } else {
-    // Spy tactical harness X-straps
-    ctx.strokeStyle = subHex; ctx.lineWidth = 46;
-    ctx.beginPath(); ctx.moveTo(40, 0); ctx.lineTo(472, 380); ctx.moveTo(472, 0); ctx.lineTo(40, 380); ctx.stroke();
-    ctx.strokeStyle = trimHex; ctx.lineWidth = 12;
-    ctx.beginPath(); ctx.moveTo(40, 0); ctx.lineTo(472, 380); ctx.moveTo(472, 0); ctx.lineTo(40, 380); ctx.stroke();
+    // Spy Tactical Shinobi Vest & X-Harness Straps
+    ctx.strokeStyle = subHex;
+    ctx.lineWidth = 34;
+    ctx.beginPath();
+    ctx.moveTo(148, 90); ctx.lineTo(364, 345);
+    ctx.moveTo(364, 90); ctx.lineTo(148, 345);
+    ctx.stroke();
+
+    ctx.strokeStyle = trimHex;
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(148, 90); ctx.lineTo(364, 345);
+    ctx.moveTo(364, 90); ctx.lineTo(148, 345);
+    ctx.stroke();
+
+    // Center harness clasp
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.roundRect(232, 194, 48, 44, 10);
+    ctx.fill();
+    ctx.fillStyle = trimHex;
+    ctx.beginPath();
+    ctx.roundRect(242, 204, 28, 24, 6);
+    ctx.fill();
   }
 
-  // Lower belt strip + metallic buckle
-  ctx.fillStyle = trimHex; ctx.fillRect(0, 388, 512, 82);
-  ctx.fillStyle = '#0f172a'; ctx.fillRect(196, 376, 120, 106);
-  ctx.fillStyle = '#fef08a'; ctx.fillRect(216, 394, 80, 70);
+  // Waist belt band + crisp dark ink outline
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 344, 512, 82);
+  ctx.fillStyle = trimHex;
+  ctx.fillRect(0, 354, 512, 62);
+  // Center front belt buckle highlight
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(218, 346, 76, 78);
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(230, 358, 52, 54);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -196,108 +509,430 @@ export function getTorsoTexture(mainHex, subHex, trimHex, styleId) {
   return tex;
 }
 
+// Helper to draw crisp diagonal cliff/ring-out hazard stripes along outer border
+function drawHazardBorder(ctx, outerPad, thickness, colA, colB, stripeW = 36) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(outerPad, outerPad, 1024 - outerPad * 2, 1024 - outerPad * 2);
+  const inner = outerPad + thickness;
+  ctx.rect(inner, inner, 1024 - inner * 2, 1024 - inner * 2);
+  ctx.clip('evenodd');
+
+  ctx.fillStyle = colA;
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  ctx.fillStyle = colB;
+  for (let i = -1024; i < 2048; i += stripeW * 2) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + stripeW, 0);
+    ctx.lineTo(i + stripeW - 1024, 1024);
+    ctx.lineTo(i - 1024, 1024);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 // HD 1024x1024 Arena Deck Texture (Sky Colosseum / Cyber Rooftop / Magma Bridge)
+// Features crisp beveled tiles, unmistakable ring-out warning borders, and sharp central emblems!
 export function getArenaFloorTexture(theme) {
-  const key = `floor_${theme}`;
+  const key = `floor_v2_${theme}`;
   if (cache.has(key)) return cache.get(key);
 
   const c = document.createElement('canvas');
-  c.width = 1024; c.height = 1024;
+  c.width = 1024;
+  c.height = 1024;
   const ctx = c.getContext('2d');
+  const rng = mulberry32(theme === 'sky' ? 101 : theme === 'cyber' ? 202 : 303);
 
-  if (theme === 'sky') {
-    // Polished marble tournament tiles
+  if (drawArenaFloorExtra(ctx, theme, 1024)) {
+    // Handled by arenas.js (dojo, harbor, space)
+  } else if (theme === 'sky') {
+    // Polished Marble Tournament Tiles with crisp 3D bevel highlights
     const n = 8, sz = 1024 / n;
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
-        const edge = (x === 0 || x === n - 1 || y === 0 || y === n - 1);
-        ctx.fillStyle = edge
-          ? ((x + y) % 2 === 0 ? '#f59e0b' : '#fef3c7')
-          : ((x + y) % 2 === 0 ? '#f8fafc' : '#dbeafe');
-        ctx.fillRect(x * sz, y * sz, sz, sz);
-        // Subtle bevel inner frame
-        ctx.strokeStyle = 'rgba(15, 23, 42, 0.14)'; ctx.lineWidth = 4;
-        ctx.strokeRect(x * sz + 2, y * sz + 2, sz - 4, sz - 4);
+        const px = x * sz, py = y * sz;
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#f8fafc' : '#e0f2fe';
+        ctx.fillRect(px, py, sz, sz);
+
+        // Crisp top-left light bevel + bottom-right shadow bevel
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(px + 4, py + sz - 4);
+        ctx.lineTo(px + 4, py + 4);
+        ctx.lineTo(px + sz - 4, py + 4);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.16)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(px + sz - 4, py + 4);
+        ctx.lineTo(px + sz - 4, py + sz - 4);
+        ctx.lineTo(px + 4, py + sz - 4);
+        ctx.stroke();
+
+        // Grout seam
+        ctx.strokeStyle = 'rgba(51, 65, 85, 0.22)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px, py, sz, sz);
       }
     }
-    // Marble stone vein grain
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)'; ctx.lineWidth = 3;
-    for (let i = 0; i < 42; i++) {
+
+    // Subtle marble stone veining
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i < 36; i++) {
       ctx.beginPath();
-      const sx = Math.random() * 1024, sy = Math.random() * 1024;
-      ctx.moveTo(sx, sy); ctx.bezierCurveTo(sx + 80, sy - 40, sx + 140, sy + 70, sx + 220, sy + 15);
+      const sx = rng() * 1024, sy = rng() * 1024;
+      ctx.moveTo(sx, sy);
+      ctx.bezierCurveTo(sx + 70, sy - 35, sx + 140, sy + 60, sx + 210, sy + 10);
       ctx.stroke();
     }
-    // Ornate golden center tournament emblem!
+
+    // Outer Ring-Out Tournament Warning Border (Golden/Amber diagonal hazard inlay + crisp crimson inner line)
+    drawHazardBorder(ctx, 10, 42, '#f59e0b', '#fef3c7', 34);
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(10, 10, 1004, 1004);
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 7;
+    ctx.strokeRect(56, 56, 912, 912);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(72, 72, 880, 880);
+
+    // Ornate Sharp Golden Colosseum Tournament Emblem in Center
     ctx.save();
     ctx.translate(512, 512);
-    ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 22;
+    // Subtle dark drop ring for contrast
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.2)';
+    ctx.lineWidth = 30;
+    ctx.beginPath(); ctx.arc(0, 0, 224, 0, Math.PI * 2); ctx.stroke();
+
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 22;
     ctx.beginPath(); ctx.arc(0, 0, 220, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 8;
-    ctx.beginPath(); ctx.arc(0, 0, 175, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
-    ctx.beginPath(); ctx.arc(0, 0, 172, 0, Math.PI * 2); ctx.fill();
-    // 8-point tournament star
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.52)';
+
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 9;
+    ctx.beginPath(); ctx.arc(0, 0, 180, 0, Math.PI * 2); ctx.stroke();
+
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+    ctx.beginPath(); ctx.arc(0, 0, 176, 0, Math.PI * 2); ctx.fill();
+
+    // Cardinal tournament ticks
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 10;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 182, Math.sin(a) * 182);
+      ctx.lineTo(Math.cos(a) * 218, Math.sin(a) * 218);
+      ctx.stroke();
+    }
+
+    // Crisp 8-point royal compass star
+    ctx.fillStyle = '#f59e0b';
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 5;
     ctx.beginPath();
     for (let i = 0; i < 16; i++) {
-      const r = i % 2 === 0 ? 135 : 58;
-      const a = (i * Math.PI) / 8;
+      const r = i % 2 === 0 ? 142 : 54;
+      const a = (i * Math.PI) / 8 - Math.PI / 2;
       const px = Math.cos(a) * r, py = Math.sin(a) * r;
       if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
-    ctx.closePath(); ctx.fill();
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner bright gold core medallion
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath(); ctx.arc(0, 0, 38, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 7;
+    ctx.stroke();
     ctx.restore();
   } else if (theme === 'cyber') {
-    // Dark brushed carbon helipad deck + neon circuits
-    ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, 1024, 1024);
+    // Dark Brushed Carbon Helipad Deck + Crisp Beveled Metal Plates
+    ctx.fillStyle = '#0b1120';
+    ctx.fillRect(0, 0, 1024, 1024);
+
     const n = 8, sz = 1024 / n;
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
+        const px = x * sz, py = y * sz;
         ctx.fillStyle = (x + y) % 2 === 0 ? '#1e293b' : '#162033';
-        ctx.fillRect(x * sz + 4, y * sz + 4, sz - 8, sz - 8);
+        ctx.fillRect(px + 4, py + 4, sz - 8, sz - 8);
+
+        // Metallic plate top-left highlight & bottom-right bevel
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(px + 6, py + sz - 6);
+        ctx.lineTo(px + 6, py + 6);
+        ctx.lineTo(px + sz - 6, py + 6);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(2, 6, 23, 0.65)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(px + sz - 6, py + 6);
+        ctx.lineTo(px + sz - 6, py + sz - 6);
+        ctx.lineTo(px + 6, py + sz - 6);
+        ctx.stroke();
+
+        // Corner panel bolts
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.26)';
+        ctx.fillRect(px + 11, py + 11, 5, 5);
+        ctx.fillRect(px + sz - 16, py + sz - 16, 5, 5);
       }
     }
-    // Glowing cyan/magenta border frame
-    ctx.strokeStyle = '#06b6d4'; ctx.lineWidth = 24;
-    ctx.strokeRect(24, 24, 976, 976);
-    ctx.strokeStyle = '#ec4899'; ctx.lineWidth = 8;
-    ctx.strokeRect(68, 68, 888, 888);
-    // Helipad H Emblem
-    ctx.save(); ctx.translate(512, 512);
-    ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 20;
-    ctx.beginPath(); ctx.arc(0, 0, 210, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(-75, -105, 32, 210); ctx.fillRect(43, -105, 32, 210); ctx.fillRect(-75, -16, 150, 32);
-    ctx.restore();
-  } else {
-    // Cracked Volcanic Basalt + Glowing Magma Veins!
-    ctx.fillStyle = '#292524'; ctx.fillRect(0, 0, 1024, 1024);
-    const n = 8, sz = 1024 / n;
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++) {
-        ctx.fillStyle = (x + y) % 2 === 0 ? '#44403c' : '#35312e';
-        ctx.fillRect(x * sz + 5, y * sz + 5, sz - 10, sz - 10);
-      }
-    }
-    // Glowing lava veins
-    ctx.strokeStyle = '#f97316'; ctx.lineWidth = 10; ctx.shadowColor = '#f97316'; ctx.shadowBlur = 14;
-    for (let i = 0; i < 14; i++) {
+
+    // Subtle neon circuit trace lines across deck
+    ctx.strokeStyle = 'rgba(6, 182, 212, 0.24)';
+    ctx.lineWidth = 4;
+    for (let i = 1; i < 8; i += 2) {
       ctx.beginPath();
-      const x0 = (i * 97) % 1024, y0 = (i * 151) % 1024;
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x0 + 110, y0 + 50);
-      ctx.lineTo(x0 + 185, y0 - 40);
+      ctx.moveTo(88, i * sz); ctx.lineTo(936, i * sz);
+      ctx.moveTo(i * sz, 88); ctx.lineTo(i * sz, 936);
       ctx.stroke();
     }
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 28;
-    ctx.strokeRect(18, 18, 988, 988);
+
+    // High-Visibility Ring-Out Yellow/Black Caution Hazard Stripes along outer cliff edge!
+    drawHazardBorder(ctx, 14, 38, '#0f172a', '#facc15', 32);
+    ctx.strokeStyle = '#06b6d4';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, 1004, 1004);
+    ctx.strokeStyle = '#ec4899';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(62, 62, 900, 900);
+
+    // Sharp Cyber Helipad Emblem & Reticle
+    ctx.save();
+    ctx.translate(512, 512);
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 18;
+    ctx.beginPath(); ctx.arc(0, 0, 218, 0, Math.PI * 2); ctx.stroke();
+
+    ctx.strokeStyle = '#ec4899';
+    ctx.lineWidth = 7;
+    ctx.setLineDash([28, 18]);
+    ctx.beginPath(); ctx.arc(0, 0, 186, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Bold Helipad H
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(-82, -108, 34, 216);
+    ctx.fillRect(48, -108, 34, 216);
+    ctx.fillRect(-82, -18, 164, 36);
+    // Crisp white inner accent on H
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.65)';
+    ctx.fillRect(-72, -98, 14, 196);
+    ctx.fillRect(58, -98, 14, 196);
+    ctx.restore();
+  } else {
+    // Cracked Volcanic Basalt Slabs + Glowing Molten Magma Veins
+    ctx.fillStyle = '#1c1917';
+    ctx.fillRect(0, 0, 1024, 1024);
+
+    const n = 8, sz = 1024 / n;
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const px = x * sz, py = y * sz;
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#44403c' : '#332f2c';
+        ctx.fillRect(px + 5, py + 5, sz - 10, sz - 10);
+
+        // Chiseled stone bevels
+        ctx.strokeStyle = 'rgba(255, 237, 213, 0.14)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(px + 7, py + sz - 7);
+        ctx.lineTo(px + 7, py + 7);
+        ctx.lineTo(px + sz - 7, py + 7);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(12, 10, 9, 0.72)';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(px + sz - 7, py + 7);
+        ctx.lineTo(px + sz - 7, py + sz - 7);
+        ctx.lineTo(px + 7, py + sz - 7);
+        ctx.stroke();
+      }
+    }
+
+    // Crisp glowing molten lava fissures
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < 16; i++) {
+      const x0 = 90 + rng() * 820, y0 = 90 + rng() * 820;
+      const x1 = x0 + (rng() - 0.5) * 180, y1 = y0 + (rng() - 0.5) * 180;
+      const x2 = x1 + (rng() - 0.5) * 150, y2 = y1 + (rng() - 0.5) * 150;
+
+      ctx.strokeStyle = 'rgba(234, 88, 12, 0.55)';
+      ctx.lineWidth = 14;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    ctx.restore();
+
+    // Glowing Ember/Obsidian Cliff Warning Hazard Stripes
+    drawHazardBorder(ctx, 12, 40, '#1c1917', '#f97316', 34);
+    ctx.strokeStyle = '#ea580c';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, 1004, 1004);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(58, 58, 908, 908);
+
+    // Volcanic Sun-Crest Center Emblem
+    ctx.save();
+    ctx.translate(512, 512);
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 20;
+    ctx.beginPath(); ctx.arc(0, 0, 205, 0, Math.PI * 2); ctx.stroke();
+
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(0, 0, 172, 0, Math.PI * 2); ctx.stroke();
+
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.24)';
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const r = i % 2 === 0 ? 156 : 78;
+      const a = (i * Math.PI) / 6;
+      const px = Math.cos(a) * r, py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.restore();
   }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
+  cache.set(key, tex);
+  return tex;
+}
+
+// Tournament Banner Texture for Sky Colosseum Archway
+export function getBannerTexture(primaryHex = '#dc2626', accentHex = '#fbbf24') {
+  const key = `banner_${primaryHex}_${accentHex}`;
+  if (cache.has(key)) return cache.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+
+  ctx.fillStyle = primaryHex;
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Subtle vertical cloth sheen
+  const g = ctx.createLinearGradient(0, 0, 256, 0);
+  g.addColorStop(0, 'rgba(0,0,0,0.22)');
+  g.addColorStop(0.5, 'rgba(255,255,255,0.14)');
+  g.addColorStop(1, 'rgba(0,0,0,0.22)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Golden border trim
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 14;
+  ctx.strokeRect(16, 16, 224, 480);
+
+  // Central Star Crest
+  ctx.save();
+  ctx.translate(128, 210);
+  ctx.fillStyle = accentHex;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? 64 : 28;
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    const px = Math.cos(a) * r, py = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Horizontal chevron bars
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(38, 345, 180, 14);
+  ctx.fillRect(58, 380, 140, 10);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  cache.set(key, tex);
+  return tex;
+}
+
+// Holographic Neon Billboard Texture for Cyber Rooftop Landmarks
+export function getBillboardTexture(variant = 0) {
+  const key = `billboard_${variant}`;
+  if (cache.has(key)) return cache.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+
+  const palettes = [
+    { bg1: '#0c4a6e', bg2: '#3b0764', border: '#22d3ee', title: 'BRAWLKUY!', sub: 'SKY ARENA CIRCUIT' },
+    { bg1: '#4c0519', bg2: '#1e1b4b', border: '#f472b6', title: 'AMPED!!', sub: 'OVERDRIVE READY' },
+    { bg1: '#064e3b', bg2: '#0f172a', border: '#34d399', title: 'KO ZONE', sub: 'RING-OUT ACTIVE' }
+  ];
+  const p = palettes[variant % palettes.length];
+
+  const bg = ctx.createLinearGradient(0, 0, 512, 256);
+  bg.addColorStop(0, p.bg1);
+  bg.addColorStop(1, p.bg2);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Holographic scanlines
+  ctx.fillStyle = 'rgba(255,255,255,0.07)';
+  for (let y = 0; y < 256; y += 8) ctx.fillRect(0, y, 512, 3);
+
+  // Outer neon frame
+  ctx.strokeStyle = p.border;
+  ctx.lineWidth = 12;
+  ctx.strokeRect(12, 12, 488, 232);
+
+  // Bold Arcade Headline
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 72px system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.shadowColor = p.border;
+  ctx.shadowBlur = 18;
+  ctx.fillText(p.title, 256, 112);
+
+  ctx.shadowBlur = 0;
+  ctx.font = '700 26px system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = p.border;
+  ctx.fillText(p.sub, 256, 186);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   cache.set(key, tex);
   return tex;
 }

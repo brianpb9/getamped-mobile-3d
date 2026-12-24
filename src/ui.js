@@ -79,19 +79,24 @@ export function initBrawlKuyUI(ctx) {
     if (Game.phase === 'lobby') buildLobbyPreview();
   }
 
+  // Populate all 6 arenas dynamically into Waiting Room & Create Friend Room selects
+  const stageOptsHtml = Object.values(STAGES).map((st) => `<option value="${st.id}">${st.name} (${st.badge || st.short})</option>`).join('');
+  if ($('waitStageSelect')) $('waitStageSelect').innerHTML = stageOptsHtml;
+  if ($('createStageSel')) $('createStageSel').innerHTML = stageOptsHtml;
+
   // =========================================================================
-  // MATCH SETTINGS MODAL (Mode / Stage / AI Difficulty)
+  // MATCH SETTINGS MODAL (Mode / 6 Arenas / AI Difficulty)
   // =========================================================================
   function renderMatchSettings() {
     const modes = [{ id: 'ffa', l: '4P FFA', s: 'Bebas' }, { id: '1v1', l: '1 vs 1', s: 'Duel' }, { id: '2v2', l: '2 vs 2', s: 'Tim' }];
     $('modeBtns').innerHTML = modes.map((m) => `<button type="button" data-mode="${m.id}" class="pill-choice ${Config.mode === m.id ? 'active' : ''}"><span>${m.l}</span><span class="pill-sub">${m.s}</span></button>`).join('');
-    $('stageBtns').innerHTML = Object.values(STAGES).map((st) => `<button type="button" data-stage="${st.id}" class="pill-choice ${Config.stage === st.id ? 'active' : ''}"><span>${st.short}</span><span class="pill-sub">Arena Luas</span></button>`).join('');
+    $('stageBtns').innerHTML = Object.values(STAGES).map((st) => `<button type="button" data-stage="${st.id}" class="pill-choice ${Config.stage === st.id ? 'active' : ''}"><span><span class="swatch-inline" style="background:${st.previewColor || st.trim};"></span>${st.short}</span><span class="pill-sub">${st.badge || 'Arena'}</span></button>`).join('');
     const diffs = [{ id: 'easy', l: 'Easy', s: 'Santai' }, { id: 'normal', l: 'Normal', s: 'Seru' }, { id: 'hard', l: 'Hard', s: 'Pro' }];
     $('diffBtns').innerHTML = diffs.map((d) => `<button type="button" data-diff="${d.id}" class="pill-choice ${Config.difficulty === d.id ? 'active' : ''}"><span>${d.l}</span><span class="pill-sub">AI ${d.s}</span></button>`).join('');
 
-    document.querySelectorAll('#modeBtns button').forEach((b) => { b.onclick = () => { Config.mode = b.dataset.mode; renderMatchSettings(); refreshDashboard(); }; });
-    document.querySelectorAll('#stageBtns button').forEach((b) => { b.onclick = () => { Config.stage = b.dataset.stage; renderMatchSettings(); refreshDashboard(); }; });
-    document.querySelectorAll('#diffBtns button').forEach((b) => { b.onclick = () => { Config.difficulty = b.dataset.diff; renderMatchSettings(); }; });
+    document.querySelectorAll('#modeBtns button').forEach((b) => { b.onclick = () => { AudioEngine.uiClick?.(); Config.mode = b.dataset.mode; renderMatchSettings(); refreshDashboard(); }; });
+    document.querySelectorAll('#stageBtns button').forEach((b) => { b.onclick = () => { AudioEngine.uiClick?.(); Config.stage = b.dataset.stage; renderMatchSettings(); refreshDashboard(); }; });
+    document.querySelectorAll('#diffBtns button').forEach((b) => { b.onclick = () => { AudioEngine.uiClick?.(); Config.difficulty = b.dataset.diff; renderMatchSettings(); }; });
   }
 
   // =========================================================================
@@ -569,18 +574,22 @@ export function initBrawlKuyUI(ctx) {
   $('btnDaily').onclick = openDaily;
   $('navCombo').onclick = () => openModal('comboModal');
 
-  // Shared Audio & Quality toggles
+  // Shared Audio (BGM + SFX) & Quality toggles
   const syncTopUtil = () => {
     const q = scene3d.highQuality ? 'HD' : 'LITE';
-    $('btnQuality').textContent = q;
-    $('dashQualityBtn').textContent = q;
-    $('btnSound').textContent = AudioEngine.enabled ? 'SFX ON' : 'SFX OFF';
-    $('dashSoundBtn').textContent = AudioEngine.enabled ? '🔊' : '🔇';
+    if ($('btnQuality')) $('btnQuality').textContent = q;
+    if ($('dashQualityBtn')) $('dashQualityBtn').textContent = q;
+    if ($('btnSound')) $('btnSound').textContent = AudioEngine.enabled ? 'SFX' : 'MUTE';
+    if ($('btnBgmBattle')) $('btnBgmBattle').textContent = AudioEngine.bgm ? 'BGM' : 'NO BGM';
+    $('dashSoundBtn')?.classList.toggle('active-util', !!AudioEngine.enabled);
+    $('dashBgmBtn')?.classList.toggle('active-util', !!AudioEngine.bgm);
   };
-  $('dashQualityBtn').onclick = () => { scene3d.setQuality(!scene3d.highQuality); syncTopUtil(); };
+  $('dashQualityBtn').onclick = () => { scene3d.setQuality(!scene3d.highQuality); AudioEngine.uiClick?.(); syncTopUtil(); };
   $('btnQuality').onclick = $('dashQualityBtn').onclick;
-  $('dashSoundBtn').onclick = () => { AudioEngine.toggle(); syncTopUtil(); };
+  $('dashSoundBtn').onclick = () => { AudioEngine.toggle(); AudioEngine.uiClick?.(); syncTopUtil(); };
   $('btnSound').onclick = $('dashSoundBtn').onclick;
+  if ($('dashBgmBtn')) $('dashBgmBtn').onclick = () => { AudioEngine.toggleBgm?.(); AudioEngine.uiClick?.(); syncTopUtil(); };
+  if ($('btnBgmBattle')) $('btnBgmBattle').onclick = () => { AudioEngine.toggleBgm?.(); AudioEngine.uiClick?.(); syncTopUtil(); };
 
   // Pause & Result buttons
   $('btnRematch').onclick = () => {

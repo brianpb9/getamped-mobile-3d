@@ -1,6 +1,11 @@
 import './style.css';
 import { Scene3D } from './scene3d.js';
-import { EXTRA_PALETTES, TRAILS, recordMatchResult } from './store.js';
+import { AudioEngine } from './audio.js';
+import { STAGES } from './arenas.js';
+import { ANIME_SKINS } from './skins.js';
+import { ITEM_MAP, pickRandomItemDef } from './items.js';
+import { COMBAT_ICONS, getPunchIconSvg, getSkillIconSvg } from './icons.js';
+import { TRAILS, recordMatchResult } from './store.js';
 import { mp } from './multiplayer.js';
 import { initBrawlKuyUI } from './ui.js';
 
@@ -41,104 +46,7 @@ const ACCESSORIES = {
   wings:  { id: 'wings',  name: 'Wind Wings',      short: 'Wings',  mpCost: 42, specialName: 'Tempest Upper',   specialDesc: 'Tornado ke atas (recovery ring-out!)',  color: '#10b981', accent: '#a7f3d0' }
 };
 
-const PALETTES = [
-  { id: 'crimson', name: 'Merah', main: '#ef4444', sub: '#1e293b', trim: '#fbbf24', skin: '#fdd5b1', hair: '#1e1b2e' },
-  { id: 'cobalt',  name: 'Biru',  main: '#3b82f6', sub: '#0f172a', trim: '#38bdf8', skin: '#f5cfa8', hair: '#1e1b4b' },
-  { id: 'emerald', name: 'Hijau', main: '#10b981', sub: '#1e293b', trim: '#bef264', skin: '#fed7aa', hair: '#14532d' },
-  { id: 'amber',   name: 'Emas',  main: '#f59e0b', sub: '#292524', trim: '#fef08a', skin: '#f6c89f', hair: '#451a03' },
-  { id: 'violet',  name: 'Cyber Neon', main: '#8b5cf6', sub: '#1e1b4b', trim: '#f472b6', skin: '#fde2c4', hair: '#3b0764' },
-  { id: 'arctic',  name: 'Frost Samurai', main: '#f1f5f9', sub: '#334155', trim: '#f97316', skin: '#f7d2b4', hair: '#0f172a' },
-  ...EXTRA_PALETTES
-];
-
-const STAGES = {
-  colosseum: {
-    id: 'colosseum', name: 'Sky Colosseum', short: 'Sky',
-    trim: '#f59e0b', side: '#64748b', sideDark: '#475569',
-    platforms: [
-      { x: 0, y: 0, z: 0, w: 840, h: 46, d: 660, isMain: true },
-      { x: 0, y: 44, z: -185, w: 220, h: 44, d: 120, isPillar: false },
-      { x: -285, y: 66, z: -200, w: 66, h: 66, d: 66, isPillar: true },
-      { x: 285, y: 66, z: -200, w: 66, h: 66, d: 66, isPillar: true },
-      { x: -285, y: 66, z: 195, w: 66, h: 66, d: 66, isPillar: true },
-      { x: 285, y: 66, z: 195, w: 66, h: 66, d: 66, isPillar: true }
-    ],
-    ringOutY: -195, theme: 'sky'
-  },
-  rooftop: {
-    id: 'rooftop', name: 'Cyber Rooftop', short: 'Cyber',
-    trim: '#06b6d4', side: '#0f172a', sideDark: '#020617',
-    platforms: [
-      { x: 0, y: 0, z: 0, w: 880, h: 50, d: 640, isMain: true },
-      { x: -270, y: 50, z: -60, w: 170, h: 50, d: 190, isPillar: false },
-      { x: 270, y: 50, z: 60, w: 170, h: 50, d: 190, isPillar: false },
-      { x: 0, y: 54, z: -210, w: 260, h: 54, d: 110, isPillar: false }
-    ],
-    ringOutY: -195, theme: 'cyber'
-  },
-  magma: {
-    id: 'magma', name: 'Magma Bridge', short: 'Magma',
-    trim: '#f97316', side: '#1c1917', sideDark: '#0c0a09',
-    platforms: [
-      { x: 0, y: 0, z: 0, w: 460, h: 48, d: 480, isMain: true },
-      { x: -345, y: 0, z: 0, w: 250, h: 48, d: 330, isMain: true },
-      { x: 345, y: 0, z: 0, w: 250, h: 48, d: 330, isMain: true },
-      { x: 0, y: 50, z: -155, w: 185, h: 50, d: 110, isPillar: false }
-    ],
-    ringOutY: -185, theme: 'lava'
-  }
-};
-
-// =========================================================================
-// WEB AUDIO SFX + MOBILE HAPTICS
-// =========================================================================
-const AudioEngine = (() => {
-  let ctx = null, enabled = true;
-  function ensure() {
-    if (!enabled) return null;
-    if (!ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) ctx = new AC(); }
-    if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
-    return ctx;
-  }
-  function vibrate(ms) { if (navigator.vibrate) { try { navigator.vibrate(ms); } catch (_) {} } }
-  function playTone(type, f1, f2, dur, vol = 0.14) {
-    const c = ensure(); if (!c) return;
-    const now = c.currentTime, osc = c.createOscillator(), g = c.createGain();
-    osc.type = type; osc.frequency.setValueAtTime(f1, now);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + dur);
-    g.gain.setValueAtTime(vol, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    osc.connect(g); g.connect(c.destination); osc.start(now); osc.stop(now + dur);
-  }
-  function playNoise(dur, vol = 0.14, hp = 400) {
-    const c = ensure(); if (!c) return;
-    const len = Math.floor(c.sampleRate * dur), buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    const src = c.createBufferSource(); src.buffer = buf;
-    const flt = c.createBiquadFilter(); flt.type = 'highpass'; flt.frequency.value = hp;
-    const g = c.createGain(); g.gain.setValueAtTime(vol, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
-    src.connect(flt); flt.connect(g); g.connect(c.destination); src.start();
-  }
-  return {
-    get enabled() { return enabled; },
-    toggle() { enabled = !enabled; return enabled; },
-    hitLight()   { playTone('triangle', 270, 78, 0.08, 0.15); playNoise(0.05, 0.11, 950); vibrate(14); },
-    hitHeavy()   { playTone('sawtooth', 185, 42, 0.2, 0.22); playNoise(0.14, 0.19, 280); vibrate(34); },
-    guard()      { playTone('square', 680, 520, 0.07, 0.1); vibrate(12); },
-    justGuard()  { playTone('sine', 960, 1680, 0.18, 0.2); playTone('triangle', 1240, 1900, 0.15, 0.14); vibrate([16, 20, 26]); },
-    guardBreak() { playTone('sawtooth', 420, 65, 0.28, 0.24); playNoise(0.22, 0.22, 220); vibrate([30, 15, 40]); },
-    jump()       { playTone('sine', 240, 530, 0.11, 0.1); },
-    dash()       { playNoise(0.09, 0.09, 1300); vibrate(10); },
-    swing()      { playNoise(0.07, 0.06, 1700); },
-    charge()     { playTone('sine', 220, 480, 0.12, 0.08); },
-    ampBurst()   { playTone('sawtooth', 160, 920, 0.42, 0.24); playTone('sine', 440, 1320, 0.38, 0.16); vibrate([35, 20, 50]); },
-    special()    { playTone('sawtooth', 320, 880, 0.24, 0.16); playNoise(0.22, 0.14, 600); vibrate(28); },
-    explosion()  { playTone('sawtooth', 120, 28, 0.36, 0.26); playNoise(0.35, 0.24, 140); vibrate(45); },
-    pickup()     { playTone('sine', 520, 880, 0.12, 0.12); vibrate(15); },
-    ko()         { playTone('sawtooth', 420, 95, 0.45, 0.22); playTone('square', 280, 60, 0.45, 0.14); vibrate([35, 25, 45]); },
-    ringOut()    { playTone('sine', 880, 180, 0.55, 0.2); playNoise(0.3, 0.16, 250); vibrate([30, 30, 50]); },
-    beep(hi)     { playTone('square', hi ? 880 : 440, hi ? 880 : 440, hi ? 0.22 : 0.1, 0.11); }
-  };
-})();
+const PALETTES = ANIME_SKINS;
 
 // =========================================================================
 // INIT THREE.JS 3D SCENE + 2D HUD OVERLAY
@@ -385,18 +293,18 @@ function findLockTarget(f, maxRange = 240) {
   return best;
 }
 function applyAutoAim(f, maxRange = 195) { const t = findLockTarget(f, maxRange); if (t) f.facing = Math.atan2(t.x - f.x, t.z - f.z); }
-function findNearbyItem(f, maxDist = 54) {
+function findNearbyItem(f, maxDist = 135) {
   let idx = -1, best = maxDist;
   for (let i = 0; i < Game.items.length; i++) {
-    const it = Game.items[i]; if (it.y > 46) continue;
+    const it = Game.items[i];
     const d = Math.hypot(it.x - f.x, it.z - f.z);
-    if (d < best && Math.abs(it.y - f.y) < 40) { best = d; idx = i; }
+    if (d < best && Math.abs(it.y - f.y) < 68) { best = d; idx = i; }
   }
   return idx;
 }
 
 // =========================================================================
-// VFX, ITEMS & DEEP COMBAT
+// VFX, ITEMS (7 GETAMPED ITEMS + BOTTLE DRINK & SHATTER) & DEEP COMBAT
 // =========================================================================
 function spawnParticles(x, y, z, color, count = 8, speed = 170, size = 7, life = 0.42, gravity = 460) {
   for (let i = 0; i < count; i++) {
@@ -408,44 +316,49 @@ function spawnRingBurst(x, y, z, color, radius = 62) { Game.particles.push({ typ
 function spawnPopup(x, y, z, text, color = '#ffffff', scale = 1.0) { Game.popups.push({ x, y, z, vy: 64, text, color, scale, life: 0.9, maxLife: 0.9 }); }
 function addKillFeed(text, color = '#f97316') { Game.killFeed.unshift({ text, color, life: 4.0 }); if (Game.killFeed.length > 3) Game.killFeed.pop(); }
 
-const ITEM_TYPES = [
-  { type: 'bat', name: 'Bat', ammo: 4, color: '#d97706' },
-  { type: 'bomb', name: 'Bomb', ammo: 1, color: '#ef4444' },
-  { type: 'pistol', name: 'Pistol', ammo: 3, color: '#06b6d4' },
-  { type: 'heal', name: 'Drink', ammo: 1, color: '#22c55e' }
-];
-function spawnRandomItem() {
-  if (Game.items.length >= 3) return;
+function spawnRandomItem(forceType = null) {
+  if (Game.items.length >= 4) return;
   const mainPlats = getStage().platforms.filter(p => p.isMain);
   const plat = mainPlats[Math.floor(Math.random() * mainPlats.length)];
-  const def = ITEM_TYPES[Math.floor(Math.random() * ITEM_TYPES.length)];
-  const x = plat.x + (Math.random() - 0.5) * (plat.w * 0.6), z = plat.z + (Math.random() - 0.5) * (plat.d * 0.6);
-  Game.items.push({ ...def, x, y: 210, z, vy: 0, rot: 0, life: 24 });
-  spawnPopup(x, 85, z, def.name + '!', def.color, 0.9);
+  const def = (forceType && ITEM_MAP[forceType]) ? ITEM_MAP[forceType] : pickRandomItemDef();
+  const x = plat.x + (Math.random() - 0.5) * (plat.w * 0.56);
+  const z = plat.z + (Math.random() - 0.5) * (plat.d * 0.56);
+  Game.items.push({ ...def, x, y: 175, z, vy: 0, rot: 0, life: 30 });
+  spawnPopup(x, 78, z, def.name + '!', def.color, 0.95);
 }
 
 function tryPickupOrThrow(f, allowPickup = true, allowThrow = true) {
   if (allowPickup && !f.weapon) {
-    const idx = findNearbyItem(f, 68);
+    const idx = findNearbyItem(f, 135);
     if (idx >= 0) {
-      const it = Game.items.splice(idx, 1)[0]; AudioEngine.pickup();
-      if (it.type === 'heal') {
-        f.hp = Math.min(f.maxHp, f.hp + 46); f.mp = Math.min(f.maxMp, f.mp + 40);
-        spawnParticles(f.x, f.y + 26, f.z, '#4ade80', 14, 140, 7, 0.5, 100);
-        spawnPopup(f.x, f.y + 62, f.z, '+46 HP!', '#4ade80', 1.15);
-      } else { f.weapon = { type: it.type, ammo: it.ammo, name: it.name }; spawnPopup(f.x, f.y + 62, f.z, it.name + '!', '#fbbf24', 0.95); }
+      const it = Game.items.splice(idx, 1)[0];
+      // Magnetic 1-2 tile step toward item so pickup feels crisp & responsive!
+      f.facing = Math.atan2(it.x - f.x, it.z - f.z);
+      f.x += (it.x - f.x) * 0.32; f.z += (it.z - f.z) * 0.32;
+      AudioEngine.pickup();
+      spawnRingBurst(it.x, it.y + 8, it.z, it.color || '#fde047', 44);
+      f.weapon = { type: it.type, ammo: it.ammo || 1, name: it.name };
+      spawnPopup(f.x, f.y + 62, f.z, it.type === 'bottle' ? 'BOTOL DARAH!' : it.name.toUpperCase() + '!', it.color || '#fbbf24', 1.0);
       return true;
     }
   }
   if (allowThrow && f.weapon) {
-    const w = f.weapon; f.weapon = null; if (f.isPlayer) applyAutoAim(f, 250); AudioEngine.swing();
+    const w = f.weapon; f.weapon = null;
+    if (f.isPlayer) applyAutoAim(f, 340);
+    AudioEngine.swing();
     const fx = Math.sin(f.facing), fz = Math.cos(f.facing);
+    const isBottle = w.type === 'emptyBottle' || w.type === 'bottle';
+    const isBomb = w.type === 'bomb' || w.type === 'iceOrb';
     Game.projectiles.push({
-      kind: w.type === 'bomb' ? 'bomb' : 'thrownWeapon', weaponType: w.type, owner: f,
-      x: f.x + fx*22, y: f.y + 32, z: f.z + fz*22, vx: fx*355, vy: w.type === 'bomb' ? 215 : 120, vz: fz*355,
-      radius: 17, life: w.type === 'bomb' ? 1.8 : 1.1, color: w.type === 'bomb' ? '#ef4444' : '#f59e0b'
+      kind: isBomb ? w.type : (isBottle ? 'emptyBottle' : 'thrownWeapon'),
+      weaponType: w.type, owner: f,
+      x: f.x + fx*24, y: f.y + 32, z: f.z + fz*24,
+      vx: fx * (isBottle ? 460 : 375), vy: isBomb ? 215 : (isBottle ? 155 : 130), vz: fz * (isBottle ? 460 : 375),
+      radius: isBottle ? 19 : 18, life: isBomb ? 1.8 : 1.25,
+      color: w.type === 'iceOrb' ? '#38bdf8' : (w.type === 'bomb' ? '#f97316' : (isBottle ? '#bae6fd' : '#f59e0b'))
     });
-    f.state = 'attack'; f.attackType = 'light1'; f.attackDur = 0.22; f.stateTimer = 0.22; f.attackHitDone = true;
+    f.state = 'attack'; f.attackType = 'throw'; f.attackDur = 0.26; f.stateTimer = 0.26; f.attackHitDone = true;
+    if (f.isPlayer && isBottle) spawnPopup(f.x, f.y + 58, f.z, 'LEMPAR BOTOL!', '#bae6fd', 1.0);
     return true;
   }
   return false;
@@ -476,7 +389,7 @@ function startDodgeRoll(f) {
 
 function startAttack(f, kind, chargeRatio = 0) {
   if (f.state === 'hurt' || f.state === 'knocked' || f.state === 'dead' || f.state === 'roll' || f.state === 'attack' || f.state === 'special') return;
-  if (f.isPlayer) applyAutoAim(f, kind === 'special' ? 235 : 175);
+  if (f.isPlayer) applyAutoAim(f, kind === 'special' ? 260 : 185);
 
   if (f.counterWindow > 0 && (kind === 'light' || kind === 'heavy')) {
     f.counterWindow = 0; f.state = 'attack'; f.attackType = 'counter'; f.attackDur = 0.34; f.stateTimer = 0.34; f.attackHitDone = false;
@@ -486,15 +399,33 @@ function startAttack(f, kind, chargeRatio = 0) {
   }
 
   if (f.weapon && kind !== 'special') {
-    if (f.weapon.type === 'bomb') { tryPickupOrThrow(f, false, true); return; }
+    // 1. Health Bottle -> Drink first (+48 HP / +35 MP), then turns into Empty Bottle to throw!
+    if (f.weapon.type === 'bottle') {
+      if (kind === 'chargeSmash') { tryPickupOrThrow(f, false, true); return; }
+      f.state = 'attack'; f.attackType = 'drink'; f.attackDur = 0.56; f.stateTimer = 0.56; f.attackHitDone = true;
+      f.vx *= 0.2; f.vz *= 0.2; f.dashing = false;
+      f.hp = Math.min(f.maxHp, f.hp + 48); f.mp = Math.min(f.maxMp, f.mp + 35);
+      f.weapon = { type: 'emptyBottle', ammo: 1, name: 'Botol Kosong' };
+      AudioEngine.drink();
+      spawnRingBurst(f.x, f.y + 16, f.z, '#4ade80', 64);
+      spawnParticles(f.x, f.y + 28, f.z, '#4ade80', 18, 160, 7, 0.55, 80);
+      spawnPopup(f.x, f.y + 68, f.z, 'GLUG! +48 HP', '#4ade80', 1.22);
+      return;
+    }
+    // 2. Empty Bottle / Mega Bomb / Frost Bomb -> Throw at enemy!
+    if (f.weapon.type === 'emptyBottle' || f.weapon.type === 'bomb' || f.weapon.type === 'iceOrb') {
+      tryPickupOrThrow(f, false, true); return;
+    }
     if (f.weapon.type === 'pistol') {
       if (kind === 'chargeSmash') { tryPickupOrThrow(f, false, true); return; }
       fireBeamPistol(f); return;
     }
-    if (f.weapon.type === 'bat') {
+    if (f.weapon.type === 'bat' || f.weapon.type === 'hammer') {
       if (kind === 'chargeSmash') { tryPickupOrThrow(f, false, true); return; }
-      f.state = 'attack'; f.attackType = (kind === 'heavy') ? 'batHeavy' : 'batLight';
-      f.attackDur = (kind === 'heavy') ? 0.44 : 0.30;
+      const isH = f.weapon.type === 'hammer';
+      f.state = 'attack';
+      f.attackType = isH ? (kind === 'heavy' ? 'hammerHeavy' : 'hammerLight') : (kind === 'heavy' ? 'batHeavy' : 'batLight');
+      f.attackDur = (kind === 'heavy') ? (isH ? 0.48 : 0.44) : (isH ? 0.34 : 0.30);
       f.stateTimer = f.attackDur; f.attackHitDone = false; f.dashing = false; AudioEngine.swing(); return;
     }
   }
@@ -509,7 +440,7 @@ function startAttack(f, kind, chargeRatio = 0) {
     f.mp -= cost;
     f.skillCd = f.ampedTimer > 0 ? 3.5 : f.skillMaxCd;
     f.state = 'special'; f.attackType = 'special_' + f.accessory.id; f.attackHitDone = false; f.dashing = false;
-    AudioEngine.special(); spawnPopup(f.x, f.y + 68, f.z, f.accessory.specialName + '!', f.accessory.accent, 1.18);
+    AudioEngine.special(f.accessory.id); spawnPopup(f.x, f.y + 68, f.z, f.accessory.specialName + '!', f.accessory.accent, 1.18);
     if (f.accessory.id === 'blaze') { f.attackDur = 0.56; f.stateTimer = 0.56; f.vy = Math.max(f.vy, 165); spawnParticles(f.x, f.y + 25, f.z, '#ff5722', 18, 220, 9, 0.5, 160); }
     else if (f.accessory.id === 'katana') { f.attackDur = 0.42; f.stateTimer = 0.42; const fx = Math.sin(f.facing), fz = Math.cos(f.facing); f.vx = fx*580; f.vz = fz*580; spawnParticles(f.x, f.y + 25, f.z, '#38bdf8', 16, 180, 7, 0.35, 60); }
     else if (f.accessory.id === 'cannon') { f.attackDur = 0.44; f.stateTimer = 0.44; f.vx *= 0.2; f.vz *= 0.2; }
@@ -676,8 +607,10 @@ function runAttackHitCheck3D(f) {
   else if (t === 'airLight2') { reach = 44; radius = 42; dmg = 16; kb = 220; kbY = 265; color = '#fb923c'; }
   else if (t === 'heavy')     { reach = 48; radius = 42; dmg = 22; kb = 395; kbY = 275; heavy = true; color = '#ef4444'; }
   else if (t === 'airHeavy')  { reach = 14; radius = 72; dmg = 22; kb = 345; kbY = 250; heavy = true; groundBounce = true; color = '#f97316'; spawnRingBurst(f.x, f.y + 4, f.z, '#f97316', 86); }
-  else if (t === 'batLight')  { reach = 54; radius = 42; dmg = 19; kb = 330; kbY = 195; heavy = true; color = '#f59e0b'; }
-  else if (t === 'batHeavy')  { reach = 58; radius = 48; dmg = 29; kb = 550; kbY = 320; heavy = true; gb = true; color = '#ef4444'; }
+  else if (t === 'batLight')     { reach = 54; radius = 42; dmg = 20; kb = 350; kbY = 195; heavy = true; color = '#f59e0b'; }
+  else if (t === 'batHeavy')     { reach = 58; radius = 48; dmg = 31; kb = 560; kbY = 320; heavy = true; gb = true; color = '#ef4444'; }
+  else if (t === 'hammerLight')  { reach = 56; radius = 46; dmg = 26; kb = 430; kbY = 230; heavy = true; color = '#ef4444'; spawnRingBurst(f.x + fx*40, f.y + 16, f.z + fz*40, '#ef4444', 76); }
+  else if (t === 'hammerHeavy')  { reach = 60; radius = 52; dmg = 38; kb = 620; kbY = 340; heavy = true; gb = true; groundBounce = true; color = '#ef4444'; spawnRingBurst(f.x + fx*42, f.y + 8, f.z + fz*42, '#ef4444', 100); }
   else if (t === 'special_blaze')  { reach = 0; radius = 92; dmg = 28; kb = 445; kbY = 320; heavy = true; isSpecial = true; color = '#ff5722'; spawnRingBurst(f.x, f.y + 20, f.z, '#ff5722', 105); }
   else if (t === 'special_katana') { reach = 36; radius = 64; dmg = 27; kb = 415; kbY = 245; heavy = true; isSpecial = true; color = '#38bdf8'; spawnRingBurst(f.x, f.y + 24, f.z, '#38bdf8', 86); }
   else if (t === 'special_wings')  { reach = 0; radius = 78; dmg = 23; kb = 295; kbY = 415; heavy = true; isSpecial = true; color = '#34d399'; spawnRingBurst(f.x, f.y + 24, f.z, '#34d399', 90); }
@@ -694,8 +627,8 @@ function runAttackHitCheck3D(f) {
       landed = true;
     }
   }
-  if (landed && (t === 'batLight' || t === 'batHeavy') && f.weapon) {
-    f.weapon.ammo--; if (f.weapon.ammo <= 0) { f.weapon = null; spawnPopup(f.x, f.y + 56, f.z, 'Bat Patah!', '#94a3b8', 0.85); }
+  if (landed && ['batLight', 'batHeavy', 'hammerLight', 'hammerHeavy'].includes(t) && f.weapon) {
+    f.weapon.ammo--; if (f.weapon.ammo <= 0) { const wn = f.weapon.name; f.weapon = null; spawnPopup(f.x, f.y + 56, f.z, `${wn} Patah!`, '#94a3b8', 0.85); }
   }
 }
 
@@ -801,57 +734,92 @@ function updateAI(f, dt) {
   }
 }
 
-const actSkillEl = document.getElementById('actSkill'), skillMpTxt = document.getElementById('skillMpTxt'), skillFillEl = document.getElementById('skillFill');
+const actSkillEl = document.getElementById('actSkill'), skillMpTxt = document.getElementById('skillMpTxt'), skillFillEl = document.getElementById('skillFill'), skillRingProgEl = document.getElementById('skillRingProg');
+const skillIconSlotEl = document.getElementById('skillIconSlot'), skillCdNumEl = document.getElementById('skillCdNum');
 const actGuardRollEl = document.getElementById('actGuardRoll'), grdRollSubEl = document.getElementById('grdRollSub');
-const actPunchEl = document.getElementById('actPunch'), punchSubEl = document.getElementById('punchSub');
+const actPunchEl = document.getElementById('actPunch'), punchSubEl = document.getElementById('punchSub'), punchIconSlotEl = document.getElementById('punchIconSlot');
 const actSmashEl = document.getElementById('actSmash'), smashSubEl = document.getElementById('smashSub');
 const actAmpEl = document.getElementById('actAmp'), ampFillEl = document.getElementById('ampFill'), ampLabelEl = document.getElementById('ampLabel');
+const guardIconSlotEl = document.getElementById('guardIconSlot'), smashIconSlotEl = document.getElementById('smashIconSlot'), jumpIconSlotEl = document.getElementById('jumpIconSlot');
+if (guardIconSlotEl) guardIconSlotEl.innerHTML = COMBAT_ICONS.shield;
+if (smashIconSlotEl) smashIconSlotEl.innerHTML = COMBAT_ICONS.smash;
+if (jumpIconSlotEl) jumpIconSlotEl.innerHTML = COMBAT_ICONS.jump;
+if (punchIconSlotEl) punchIconSlotEl.innerHTML = COMBAT_ICONS.fist;
+let lastPunchIconKey = '', lastSkillAccId = '';
 
 function syncMobileButtons(f) {
   if (!f) return;
   const cost = f.ampedTimer > 0 ? Math.round(f.accessory.mpCost * 0.72) : f.accessory.mpCost;
   const mpRatio = Math.min(1, f.mp / Math.max(1, cost));
   const cdRatio = f.skillCd > 0 ? Math.max(0, 1 - f.skillCd / f.skillMaxCd) : 1;
-  const batteryPct = Math.round(Math.min(mpRatio, cdRatio) * 100);
+  const batteryRatio = Math.min(mpRatio, cdRatio);
+  const batteryPct = Math.round(batteryRatio * 100);
   const ready = f.mp >= cost && f.skillCd <= 0;
 
+  if (skillIconSlotEl && f.accessory && f.accessory.id !== lastSkillAccId) {
+    lastSkillAccId = f.accessory.id;
+    skillIconSlotEl.innerHTML = getSkillIconSvg(f.accessory.id);
+  }
   if (skillFillEl) skillFillEl.style.height = batteryPct + '%';
+  if (skillRingProgEl) skillRingProgEl.setAttribute('stroke-dashoffset', (196.03 * (1 - batteryRatio)).toFixed(1));
   actSkillEl.classList.toggle('mp-ready', ready);
   actSkillEl.classList.toggle('mp-low', !ready);
-  if (ready) skillMpTxt.textContent = 'SIAP!';
+  if (skillCdNumEl) {
+    if (f.skillCd > 0.05) {
+      skillCdNumEl.textContent = Math.ceil(f.skillCd);
+      skillCdNumEl.classList.remove('hidden');
+    } else {
+      skillCdNumEl.classList.add('hidden');
+    }
+  }
+  if (ready) skillMpTxt.textContent = 'SIAP';
   else if (f.skillCd > 0) skillMpTxt.textContent = `${f.skillCd.toFixed(1)}s`;
   else skillMpTxt.textContent = `${Math.round(mpRatio * 100)}%`;
 
-  // PUNCH handles seamless item pickup & weapon attacks (no separate AMBIL button!)
-  const nearItem = !f.weapon && findNearbyItem(f, 68) >= 0;
-  actPunchEl.classList.toggle('pickup-ready', nearItem);
-  actPunchEl.classList.toggle('counter-ready', !nearItem && f.counterWindow > 0);
-  if (nearItem) punchSubEl.textContent = 'AMBIL!';
-  else if (f.weapon) punchSubEl.textContent = f.weapon.type === 'bomb' ? 'LEMPAR!' : (f.weapon.type === 'pistol' ? `TEMBAK (${f.weapon.ammo})` : `BAT (${f.weapon.ammo})`);
-  else if (f.counterWindow > 0) punchSubEl.textContent = 'COUNTER!';
+  // 2-Tile (135-unit) Seamless Pickup + Bottle Drink -> Empty Bottle Throw right on PUNCH!
+  const nearIdx = !f.weapon ? findNearbyItem(f, 135) : -1;
+  const nearItem = nearIdx >= 0;
+  const wType = f.weapon ? f.weapon.type : null;
+  actPunchEl.classList.toggle('pickup-ready', nearItem || wType === 'bottle');
+  actPunchEl.classList.toggle('counter-ready', !nearItem && !wType && f.counterWindow > 0);
+
+  const iconKey = `${nearItem}_${wType || ''}_${f.counterWindow > 0}`;
+  if (punchIconSlotEl && iconKey !== lastPunchIconKey) {
+    lastPunchIconKey = iconKey;
+    punchIconSlotEl.innerHTML = getPunchIconSvg({ nearItem, weaponType: wType, counterReady: f.counterWindow > 0 });
+  }
+
+  if (nearItem) punchSubEl.textContent = Game.items[nearIdx]?.type === 'bottle' ? 'AMBIL' : 'AMBIL';
+  else if (wType === 'bottle') punchSubEl.textContent = 'MINUM';
+  else if (wType === 'emptyBottle') punchSubEl.textContent = 'LEMPAR';
+  else if (wType === 'bomb' || wType === 'iceOrb') punchSubEl.textContent = 'LEMPAR';
+  else if (wType === 'pistol') punchSubEl.textContent = `TEMBAK ${f.weapon.ammo}`;
+  else if (wType === 'bat' || wType === 'hammer') punchSubEl.textContent = `${wType === 'hammer' ? 'PALU' : 'BAT'} ${f.weapon.ammo}`;
+  else if (f.counterWindow > 0) punchSubEl.textContent = 'COUNTER';
   else if (!f.onGround) punchSubEl.textContent = 'AIR KICK';
-  else if (f.dashing) punchSubEl.textContent = 'DASH ATK';
-  else if (f.comboWindow > 0 && f.comboStep >= 3) punchSubEl.textContent = 'FINISHER!';
+  else if (f.dashing) punchSubEl.textContent = 'DASH';
+  else if (f.comboWindow > 0 && f.comboStep >= 3) punchSubEl.textContent = 'FINISH!';
   else if (f.comboWindow > 0 && f.comboStep >= 1) punchSubEl.textContent = `HIT ${f.comboStep + 1}`;
-  else punchSubEl.textContent = 'COMBO';
+  else punchSubEl.textContent = 'PUNCH';
 
   actSmashEl.classList.toggle('charging', f.chargingSmash > 0.12);
-  if (f.chargingSmash > 0.12) smashSubEl.textContent = f.weapon ? 'LEMPAR!' : 'LEPAS!';
-  else if (f.weapon && f.weapon.type === 'bomb') smashSubEl.textContent = 'LEMPAR!';
-  else if (f.weapon && f.weapon.type === 'bat') smashSubEl.textContent = 'HOMERUN!';
-  else if (!f.onGround) smashSubEl.textContent = 'METEOR!';
-  else if (f.dashing) smashSubEl.textContent = 'SLIDE!';
-  else if (f.comboWindow > 0 && f.comboStep >= 2) smashSubEl.textContent = 'LAUNCH!';
-  else if (f.comboWindow > 0 && f.comboStep === 1) smashSubEl.textContent = 'SWEEP!';
-  else smashSubEl.textContent = 'TAHAN';
+  if (f.chargingSmash > 0.12) smashSubEl.textContent = f.weapon ? 'LEMPAR' : 'LEPAS!';
+  else if (wType === 'emptyBottle' || wType === 'bomb' || wType === 'iceOrb') smashSubEl.textContent = 'LEMPAR';
+  else if (wType === 'hammer') smashSubEl.textContent = 'SLAM!';
+  else if (wType === 'bat') smashSubEl.textContent = 'HOMERUN';
+  else if (!f.onGround) smashSubEl.textContent = 'METEOR';
+  else if (f.dashing) smashSubEl.textContent = 'SLIDE';
+  else if (f.comboWindow > 0 && f.comboStep >= 2) smashSubEl.textContent = 'LAUNCH';
+  else if (f.comboWindow > 0 && f.comboStep === 1) smashSubEl.textContent = 'SWEEP';
+  else smashSubEl.textContent = 'SMASH';
 
   actGuardRollEl.classList.toggle('guarding', f.state === 'guard');
-  grdRollSubEl.textContent = f.state === 'guard' ? 'BLOK!' : (f.rollCd > 0 ? 'HOLD BLOK' : 'TAP ROLL');
+  grdRollSubEl.textContent = f.state === 'guard' ? 'BLOK' : (f.rollCd > 0 ? 'GUARD' : 'ROLL/GRD');
 
   const ampPct = Math.min(100, Math.round(f.amp));
   ampFillEl.style.width = ampPct + '%';
   actAmpEl.classList.toggle('ready', f.amp >= 100);
-  ampLabelEl.textContent = f.ampedTimer > 0 ? `AMPED ${f.ampedTimer.toFixed(1)}s` : (f.amp >= 100 ? 'AMPED BURST!' : `AMP ${ampPct}%`);
+  ampLabelEl.textContent = f.ampedTimer > 0 ? `AMPED ${f.ampedTimer.toFixed(1)}s` : (f.amp >= 100 ? 'AMP BURST!' : `AMP ${ampPct}%`);
 }
 
 function updatePlayer(f, dt) {
@@ -866,7 +834,6 @@ function updatePlayer(f, dt) {
     f.chargingSmash = 0; Input.consume('light'); Input.consume('heavyTap'); Input.consume('special'); Input.consume('jump'); Input.consume('roll'); Input.smashReleasedCharge = 0; return;
   }
 
-  // Drain buffered combo input seamlessly right as previous attack ends!
   if (f.state !== 'attack' && f.state !== 'special' && Input.buffer.action) {
     const ba = Input.buffer.action; Input.buffer.action = null; Input.buffer.timer = 0;
     Input.justPressed[ba] = true;
@@ -886,7 +853,6 @@ function updatePlayer(f, dt) {
 
   if (Input.smashReleasedCharge > 0) { const r = Input.smashReleasedCharge; Input.smashReleasedCharge = 0; f.chargingSmash = 0; startAttack(f, 'chargeSmash', r); return; }
 
-  // Tap GRD/ROLL quickly -> Dodge Roll; Hold -> Guard!
   if (Input.consume('roll')) { f.state = 'idle'; startDodgeRoll(f); return; }
 
   if (Input.isGuard() && f.onGround && f.state !== 'attack' && f.state !== 'special') {
@@ -901,13 +867,12 @@ function updatePlayer(f, dt) {
     if (!f.weapon && tryPickupOrThrow(f, true, false)) {}
     else startAttack(f, 'heavy');
   } else if (Input.consume('light')) {
-    // Seamless Pickup right from PUNCH button when standing near an item!
     if (!f.weapon && tryPickupOrThrow(f, true, false)) {}
     else startAttack(f, 'light');
   }
 
   if (Input.consume('jump') && f.jumpsLeft > 0 && f.state !== 'attack' && f.state !== 'special') {
-    f.vy = f.style.jmp * (f.jumpsLeft === 1 ? 0.94 : 1.02); f.onGround = false; f.jumpsLeft--; f.pose.sqY = 1.24;
+    f.vy = f.style.jmp * (f.jumpsLeft === 1 ? 0.94 : 1.02); f.onGround = false; f.jumpsLeft--; f.pose.sqY = 1.26;
     AudioEngine.jump(); spawnParticles(f.x, f.y + 4, f.z, '#e2e8f0', 6, 95, 5, 0.25, 180);
   }
   if (f.state === 'attack' || f.state === 'special') return;
@@ -915,7 +880,8 @@ function updatePlayer(f, dt) {
   const mv = Input.getMoveVec(), spdBoost = f.ampedTimer > 0 ? 1.24 : 1.0;
   if (mv.mag > 0.08) {
     const sprint = mv.mag >= 0.85 && f.onGround;
-    if (sprint && !f.dashing) { AudioEngine.dash(); spawnParticles(f.x, f.y + 4, f.z, '#e2e8f0', 4, 70, 4, 0.2, 100); }
+    if (sprint && !f.dashing) { AudioEngine.dash(); spawnParticles(f.x, f.y + 4, f.z, '#e2e8f0', 5, 80, 5, 0.22, 100); }
+    if (sprint && Math.random() < 0.22) spawnParticles(f.x, f.y + 3, f.z, '#cbd5e1', 1, 45, 4, 0.22, 80);
     f.dashing = sprint;
     const spd = f.style.spd * 1.12 * spdBoost * (sprint ? 1.50 : (0.58 + mv.mag * 0.52)), accel = f.onGround ? 15 : 7.2;
     f.vx += (mv.x*spd - f.vx)*Math.min(1, dt*accel); f.vz += (mv.z*spd - f.vz)*Math.min(1, dt*accel);
@@ -929,43 +895,56 @@ function updatePlayer(f, dt) {
 }
 
 function lerp(a, b, t) { return a + (b - a) * Math.min(1, t); }
+// Snappy martial-arts anticipation -> whip strike -> crisp follow-through curve!
+function easeSnap(p) {
+  if (p < 0.22) return -(p / 0.22) * 0.28;
+  if (p < 0.52) return Math.sin(((p - 0.22) / 0.30) * (Math.PI * 0.5));
+  return Math.cos(((p - 0.52) / 0.48) * (Math.PI * 0.5));
+}
 function updateFighterPose(f, dt) {
   const t = f.animTime;
-  let bob = Math.sin(t * 5.0) * 1.8, bp = 0, br = 0, by = 0;
+  let bob = Math.sin(t * 5.2) * 1.9, bp = 0, br = 0, by = 0;
   let lap = 0.08, rap = 0.08, lar = 0.16, rar = -0.16, llp = 0, rlp = 0;
 
-  if (f.chargingSmash > 0.05) { bob = -4; bp = -0.25; rap = -2.1; lap = -0.9; by = -0.55; }
+  if (f.chargingSmash > 0.05) { bob = -4.5; bp = -0.28; rap = -2.25; lap = -0.95; by = -0.65; }
   else if (f.state === 'roll') { bp = (1 - f.stateTimer / 0.30) * Math.PI * 2; lap = -0.9; rap = -0.9; llp = -0.8; rlp = -0.8; }
   else if (f.state === 'move' || f.state === 'dash') {
-    const spd = f.state === 'dash' ? 16 : 11, amp = f.state === 'dash' ? 0.95 : 0.65;
-    bob = Math.abs(Math.sin(t*spd)) * 3.6; bp = f.state === 'dash' ? 0.34 : 0.12;
+    const spd = f.state === 'dash' ? 17 : 11.5, amp = f.state === 'dash' ? 1.05 : 0.68;
+    bob = Math.abs(Math.sin(t*spd)) * (f.state === 'dash' ? 4.4 : 3.2);
+    bp = f.state === 'dash' ? 0.38 : 0.14;
+    br = Math.sin(t*spd) * (f.state === 'dash' ? 0.09 : 0.04);
     lap = Math.sin(t*spd)*amp; rap = -Math.sin(t*spd)*amp; llp = -Math.sin(t*spd)*amp; rlp = Math.sin(t*spd)*amp;
-  } else if (f.state === 'guard') { bob = -2.5; bp = 0.12; lap = -1.25; rap = -1.25; lar = -0.55; rar = 0.55; }
-  else if (f.state === 'hurt') { bp = -0.35; lap = -0.7; rap = -0.7; lar = 0.6; rar = -0.6; }
-  else if (f.state === 'knocked') { bp = f.tumbleAngle; lar = 0.9; rar = -0.9; llp = 0.5; rlp = -0.5; }
+  } else if (f.state === 'guard') { bob = -2.8; bp = 0.14; lap = -1.3; rap = -1.3; lar = -0.58; rar = 0.58; }
+  else if (f.state === 'hurt') { bp = -0.42; lap = -0.75; rap = -0.75; lar = 0.68; rar = -0.68; }
+  else if (f.state === 'knocked') { bp = f.tumbleAngle; lar = 0.95; rar = -0.95; llp = 0.55; rlp = -0.55; }
   else if (f.state === 'attack' || f.state === 'special') {
-    const p = 1 - f.stateTimer / Math.max(0.01, f.attackDur), sw = Math.sin(p * Math.PI);
-    if (f.attackType === 'light1')      { rap = -1.7*sw; by = -0.55*sw; }
-    else if (f.attackType === 'light2') { lap = -1.8*sw; by = 0.6*sw; }
-    else if (f.attackType === 'light3') { by = p*Math.PI*2; rlp = -1.45*sw; }
-    else if (f.attackType === 'light4') { by = p*Math.PI*4; rlp = -1.75*sw; bp = 0.25*sw; }
-    else if (f.attackType === 'sweep')  { bob = -7*sw; by = p*Math.PI*2; rlp = -1.7*sw; }
-    else if (f.attackType === 'launcher') { rap = -2.7*sw; bp = -0.4*sw; }
-    else if (['heavy','batHeavy','chargeSmash','counter'].includes(f.attackType)) { rap = -2.35*sw; lap = -1.85*sw; bp = 0.45*sw; }
-    else if (f.attackType === 'dashLight') { bp = 0.58; rap = -1.55; lap = 0.7; by = -0.4; }
-    else if (f.attackType === 'dashHeavy') { bob = -6; bp = -0.45; rlp = -1.65; llp = 0.4; }
-    else if (f.attackType === 'airLight1') { rlp = -1.55; bp = -0.25; }
-    else if (f.attackType === 'airLight2') { by = p*Math.PI*2; rlp = -1.65; llp = 0.6; }
-    else if (f.attackType === 'airHeavy')  { bp = 0.65; rap = -2.2; lap = -2.2; }
-    else if (f.attackType === 'special_blaze')  { by = p*Math.PI*6; lar = 1.3; rar = -1.3; }
-    else if (f.attackType === 'special_katana') { bp = 0.45; rap = -1.75; rar = -0.95; }
-    else if (f.attackType === 'special_cannon') { rap = -1.55; bp = -0.15; }
-    else if (f.attackType === 'special_wings')  { by = p*Math.PI*4; llp = -0.9; rlp = 0.4; }
-    else { rap = -1.4*sw; }
+    const p = 1 - f.stateTimer / Math.max(0.01, f.attackDur), sw = easeSnap(p);
+    if (f.attackType === 'drink') {
+      // Authentic GetAmped Bottle Drinking Pose!
+      bob = 1.5; bp = -0.22; rap = -2.35; rar = 0.52; lap = 0.25;
+    } else if (f.attackType === 'throw') {
+      rap = -2.1 * sw; by = -0.75 * sw; bp = 0.26 * Math.max(0, sw);
+    } else if (f.attackType === 'light1')      { rap = -1.85*sw; by = -0.62*sw; bp = 0.16*Math.max(0,sw); }
+    else if (f.attackType === 'light2') { lap = -1.95*sw; by = 0.68*sw; bp = 0.18*Math.max(0,sw); }
+    else if (f.attackType === 'light3') { by = p*Math.PI*2; rlp = -1.55*Math.sin(p*Math.PI); }
+    else if (f.attackType === 'light4') { by = p*Math.PI*4; rlp = -1.85*Math.sin(p*Math.PI); bp = 0.28*Math.sin(p*Math.PI); }
+    else if (f.attackType === 'sweep')  { bob = -7.5*Math.sin(p*Math.PI); by = p*Math.PI*2; rlp = -1.75*Math.sin(p*Math.PI); }
+    else if (f.attackType === 'launcher') { rap = -2.8*sw; bp = -0.45*sw; }
+    else if (['heavy','batHeavy','hammerLight','hammerHeavy','chargeSmash','counter'].includes(f.attackType)) { rap = -2.5*sw; lap = -1.9*sw; bp = 0.48*sw; }
+    else if (f.attackType === 'dashLight') { bp = 0.62; rap = -1.65; lap = 0.75; by = -0.45; }
+    else if (f.attackType === 'dashHeavy') { bob = -6.5; bp = -0.48; rlp = -1.72; llp = 0.42; }
+    else if (f.attackType === 'airLight1') { rlp = -1.6; bp = -0.28; }
+    else if (f.attackType === 'airLight2') { by = p*Math.PI*2; rlp = -1.7; llp = 0.65; }
+    else if (f.attackType === 'airHeavy')  { bp = 0.68; rap = -2.3; lap = -2.3; }
+    else if (f.attackType === 'special_blaze')  { by = p*Math.PI*6; lar = 1.35; rar = -1.35; }
+    else if (f.attackType === 'special_katana') { bp = 0.48; rap = -1.85; rar = -1.0; }
+    else if (f.attackType === 'special_cannon') { rap = -1.6; bp = -0.18; }
+    else if (f.attackType === 'special_wings')  { by = p*Math.PI*4; llp = -0.95; rlp = 0.45; }
+    else { rap = -1.55*sw; }
   }
-  if (!f.onGround && !['knocked','attack','special','roll'].includes(f.state)) { llp = -0.4; rlp = 0.45; lar = 0.45; rar = -0.45; }
+  if (!f.onGround && !['knocked','attack','special','roll'].includes(f.state)) { llp = -0.42; rlp = 0.48; lar = 0.48; rar = -0.48; }
 
-  const k = ['knocked','roll','special'].includes(f.state) ? 28 : 17, p = f.pose;
+  const k = ['knocked','roll','special'].includes(f.state) ? 30 : 20, p = f.pose;
   p.bob = lerp(p.bob, bob, dt*k);
   p.bp  = ['knocked','roll'].includes(f.state) ? bp : lerp(p.bp, bp, dt*k);
   p.br  = lerp(p.br, br, dt*k);
@@ -973,7 +952,7 @@ function updateFighterPose(f, dt) {
   p.lap = lerp(p.lap, lap, dt*k); p.rap = lerp(p.rap, rap, dt*k);
   p.lar = lerp(p.lar, lar, dt*k); p.rar = lerp(p.rar, rar, dt*k);
   p.llp = lerp(p.llp, llp, dt*k); p.rlp = lerp(p.rlp, rlp, dt*k);
-  p.sqY = lerp(p.sqY, 1.0, dt*11);
+  p.sqY = lerp(p.sqY, 1.0, dt*12);
 }
 
 function updateFighters(dt) {
@@ -1084,7 +1063,7 @@ function updateFighters(dt) {
 }
 
 function updateItemsAndProjectiles(dt) {
-  if (Game.phase === 'playing') { Game.itemSpawnTimer -= dt; if (Game.itemSpawnTimer <= 0) { Game.itemSpawnTimer = 7.5 + Math.random()*4; spawnRandomItem(); } }
+  if (Game.phase === 'playing') { Game.itemSpawnTimer -= dt; if (Game.itemSpawnTimer <= 0) { Game.itemSpawnTimer = 6.0 + Math.random()*3.5; spawnRandomItem(); } }
   for (let i = Game.items.length - 1; i >= 0; i--) {
     const it = Game.items[i]; it.rot += dt*2.2; it.life -= dt; it.vy -= 520*dt; it.y += it.vy*dt;
     const gy = getGroundHeightAt(it.x, it.z, it.y + 20);
@@ -1093,37 +1072,62 @@ function updateItemsAndProjectiles(dt) {
   }
   for (let i = Game.projectiles.length - 1; i >= 0; i--) {
     const p = Game.projectiles[i]; p.life -= dt;
-    if (p.kind === 'bomb' || p.kind === 'thrownWeapon') p.vy -= 820*dt;
+    if (['bomb', 'iceOrb', 'emptyBottle', 'thrownWeapon'].includes(p.kind)) p.vy -= 820*dt;
     p.x += p.vx*dt; p.y += p.vy*dt; p.z += p.vz*dt;
     if (p.kind === 'nova' && Math.random() < 0.65) spawnParticles(p.x, p.y, p.z, '#c084fc', 1, 60, 7, 0.24, 0);
-    if (p.kind === 'bomb') {
+    if (p.kind === 'bomb' || p.kind === 'iceOrb') {
       const gy = getGroundHeightAt(p.x, p.z, p.y + 15);
       if (gy > -500 && p.y <= gy + 10 && p.vy < 0) { p.y = gy + 10; p.vy = -p.vy*0.52; p.vx *= 0.72; p.vz *= 0.72; }
+    } else if (p.kind === 'emptyBottle') {
+      const gy = getGroundHeightAt(p.x, p.z, p.y + 15);
+      if (gy > -500 && p.y <= gy + 8 && p.vy < 0) {
+        AudioEngine.bottleShatter();
+        spawnParticles(p.x, p.y + 6, p.z, '#bae6fd', 14, 210, 6, 0.4, 380);
+        spawnParticles(p.x, p.y + 6, p.z, '#ffffff', 8, 170, 4, 0.32, 320);
+        Game.projectiles.splice(i, 1); continue;
+      }
     }
     let hit = false;
     for (const f of Game.fighters) {
       if (f === p.owner || f.eliminated || f.state === 'dead' || f.invuln > 0 || (p.owner && f.team === p.owner.team)) continue;
-      if (Math.hypot(f.x - p.x, f.z - p.z) < p.radius + 19 && Math.abs((f.y + 24) - p.y) < 38) {
-        if (p.kind === 'bomb' || p.kind === 'nova') detonateProjectile(p);
-        else { const dl = Math.hypot(p.vx, p.vz) || 1; applyHit3D(p.owner, f, p.kind === 'laser' ? 16 : 18, (p.vx/dl)*265, (p.vz/dl)*265, 165, p.kind !== 'laser', p.color); }
+      if (Math.hypot(f.x - p.x, f.z - p.z) < p.radius + 20 && Math.abs((f.y + 24) - p.y) < 42) {
+        if (p.kind === 'bomb' || p.kind === 'iceOrb' || p.kind === 'nova') detonateProjectile(p);
+        else if (p.kind === 'emptyBottle') {
+          AudioEngine.bottleShatter();
+          spawnParticles(p.x, p.y, p.z, '#bae6fd', 18, 260, 7, 0.45, 360);
+          spawnParticles(p.x, p.y, p.z, '#ffffff', 10, 210, 5, 0.35, 300);
+          spawnPopup(f.x, f.y + 68, f.z, 'PRANG! BOTTLE!', '#bae6fd', 1.15);
+          const dl = Math.hypot(p.vx, p.vz) || 1;
+          applyHit3D(p.owner, f, 20, (p.vx/dl)*380, (p.vz/dl)*380, 220, true, '#bae6fd');
+        } else {
+          const dl = Math.hypot(p.vx, p.vz) || 1;
+          applyHit3D(p.owner, f, p.kind === 'laser' ? 16 : 20, (p.vx/dl)*285, (p.vz/dl)*285, 175, p.kind !== 'laser', p.color);
+        }
         hit = true; break;
       }
     }
     if (hit) { Game.projectiles.splice(i, 1); continue; }
-    if (p.life <= 0 || p.y < -220) { if (p.kind === 'bomb' || p.kind === 'nova') detonateProjectile(p); Game.projectiles.splice(i, 1); }
+    if (p.life <= 0 || p.y < -220) { if (p.kind === 'bomb' || p.kind === 'iceOrb' || p.kind === 'nova') detonateProjectile(p); Game.projectiles.splice(i, 1); }
   }
 }
 
 function detonateProjectile(p) {
+  if (p.kind === 'iceOrb') AudioEngine.bottleShatter();
   AudioEngine.explosion(); Cam.shake = Math.max(Cam.shake, 13);
-  const rad = p.kind === 'nova' ? 115 : 105, col = p.kind === 'nova' ? '#c084fc' : '#f97316';
+  const isIce = p.kind === 'iceOrb';
+  const rad = p.kind === 'nova' ? 115 : (isIce ? 112 : 115);
+  const col = p.kind === 'nova' ? '#c084fc' : (isIce ? '#38bdf8' : '#f97316');
   spawnRingBurst(p.x, Math.max(6, p.y), p.z, col, rad);
   spawnParticles(p.x, Math.max(12, p.y), p.z, col, 24, 290, 11, 0.55, 280);
-  spawnParticles(p.x, Math.max(12, p.y), p.z, '#fef08a', 12, 220, 8, 0.35, 160);
+  spawnParticles(p.x, Math.max(12, p.y), p.z, isIce ? '#e0f2fe' : '#fef08a', 14, 220, 8, 0.35, 160);
   for (const f of Game.fighters) {
     if (f.eliminated || f.state === 'dead' || f.invuln > 0 || (p.owner && f.team === p.owner.team && p.kind === 'nova')) continue;
     const dx = f.x - p.x, dz = f.z - p.z, dist = Math.hypot(dx, dz);
-    if (dist <= rad && Math.abs((f.y + 20) - p.y) < 75) { const dl = dist || 1; applyHit3D(p.owner, f, 30, (dx/dl)*480, (dz/dl)*480, 315, true, col, true); }
+    if (dist <= rad && Math.abs((f.y + 20) - p.y) < 75) {
+      const dl = dist || 1;
+      applyHit3D(p.owner, f, isIce ? 24 : 30, (dx/dl)*(isIce ? 220 : 480), (dz/dl)*(isIce ? 220 : 480), isIce ? 180 : 315, true, col, true);
+      if (isIce) { f.state = 'hurt'; f.stateTimer = Math.max(f.stateTimer, 1.35); spawnPopup(f.x, f.y + 72, f.z, 'FROZEN!', '#38bdf8', 1.2); }
+    }
   }
 }
 
@@ -1366,6 +1370,10 @@ function enterBattleUI(player) {
   document.getElementById('resultOverlay').classList.add('hidden');
   document.getElementById('touchHud').classList.remove('hidden');
   document.getElementById('battleTopBar').classList.remove('hidden');
+  AudioEngine.setBgmMode('battle');
+  // Drop a Health Bottle + random arena weapon early so players immediately experience 2-tile pickup!
+  spawnRandomItem('bottle');
+  spawnRandomItem();
   syncMobileButtons(player);
 }
 
@@ -1492,9 +1500,10 @@ function checkMatchEnd() {
 }
 
 function finishMatch() {
-  Game.phase = 'gameover'; AudioEngine.beep(true); resetJoystickVisual(); Input.guardHeld = false; Input.smashHeld = false;
+  Game.phase = 'gameover'; AudioEngine.setBgmMode('victory'); resetJoystickVisual(); Input.guardHeld = false; Input.smashHeld = false;
   const ranked = [...Game.fighters].sort((a, b) => (b.lives - a.lives) || (b.kos - a.kos) || (b.damageDealt - a.damageDealt));
   const player = Game.fighters[0], won = (player.team === ranked[0].team) && (!player.eliminated || Config.mode === '2v2');
+  if (won) AudioEngine.victory();
 
   // Record match progression, Coins, XP, Rank Points & Daily Quests!
   const res = recordMatchResult({
@@ -1510,10 +1519,10 @@ function finishMatch() {
   const rwEl = document.getElementById('resultRewards');
   if (rwEl) {
     rwEl.innerHTML = `
-      <span>🪙 +${res.coinsEarned} Koin</span>
-      <span>✨ +${res.xpEarned} XP</span>
-      <span>🏆 ${res.rpDelta >= 0 ? '+' : ''}${res.rpDelta} RP</span>
-      ${res.levelUp ? `<span style="color:#4ade80;">⬆️ LEVEL ${res.newLevel}!</span>` : ''}
+      <span>+${res.coinsEarned} Coins</span>
+      <span>+${res.xpEarned} XP</span>
+      <span>${res.rpDelta >= 0 ? '+' : ''}${res.rpDelta} RP</span>
+      ${res.levelUp ? `<span style="color:#4ade80;">LEVEL ${res.newLevel}!</span>` : ''}
     `;
   }
   document.getElementById('resultTableBody').innerHTML = ranked.map((f, i) => `
@@ -1531,6 +1540,7 @@ function finishMatch() {
 
 function returnToLobby() {
   Game.phase = 'lobby'; Game.isOnline = false;
+  AudioEngine.setBgmMode('lobby');
   resetJoystickVisual(); Input.guardHeld = false; Input.smashHeld = false;
   buildLobbyPreview();
   document.getElementById('dashboardOverlay').classList.remove('hidden');
@@ -1543,12 +1553,12 @@ function returnToLobby() {
 }
 
 function togglePause(pause) {
-  if (pause && Game.phase === 'playing') { Game.phase = 'paused'; resetJoystickVisual(); Input.guardHeld = false; document.getElementById('pauseOverlay').classList.remove('hidden'); }
-  else if (!pause && Game.phase === 'paused') { Game.phase = 'playing'; document.getElementById('pauseOverlay').classList.add('hidden'); }
+  if (pause && Game.phase === 'playing') { Game.phase = 'paused'; AudioEngine.setBgmMode('none'); resetJoystickVisual(); Input.guardHeld = false; document.getElementById('pauseOverlay').classList.remove('hidden'); }
+  else if (!pause && Game.phase === 'paused') { Game.phase = 'playing'; AudioEngine.setBgmMode('battle'); document.getElementById('pauseOverlay').classList.add('hidden'); }
 }
 
 // =========================================================================
-// MAIN LOOP & BRAWL KUY DASHBOARD INIT
+// MAIN LOOP & BRAWL AMPED DASHBOARD INIT
 // =========================================================================
 let lastTs = performance.now(), lastCountdownStep = 3;
 function tick(now) {
@@ -1590,5 +1600,6 @@ uiController = initBrawlKuyUI({
   STYLES, ACCESSORIES, PALETTES, STAGES, Config, Game, AudioEngine, scene3d,
   buildLobbyPreview, startMatch, startOnlineMatch, returnToLobby, togglePause
 });
+AudioEngine.setBgmMode('lobby');
 buildLobbyPreview();
 requestAnimationFrame(tick);
