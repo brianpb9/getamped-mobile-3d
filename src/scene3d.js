@@ -39,18 +39,19 @@ export class Scene3D {
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfff6e0, 1.45);
-    this.sunLight.position.set(220, 420, 210);
+    this.sunLight.position.set(260, 520, 260);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 60;
-    this.sunLight.shadow.camera.far = 1100;
-    const d = 340;
+    this.sunLight.shadow.camera.far = 1600;
+    const d = 560;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0008;
     this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
 
     // Cool/Golden Rim Backlight for crisp anime silhouette pop!
     this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.85);
@@ -504,10 +505,13 @@ export class Scene3D {
   syncAndRender(game, camState, stage) {
     this.buildStage(stage);
 
-    // Camera Update
+    // Camera Update + Keep Shadow Frustum Centered on Action
     this.camera.position.set(camState.x + camState.shakeX, camState.y + camState.shakeY, camState.z);
     this.camera.lookAt(camState.tx, camState.ty, camState.tz);
     this.camera.updateMatrixWorld();
+    this.sunLight.position.set(camState.tx + 260, 520, camState.tz + 260);
+    this.sunLight.target.position.set(camState.tx, 0, camState.tz);
+    this.sunLight.target.updateMatrixWorld();
 
     // Animate Background Clouds & Torches
     for (const c of this.clouds) {

@@ -15,7 +15,10 @@
 }
 html, body {
   margin: 0; padding: 0; width: 100%; height: 100%;
+  position: fixed; inset: 0;
   overflow: hidden; overscroll-behavior: none;
+  touch-action: none;
+  -webkit-text-size-adjust: 100%;
   background: var(--bg); color: var(--fg);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
@@ -26,6 +29,7 @@ html, body {
 
 .mobile-shell {
   position: fixed; inset: 0; width: 100%; height: 100dvh; overflow: hidden;
+  touch-action: none;
   background: #0c4a6e;
 }
 #stageContainer {
@@ -199,29 +203,68 @@ html, body {
 .action-cluster {
   position: absolute;
   right: max(12px, calc(env(safe-area-inset-right) + 10px));
-  bottom: max(16px, calc(env(safe-area-inset-bottom) + 14px));
-  width: 204px; height: 204px; pointer-events: none;
+  bottom: max(18px, calc(env(safe-area-inset-bottom) + 14px));
+  width: 232px; height: 224px; pointer-events: none;
 }
 .act-btn {
-  position: absolute; border-radius: 999px; border: 2.5px solid rgba(255,255,255,0.44);
+  position: absolute; border-radius: 999px; border: 2.5px solid rgba(255,255,255,0.46);
   color: #ffffff; font-weight: 900; display: flex; flex-direction: column;
   align-items: center; justify-content: center; line-height: 1.05;
-  box-shadow: 0 6px 16px rgba(0,0,0,0.42); pointer-events: auto; touch-action: none;
+  box-shadow: 0 6px 16px rgba(0,0,0,0.44); pointer-events: auto; touch-action: none;
   transition: transform 0.06s ease, filter 0.08s ease;
 }
-.act-btn:active, .act-btn.pressed { transform: scale(0.88); filter: brightness(1.2); }
-.act-sub { font-size: 9px; font-weight: 700; opacity: 0.92; }
+.act-btn:active, .act-btn.pressed { transform: scale(0.88); filter: brightness(1.22); }
+.act-sub { font-size: 9px; font-weight: 800; opacity: 0.94; letter-spacing: 0.02em; }
 
-.btn-punch { right: 6px; bottom: 8px; width: 78px; height: 78px; font-size: 14px; background: radial-gradient(circle at 30% 25%, #fb923c, #ea580c); border-color: rgba(255,237,213,0.82); }
-.btn-punch.counter-ready { background: radial-gradient(circle at 30% 25%, #fef08a, #eab308); color: #0f172a; border-color: #ffffff; box-shadow: 0 0 22px rgba(254,240,138,0.9); }
-.btn-smash { right: 92px; bottom: 10px; width: 62px; height: 62px; font-size: 12px; background: radial-gradient(circle at 30% 25%, #f87171, #dc2626); }
-.btn-smash.charging { border-color: #fef08a; box-shadow: 0 0 22px rgba(239,68,68,0.95); transform: scale(1.08); }
-.btn-skill { right: 84px; bottom: 84px; width: 62px; height: 62px; font-size: 12px; background: radial-gradient(circle at 30% 25%, #a78bfa, #7c3aed); }
-.btn-skill.mp-low { opacity: 0.5; filter: grayscale(0.42); }
-.btn-skill.mp-ready { border-color: #fde047; box-shadow: 0 0 18px rgba(168,85,247,0.82), 0 6px 16px rgba(0,0,0,0.4); }
-.btn-jump  { right: 10px; bottom: 94px; width: 58px; height: 58px; font-size: 12px; background: radial-gradient(circle at 30% 25%, #34d399, #059669); }
-.btn-guard { right: 148px; bottom: 60px; width: 52px; height: 52px; font-size: 11px; background: radial-gradient(circle at 30% 25%, #60a5fa, #2563eb); }
-.btn-smart { right: 22px; bottom: 160px; width: 64px; height: 38px; border-radius: 14px; font-size: 11px; background: radial-gradient(circle at 30% 25%, #fbbf24, #d97706); }
+/* Mobile Legends-inspired spacious thumb arc: Big PUNCH anchor + SMASH (8:30) / SKILL (10:30) / Big JUMP (12:00) */
+.btn-punch {
+  right: 4px; bottom: 6px; width: 82px; height: 82px; font-size: 14px;
+  background: radial-gradient(circle at 30% 25%, #fb923c, #ea580c);
+  border-color: rgba(255,237,213,0.88);
+}
+.btn-punch.counter-ready {
+  background: radial-gradient(circle at 30% 25%, #fef08a, #eab308); color: #0f172a;
+  border-color: #ffffff; box-shadow: 0 0 24px rgba(254,240,138,0.95);
+}
+.btn-smash {
+  right: 100px; bottom: 8px; width: 64px; height: 64px; font-size: 12px;
+  background: radial-gradient(circle at 30% 25%, #f87171, #dc2626);
+}
+.btn-smash.charging {
+  border-color: #fef08a; box-shadow: 0 0 22px rgba(239,68,68,0.95); transform: scale(1.08);
+}
+.btn-skill {
+  right: 88px; bottom: 88px; width: 64px; height: 64px; font-size: 12px;
+  background: radial-gradient(circle at 30% 25%, #a78bfa, #7c3aed);
+}
+.btn-skill.mp-low { opacity: 0.52; filter: grayscale(0.4); }
+.btn-skill.mp-ready {
+  border-color: #fde047; box-shadow: 0 0 18px rgba(168,85,247,0.86), 0 6px 16px rgba(0,0,0,0.42);
+}
+.btn-jump {
+  right: 8px; bottom: 104px; width: 68px; height: 68px; font-size: 13px;
+  background: radial-gradient(circle at 30% 25%, #34d399, #059669);
+  border-color: rgba(167,243,208,0.9);
+  box-shadow: 0 0 16px rgba(16,185,129,0.52), 0 6px 16px rgba(0,0,0,0.42);
+}
+.btn-guard-roll {
+  right: 170px; bottom: 48px; width: 58px; height: 58px; font-size: 11px;
+  background: radial-gradient(circle at 30% 25%, #38bdf8, #2563eb);
+}
+.btn-guard-roll.guarding {
+  border-color: #fef08a; box-shadow: 0 0 20px rgba(56,189,248,0.95); transform: scale(1.06);
+}
+.btn-pickup {
+  right: 14px; bottom: 184px; width: 76px; height: 38px; border-radius: 999px; font-size: 11px;
+  background: radial-gradient(circle at 30% 25%, #fbbf24, #d97706);
+  border-color: #fef08a; box-shadow: 0 0 18px rgba(251,191,36,0.85), 0 6px 16px rgba(0,0,0,0.42);
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .joy-base { width: 110px; height: 110px; bottom: max(16px, env(safe-area-inset-bottom)); }
+  .btn-amp { bottom: max(138px, calc(env(safe-area-inset-bottom) + 132px)); }
+  .action-cluster { bottom: max(10px, env(safe-area-inset-bottom)); transform: scale(0.92); transform-origin: bottom right; }
+}
 
 /* Modals */
 .modal-backdrop {
