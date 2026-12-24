@@ -585,13 +585,14 @@ export class Scene3D {
         if (prog > 0.14 && prog < 0.86) {
           const a = Math.sin(((prog - 0.14) / 0.72) * Math.PI);
           const isSp = f.state === 'special';
-          const isHv = ['heavy','batHeavy','light3','dashHeavy','chargeSmash','counter','launcher'].includes(f.attackType);
-          const scSlash = isSp ? 1.55 : (isHv ? 1.18 : 0.85);
+          const isHv = ['heavy','batHeavy','light3','light4','sweep','dashHeavy','chargeSmash','counter','launcher'].includes(f.attackType);
+          const scSlash = isSp ? 1.55 : (isHv ? 1.2 : 0.88);
           rig.slashMesh.scale.set(scSlash, 1, scSlash);
           rig.slashMesh.rotation.y = prog * (isSp ? 8 : 4.2);
           rig.slashMat.opacity = a * 0.92;
-          const col = new THREE.Color(isSp ? f.accessory.color : (f.attackType === 'counter' ? '#fde047' : (isHv ? '#f97316' : '#fef08a')));
-          rig.slashMat.color.copy(col).multiplyScalar(1.8);
+          const baseCol = isSp ? f.accessory.color : (f.attackType === 'counter' ? '#fde047' : (f.trailColor || (isHv ? '#f97316' : '#fef08a')));
+          const col = new THREE.Color(baseCol);
+          rig.slashMat.color.copy(col).multiplyScalar(1.85);
         } else rig.slashMat.opacity = 0;
       } else rig.slashMat.opacity = 0;
 

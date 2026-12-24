@@ -6,7 +6,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>GetAmped Mobile 3D — Arena Brawler</title>
+  <title>Brawl Kuy — 3D Arena Brawler</title>
   <link rel="icon" href="data:," />
 </head>
 <body>
@@ -14,63 +14,167 @@
     <div id="stageContainer"></div>
     <canvas id="hudCanvas"></canvas>
 
-    <!-- Floating Top Utility Bar -->
-    <div class="top-bar">
-      <button id="btnLobby" type="button" class="icon-pill hidden">Lobby</button>
-      <button id="btnPause" type="button" class="icon-pill hidden">Pause</button>
+    <!-- In-Battle Floating Top Utility Bar -->
+    <div id="battleTopBar" class="top-bar hidden">
+      <button id="btnLobby" type="button" class="icon-pill">Lobby</button>
+      <button id="btnPause" type="button" class="icon-pill">Pause</button>
       <button id="btnQuality" type="button" class="icon-pill">HD</button>
       <button id="btnSound" type="button" class="icon-pill">SFX ON</button>
     </div>
 
-    <!-- Mobile Lobby Overlay -->
-    <div id="lobbyOverlay" class="lobby-layer">
-      <div class="glass-card lobby-header-card">
-        <div class="brand-row">
-          <div class="brand-icon">GA</div>
-          <div class="min-w-0">
-            <div class="brand-title">GETAMPED 3D <span class="badge-v2">HD</span></div>
-            <div id="previewTitle" class="brand-sub">Fighter &bull; Blaze</div>
-          </div>
+    <!-- ================================================================
+         HOME DASHBOARD (MahjongKuy-inspired clean mobile hierarchy)
+         ================================================================ -->
+    <div id="dashboardOverlay" class="dash-layer">
+      <!-- Top Bar: Currency + Audio/Quality -->
+      <div class="dash-topbar">
+        <button id="dashCurrencyBtn" type="button" class="currency-pill">
+          <span class="cur-item"><span class="cur-ico">🪙</span><span id="dashCoins">500</span></span>
+          <span class="cur-div"></span>
+          <span class="cur-item"><span class="cur-ico">💎</span><span id="dashGems">50</span></span>
+        </button>
+        <div class="dash-util-group">
+          <button id="dashQualityBtn" type="button" class="util-pill">HD</button>
+          <button id="dashSoundBtn" type="button" class="util-pill">🔊</button>
         </div>
-        <div id="previewSpecial" class="spec-desc">Inferno Cyclone: Spin api AoE</div>
-        <div class="stat-row">
+      </div>
+
+      <!-- Hero Transparent Window (shows live 3D rotating fighter!) -->
+      <div class="dash-hero">
+        <div class="hero-brand">
+          <h1 class="brand-wordmark">Brawl <span class="wordmark-gold">Kuy</span></h1>
+          <button id="heroCustomizeBtn" type="button" class="hero-sub-pill">
+            <span id="heroFighterTag">Fighter • Blaze</span>
+            <span class="chev">›</span>
+          </button>
+        </div>
+        <div class="hero-swipe-tip">↔ Geser karakter 3D</div>
+      </div>
+
+      <!-- Bottom Action Panel -->
+      <div class="dash-stack">
+        <!-- Primary High-Contrast Split Card: Play Online -->
+        <div class="primary-split-card">
+          <button id="btnPlayOnline" type="button" class="split-main">
+            <span class="card-emoji">⚡</span>
+            <span class="card-copy">
+              <span class="split-title">Play Online</span>
+              <span class="split-sub">Auto-match • Arena 3D</span>
+            </span>
+          </button>
+          <button id="btnMatchSettings" type="button" class="split-config">
+            <span class="cfg-ico">⚙</span>
+            <span id="dashModeSummary" class="cfg-txt">4P FFA · Sky</span>
+          </button>
+        </div>
+
+        <!-- Grouped Multiplayer Card: Open Arenas + Play with Friends -->
+        <div class="grouped-card">
+          <button id="btnOpenArenas" type="button" class="grouped-row">
+            <span class="row-ico">🏟️</span>
+            <span class="card-copy">
+              <span class="row-title">Open Arenas</span>
+              <span class="row-sub">Pilih room publik yang aktif</span>
+            </span>
+            <span class="row-chev">›</span>
+          </button>
+          <div class="row-divider"></div>
+          <button id="btnPlayFriends" type="button" class="grouped-row">
+            <span class="row-ico">👥</span>
+            <span class="card-copy">
+              <span class="row-title">Play with Friends</span>
+              <span class="row-sub">Buat kode room atau gabung teman</span>
+            </span>
+            <span class="row-chev">›</span>
+          </button>
+        </div>
+
+        <!-- 3-Column Quick Strip -->
+        <div class="quick-strip">
+          <button id="btnPractice" type="button" class="quick-col">
+            <span class="quick-ico">🤖</span>
+            <span class="quick-title">Practice</span>
+            <span class="quick-sub">vs Bots</span>
+          </button>
+          <div class="quick-vdiv"></div>
+          <button id="btnAvatarStudio" type="button" class="quick-col">
+            <span class="quick-ico">🎨</span>
+            <span class="quick-title">Avatar Studio</span>
+            <span class="quick-sub">Custom 3D</span>
+          </button>
+          <div class="quick-vdiv"></div>
+          <button id="btnDaily" type="button" class="quick-col">
+            <span class="quick-ico">🎁<span id="dailyDot" class="notif-dot hidden"></span></span>
+            <span class="quick-title">Daily</span>
+            <span class="quick-sub">Klaim Koin</span>
+          </button>
+        </div>
+
+        <!-- 5-Icon Bottom Launcher Bar -->
+        <div class="bottom-nav">
+          <button id="navRooms" type="button" class="nav-item">
+            <span class="nav-ico">🌐</span>
+            <span class="nav-lbl">Rooms</span>
+          </button>
+          <button id="navShop" type="button" class="nav-item nav-shop-hl">
+            <span class="nav-ico">🛍️</span>
+            <span class="nav-lbl">Shop</span>
+          </button>
+          <button id="navRanks" type="button" class="nav-item">
+            <span class="nav-ico">🏆</span>
+            <span class="nav-lbl">Ranks</span>
+          </button>
+          <button id="navProfile" type="button" class="nav-item nav-prof-hl">
+            <span class="nav-ico">👤</span>
+            <span class="nav-lbl">Profile</span>
+          </button>
+          <button id="navCombo" type="button" class="nav-item">
+            <span class="nav-ico">🥊</span>
+            <span class="nav-lbl">Combo</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         AVATAR STUDIO DRAWER (Live 3D Character Visible Above!)
+         ================================================================ -->
+    <div id="avatarStudioLayer" class="studio-layer hidden">
+      <div class="studio-topbar">
+        <button id="btnStudioBack" type="button" class="util-pill">← Kembali</button>
+        <div class="studio-badge" id="studioTitleBadge">AVATAR STUDIO</div>
+        <button id="btnStudioShop" type="button" class="util-pill gold-pill">🛍️ Shop</button>
+      </div>
+
+      <div class="glass-card studio-sheet">
+        <div class="studio-name-row">
+          <input id="studioNickInput" type="text" maxlength="18" class="text-input" placeholder="Nickname kamu..." />
+          <button id="btnSaveNick" type="button" class="mini-gold-btn">Simpan</button>
+        </div>
+
+        <div class="studio-tabs">
+          <button type="button" class="s-tab active" data-stab="style">Style</button>
+          <button type="button" class="s-tab" data-stab="skin">Skin</button>
+          <button type="button" class="s-tab" data-stab="acc">Aksesoris</button>
+          <button type="button" class="s-tab" data-stab="trail">Efek Trail</button>
+          <button type="button" class="s-tab" data-stab="title">Title</button>
+        </div>
+
+        <div id="studioStatWrap" class="stat-row">
           <div><div class="stat-lbl">STR</div><div class="stat-track"><div id="statStr" class="stat-fill" style="background:#ef4444;width:84%"></div></div></div>
           <div><div class="stat-lbl">TEC</div><div class="stat-track"><div id="statTec" class="stat-fill" style="background:#3b82f6;width:62%"></div></div></div>
           <div><div class="stat-lbl">SPD</div><div class="stat-track"><div id="statSpd" class="stat-fill" style="background:#10b981;width:72%"></div></div></div>
           <div><div class="stat-lbl">JMP</div><div class="stat-track"><div id="statJmp" class="stat-fill" style="background:#f59e0b;width:74%"></div></div></div>
           <div><div class="stat-lbl">DEF</div><div class="stat-track"><div id="statDef" class="stat-fill" style="background:#6366f1;width:68%"></div></div></div>
         </div>
-      </div>
 
-      <div class="swipe-hint">&#8596; Geser karakter 3D &bull; P-P-Smash = Launcher &bull; Tahan Smash = Guard Break</div>
-
-      <div class="glass-card lobby-sheet">
-        <div class="sheet-tabs">
-          <button type="button" class="tab-btn active" data-tab="fighter">Karakter</button>
-          <button type="button" class="tab-btn" data-tab="gear">Aksesoris</button>
-          <button type="button" class="tab-btn" data-tab="match">Arena &amp; Mode</button>
-        </div>
-
-        <div id="tab-fighter" class="tab-pane">
-          <div id="styleBtns" class="choice-grid-4"></div>
-          <div id="colorBtns" class="swatch-strip"></div>
-        </div>
-
-        <div id="tab-gear" class="tab-pane hidden">
-          <div id="accBtns" class="choice-grid-2"></div>
-        </div>
-
-        <div id="tab-match" class="tab-pane hidden">
-          <div id="modeBtns" class="choice-grid-3"></div>
-          <div id="stageBtns" class="choice-grid-3"></div>
-          <div id="diffBtns" class="choice-grid-3"></div>
-        </div>
-
-        <button id="btnStartFight" type="button" class="play-cta">MULAI TARUNG!</button>
+        <div id="studioContent" class="studio-grid"></div>
       </div>
     </div>
 
-    <!-- In-Game Mobile Touch Controls -->
+    <!-- ================================================================
+         IN-GAME MOBILE TOUCH CONTROLS (Clean MLBB Arc, NO separate AMBIL, Skill Battery!)
+         ================================================================ -->
     <div id="touchHud" class="touch-hud hidden">
       <button id="actAmp" type="button" class="btn-amp">
         <span id="ampFill" class="btn-amp-fill"></span>
@@ -85,12 +189,235 @@
       </div>
 
       <div class="action-cluster">
-        <button id="actPickup" type="button" class="act-btn btn-pickup hidden">AMBIL</button>
         <button id="actGuardRoll" type="button" class="act-btn btn-guard-roll">GRD<span id="grdRollSub" class="act-sub">TAP ROLL</span></button>
         <button id="actSmash" type="button" class="act-btn btn-smash">SMASH<span id="smashSub" class="act-sub">TAHAN</span></button>
-        <button id="actSkill" type="button" class="act-btn btn-skill">SKILL<span id="skillMpTxt" class="act-sub">MP</span></button>
+        <button id="actSkill" type="button" class="act-btn btn-skill">
+          <span id="skillFill" class="btn-skill-fill"></span>
+          <span class="skill-fg">SKILL<span id="skillMpTxt" class="act-sub">SIAP!</span></span>
+        </button>
         <button id="actJump"  type="button" class="act-btn btn-jump">JUMP<span class="act-sub">2X</span></button>
         <button id="actPunch" type="button" class="act-btn btn-punch">PUNCH<span id="punchSub" class="act-sub">COMBO</span></button>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         MODAL: WAITING ROOM (PLAY ONLINE / PLAY WITH FRIENDS)
+         ================================================================ -->
+    <div id="waitingModal" class="modal-backdrop hidden">
+      <div class="glass-card sheet-modal">
+        <div class="sheet-hdr">
+          <div>
+            <div class="sheet-title" id="waitTitle">Ruang Tunggu</div>
+            <div class="sheet-sub" id="waitSub">Mencari pemain online • 0:00</div>
+          </div>
+          <div class="room-code-box">
+            <span id="waitCode" class="code-txt">------</span>
+            <button id="btnCopyRoom" type="button" class="mini-pill">Copy Link</button>
+          </div>
+        </div>
+
+        <div id="waitSeats" class="seats-grid"></div>
+
+        <div id="waitHostControls" class="host-bar">
+          <select id="waitStageSelect" class="mini-select">
+            <option value="colosseum">Stage: Sky Colosseum</option>
+            <option value="rooftop">Stage: Cyber Rooftop</option>
+            <option value="magma">Stage: Magma Bridge</option>
+          </select>
+          <select id="waitModeSelect" class="mini-select">
+            <option value="ffa">Mode: 4P FFA</option>
+            <option value="1v1">Mode: 1 vs 1</option>
+            <option value="2v2">Mode: 2 vs 2</option>
+          </select>
+        </div>
+
+        <div class="chat-box">
+          <div id="waitChatLog" class="chat-log"></div>
+          <div class="chat-quick-row">
+            <button type="button" class="quick-chat-chip" data-msg="Gas tarung! 🔥">Gas!</button>
+            <button type="button" class="quick-chat-chip" data-msg="Sudah siap! 💪">Siap!</button>
+            <button type="button" class="quick-chat-chip" data-msg="Awas Ring-Out! 😆">Awas RO!</button>
+          </div>
+          <div class="chat-input-row">
+            <input id="waitChatInput" type="text" maxlength="60" class="text-input" placeholder="Chat di ruang tunggu..." />
+            <button id="btnSendChat" type="button" class="mini-gold-btn">Kirim</button>
+          </div>
+        </div>
+
+        <div class="wait-actions">
+          <button id="btnWaitStartBots" type="button" class="play-cta">MULAI TARUNG (+ BOT)</button>
+          <div class="choice-grid-2">
+            <button id="btnWaitReady" type="button" class="sec-btn">Siap (Ready)</button>
+            <button id="btnWaitLeave" type="button" class="sec-btn danger-btn">Keluar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         MODAL: OPEN ARENAS (PUBLIC ROOMS LIST)
+         ================================================================ -->
+    <div id="openRoomsModal" class="modal-backdrop hidden">
+      <div class="glass-card sheet-modal">
+        <div class="sheet-hdr">
+          <div>
+            <div class="sheet-title">Open Arenas</div>
+            <div class="sheet-sub" id="openRoomsStats">Room publik aktif secara real-time</div>
+          </div>
+          <button type="button" class="close-x" data-close="openRoomsModal">✕</button>
+        </div>
+        <div class="choice-grid-2" style="margin-bottom:10px;">
+          <button id="btnRefreshRooms" type="button" class="sec-btn">🔄 Refresh</button>
+          <button id="btnHostPublicRoom" type="button" class="mini-gold-btn" style="height:42px;">+ Host Arena</button>
+        </div>
+        <div id="openRoomsList" class="list-scroll"></div>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         MODAL: PLAY WITH FRIENDS (CREATE / JOIN BY CODE)
+         ================================================================ -->
+    <div id="friendsModal" class="modal-backdrop hidden">
+      <div class="glass-card sheet-modal">
+        <div class="sheet-hdr">
+          <div>
+            <div class="sheet-title">Play with Friends</div>
+            <div class="sheet-sub">Main bareng teman lewat kode atau link room</div>
+          </div>
+          <button type="button" class="close-x" data-close="friendsModal">✕</button>
+        </div>
+
+        <div class="section-box">
+          <div class="sec-lbl">Buat Room Baru</div>
+          <div class="choice-grid-2" style="margin-bottom:8px;">
+            <select id="createStageSel" class="mini-select">
+              <option value="colosseum">Sky Colosseum</option>
+              <option value="rooftop">Cyber Rooftop</option>
+              <option value="magma">Magma Bridge</option>
+            </select>
+            <select id="createModeSel" class="mini-select">
+              <option value="ffa">4P Free-for-All</option>
+              <option value="1v1">1 vs 1 Duel</option>
+              <option value="2v2">2 vs 2 Team</option>
+            </select>
+          </div>
+          <label class="toggle-row">
+            <input id="createPublicChk" type="checkbox" checked />
+            <span>Tampilkan di Open Arenas (Publik)</span>
+          </label>
+          <button id="btnCreateFriendRoom" type="button" class="play-cta" style="margin-top:8px;">+ BUAT ROOM</button>
+        </div>
+
+        <div class="section-box" style="margin-top:10px;">
+          <div class="sec-lbl">Gabung Room Teman</div>
+          <div class="chat-input-row">
+            <input id="joinCodeInput" type="text" maxlength="8" class="text-input code-input" placeholder="KODE ROOM (cth: KUY482)" />
+            <button id="btnJoinRoomCode" type="button" class="mini-gold-btn">Gabung</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         MODAL: MATCH SETTINGS (MODE / STAGE / AI DIFFICULTY)
+         ================================================================ -->
+    <div id="matchSettingsModal" class="modal-backdrop hidden">
+      <div class="glass-card sheet-modal">
+        <div class="sheet-hdr">
+          <div>
+            <div class="sheet-title">Pengaturan Match</div>
+            <div class="sheet-sub">Pilih mode, arena, dan level AI bot</div>
+          </div>
+          <button type="button" class="close-x" data-close="matchSettingsModal">✕</button>
+        </div>
+        <div class="sec-lbl">Mode Pertarungan</div>
+        <div id="modeBtns" class="choice-grid-3" style="margin-bottom:10px;"></div>
+        <div class="sec-lbl">Arena (3× Lebih Luas)</div>
+        <div id="stageBtns" class="choice-grid-3" style="margin-bottom:10px;"></div>
+        <div class="sec-lbl">Level AI Bot</div>
+        <div id="diffBtns" class="choice-grid-3" style="margin-bottom:14px;"></div>
+        <button type="button" class="play-cta" data-close="matchSettingsModal">SIMPAN</button>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         MODAL: SHOP (SKINS, AKSESORIS, TRAILS, TITLES, BUNDLES)
+         ================================================================ -->
+    <div id="shopModal" class="modal-backdrop hidden">
+      <div class="glass-card sheet-modal shop-sheet">
+        <div class="sheet-hdr">
+          <div class="sheet-title">Shop</div>
+          <div class="currency-pill compact">
+            <span class="cur-item">🪙 <span id="shopCoins">500</span></span>
+            <span class="cur-div"></span>
+            <span class="cur-item">💎 <span id="shopGems">50</span></span>
+          </div>
+          <button type="button" class="close-x" data-close="shopModal">✕</button>
+        </div>
+        <div id="shopCatTabs" class="shop-cat-strip"></div>
+        <div id="shopGrid" class="shop-grid list-scroll"></div>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         MODAL: PROFILE, RANKS, DAILY, COMBO LIST
+         ================================================================ -->
+    <div id="profileModal" class="modal-backdrop hidden">
+      <div class="glass-card sheet-modal">
+        <div class="sheet-hdr">
+          <div class="sheet-title">My Profile</div>
+          <button type="button" class="close-x" data-close="profileModal">✕</button>
+        </div>
+        <div id="profileBody" class="list-scroll"></div>
+      </div>
+    </div>
+
+    <div id="ranksModal" class="modal-backdrop hidden">
+      <div class="glass-card sheet-modal">
+        <div class="sheet-hdr">
+          <div>
+            <div class="sheet-title">Leaderboard &amp; Rank</div>
+            <div class="sheet-sub">Kumpulkan Rank Points dari setiap kemenangan</div>
+          </div>
+          <button type="button" class="close-x" data-close="ranksModal">✕</button>
+        </div>
+        <div id="ranksBody" class="list-scroll"></div>
+      </div>
+    </div>
+
+    <div id="dailyModal" class="modal-backdrop hidden">
+      <div class="glass-card sheet-modal">
+        <div class="sheet-hdr">
+          <div>
+            <div class="sheet-title">Misi Harian</div>
+            <div class="sheet-sub">Selesaikan misi untuk klaim Koin gratis!</div>
+          </div>
+          <button type="button" class="close-x" data-close="dailyModal">✕</button>
+        </div>
+        <div id="dailyBody" class="list-scroll"></div>
+      </div>
+    </div>
+
+    <div id="comboModal" class="modal-backdrop hidden">
+      <div class="glass-card sheet-modal">
+        <div class="sheet-hdr">
+          <div>
+            <div class="sheet-title">Panduan Kombo &amp; Kontrol</div>
+            <div class="sheet-sub">Kuasai jurus GetAmped di HP kamu</div>
+          </div>
+          <button type="button" class="close-x" data-close="comboModal">✕</button>
+        </div>
+        <div class="combo-guide-list list-scroll">
+          <div class="cg-row"><b>P → P → P → P</b><span>4-Hit Rush Combo → Dragon Finisher!</span></div>
+          <div class="cg-row"><b>P → SMASH</b><span>Low Sweep (sapu &amp; angkat musuh)</span></div>
+          <div class="cg-row"><b>P → P → SMASH</b><span>Uppercut Launcher → lanjut JUMP + P Air Juggle!</span></div>
+          <div class="cg-row"><b>Lari + PUNCH / SMASH</b><span>Dash Tackle / Sliding Kick jarak jauh</span></div>
+          <div class="cg-row"><b>JUMP → P → P → SMASH</b><span>Air Combo → Meteor Spike (Ground Bounce!)</span></div>
+          <div class="cg-row"><b>Tahan SMASH</b><span>Super Smash Guard-Break (hancurkan blok!)</span></div>
+          <div class="cg-row"><b>Tap / Tahan GRD</b><span>Tap = Dodge Roll (kebal), Tahan = Just Guard Counter</span></div>
+          <div class="cg-row"><b>Dekat Item + PUNCH</b><span>Ambil senjata/minuman otomatis &amp; pakai pakai PUNCH!</span></div>
+          <div class="cg-row"><b>SKILL (Baterai Energi)</b><span>Cooldown 6 dtk + isi energi lewat pukulan &amp; kombo</span></div>
+        </div>
       </div>
     </div>
 
@@ -102,17 +429,18 @@
         <div class="modal-stack">
           <button id="btnResume" type="button" class="play-cta modal-cta">LANJUT TARUNG</button>
           <button id="btnRestartPause" type="button" class="sec-btn">Ulang Match</button>
-          <button id="btnBackLobbyPause" type="button" class="sec-btn">Ganti Karakter (Lobby)</button>
+          <button id="btnBackLobbyPause" type="button" class="sec-btn">Kembali ke Dashboard</button>
         </div>
       </div>
     </div>
 
-    <!-- Match Over Modal -->
+    <!-- Match Over Modal (with Coin/XP/RP Rewards!) -->
     <div id="resultOverlay" class="modal-backdrop hidden">
       <div class="glass-card modal-box result-box">
         <div id="resultBadge" class="result-badge">MATCH SELESAI</div>
         <h2 id="resultTitle" class="modal-h2">KAMU JUARA!</h2>
         <p id="resultSub" class="modal-p">Sky Colosseum</p>
+        <div id="resultRewards" class="reward-strip"></div>
         <div class="table-wrap">
           <table class="result-table">
             <thead>
@@ -130,10 +458,13 @@
         </div>
         <div class="choice-grid-2" style="margin-top:14px;">
           <button id="btnRematch" type="button" class="play-cta modal-cta">REMATCH!</button>
-          <button id="btnChangeFighter" type="button" class="sec-btn">LOBBY</button>
+          <button id="btnChangeFighter" type="button" class="sec-btn">DASHBOARD</button>
         </div>
       </div>
     </div>
+
+    <!-- Toast Notification -->
+    <div id="toastBar" class="toast-bar hidden"></div>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>

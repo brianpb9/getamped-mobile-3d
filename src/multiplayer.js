@@ -1,0 +1,517 @@
+// =========================================================================
+// GETAMPED MOBILE 3D — MULTIPLAYER WEBSOCKET CLIENT
+// =========================================================================
+
+const WS_OPEN = 1;
+const WS_CONNECTING = 0;
+
+export class MultiplayerClient {
+  /**
+   * @param {object} [options]
+   * @param {string} [options.url] Custom WebSocket URL (defaults to ws(s)://${location.host}/ws)
+   * @param {boolean} [options.autoConnect=true] Automatically connect in browser environments
+   * @param {boolean} [options.autoReconnect=true] Automatically reconnect on unexpected close
+   * @param {number} [options.reconnectBaseMs=1000] Initial reconnect backoff in ms
+   * @param {number} [options.reconnectMaxMs=8000] Maximum reconnect backoff in ms
+   * @param {number} [options.pingIntervalMs=15000] Keep-alive ping interval in ms
+   */
+  constructor(options = {}) {
+    this.url = options.url || null;
+    this.autoReconnect = options.autoReconnect !== undefined ? Boolean(options.autoReconnect) : true;
+    this.reconnectBaseMs = options.reconnectBaseMs || 1000;
+    this.reconnectMaxMs = options.reconnectMaxMs || 8000;
+    this.pingIntervalMs = options.pingIntervalMs || 15000;
+
+    /** @type {WebSocket | null} */
+    this.ws = null;
+    /** @type {string | null} */
+    this.playerId = null;
+    /** @type {object | null} */
+    this.room = null;
+    /** @type {Array<object>} */
+    this.rooms = [];
+    /** @type {boolean} */
+    this.connected = false;
+    /** @type {number} */
+    this.pingMs = 0;
+
+    this._manualClose = false;
+    this._reconnectAttempts = 0;
+    this._reconnectTimer = null;
+    this._pingTimer = null;
+    this._queue = [];
+    this._connectPromise = null;
+    this._connectResolve = null;
+
+    /** @type {Map<string, Set<Function>>} */
+    this._listeners = new Map();
+
+    const shouldAutoConnect = options.autoConnect !== undefined ? Boolean(options.autoConnect) : true;
+    if (shouldAutoConnect && typeof window !== 'undefined' && typeof WebSocket !== 'undefined') {
+      this.connect();
+    }
+  }
+
+  get inRoom() {
+    return Boolean(this.room);
+  }
+
+  get isHost() {
+    return Boolean(this.room && this.playerId && this.room.hostId === this.playerId);
+  }
+
+  get selfPlayer() {
+    if (!this.room || !this.playerId || !Array.isArray(this.room.players)) return null;
+    return this.room.players.find((p) => p.id === this.playerId) || null;
+  }
+
+  _resolveUrl(customUrl) {
+    if (customUrl) return customUrl;
+    if (this.url) return this.url;
+    if (typeof location !== 'undefined' && location.host) {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${proto}//${location.host}/ws`;
+    }
+    return 'ws://localhost:8080/ws';
+  }
+
+  /**
+   * Open WebSocket connection (idempotent). Resolves once connected & welcomed.
+   * @param {string} [customUrl]
+   * @returns {Promise<{ playerId: string | null }>}
+   */
+  connect(customUrl) {
+    if (customUrl) this.url = customUrl;
+    this._manualClose = false;
+
+    if (this.ws && this.ws.readyState === WS_OPEN && this.playerId) {
+      return Promise.resolve({ playerId: this.playerId });
+    }
+    if (this._connectPromise && this.ws && (this.ws.readyState === WS_CONNECTING || this.ws.readyState === WS_OPEN)) {
+      return this._connectPromise;
+    }
+
+    this._clearReconnectTimer();
+
+    if (typeof WebSocket === 'undefined') {
+      return Promise.reject(new Error('WebSocket is not available in this environment.'));
+    }
+
+    const targetUrl = this._resolveUrl(customUrl);
+
+    this._connectPromise = new Promise((resolve) => {
+      this._connectResolve = resolve;
+    });
+
+    let ws;
+    try {
+      ws = new WebSocket(targetUrl);
+    } catch (err) {
+      this._emit('error', { type: 'error', message: err?.message || 'Failed to create WebSocket.' });
+      this._scheduleReconnect();
+      return this._connectPromise;
+    }
+
+    this.ws = ws;
+
+    ws.addEventListener('open', () => {
+      if (this.ws !== ws) return;
+      this.connected = true;
+      this._reconnectAttempts = 0;
+      this._startPing();
+      this._flushQueue();
+      this._emit('status', { connected: true, reconnecting: false, playerId: this.playerId });
+    });
+
+    ws.addEventListener('message', (event) => {
+      if (this.ws !== ws) return;
+      let msg;
+      try {
+        msg = JSON.parse(typeof event.data === 'string' ? event.data : String(event.data));
+      } catch {
+        return;
+      }
+      this._handleMessage(msg);
+    });
+
+    ws.addEventListener('close', (event) => {
+      if (this.ws !== ws) return;
+      const wasConnected = this.connected;
+      this.ws = null;
+      this.connected = false;
+      this.room = null;
+      this._stopPing();
+      this._connectPromise = null;
+      this._connectResolve = null;
+
+      this._emit('disconnected', {
+        code: event?.code ?? 1006,
+        reason: event?.reason ?? '',
+        wasConnected,
+        reconnecting: !this._manualClose && this.autoReconnect,
+      });
+      this._emit('status', {
+        connected: false,
+        reconnecting: !this._manualClose && this.autoReconnect,
+        playerId: this.playerId,
+      });
+
+      if (!this._manualClose && this.autoReconnect) {
+        this._scheduleReconnect();
+      }
+    });
+
+    ws.addEventListener('error', () => {
+      if (this.ws !== ws) return;
+      this._emit('socket_error', { connected: this.connected });
+    });
+
+    return this._connectPromise;
+  }
+
+  /**
+   * Close connection and stop auto-reconnect.
+   */
+  disconnect() {
+    this._manualClose = true;
+    this._clearReconnectTimer();
+    this._stopPing();
+    this._queue.length = 0;
+    this.room = null;
+    this.connected = false;
+    if (this.ws) {
+      try {
+        this.ws.close(1000, 'Client disconnect');
+      } catch {
+        // ignore
+      }
+      this.ws = null;
+    }
+  }
+
+  _scheduleReconnect() {
+    if (this._reconnectTimer || this._manualClose || !this.autoReconnect) return;
+    const delay = Math.min(
+      this.reconnectMaxMs,
+      Math.round(this.reconnectBaseMs * Math.pow(1.5, this._reconnectAttempts))
+    );
+    const jitter = Math.floor(Math.random() * 250);
+    this._reconnectAttempts += 1;
+    this._reconnectTimer = setTimeout(() => {
+      this._reconnectTimer = null;
+      if (!this._manualClose) {
+        this.connect();
+      }
+    }, delay + jitter);
+  }
+
+  _clearReconnectTimer() {
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+  }
+
+  _startPing() {
+    this._stopPing();
+    this._pingTimer = setInterval(() => {
+      if (this.ws && this.ws.readyState === WS_OPEN) {
+        this._sendRaw({ type: 'ping', t: Date.now() }, false);
+      }
+    }, this.pingIntervalMs);
+  }
+
+  _stopPing() {
+    if (this._pingTimer) {
+      clearInterval(this._pingTimer);
+      this._pingTimer = null;
+    }
+  }
+
+  _flushQueue() {
+    if (!this.ws || this.ws.readyState !== WS_OPEN) return;
+    while (this._queue.length > 0) {
+      const payload = this._queue.shift();
+      try {
+        this.ws.send(payload);
+      } catch {
+        break;
+      }
+    }
+  }
+
+  _sendRaw(payload, queueIfConnecting = true) {
+    const encoded = JSON.stringify(payload);
+    if (this.ws && this.ws.readyState === WS_OPEN) {
+      try {
+        this.ws.send(encoded);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    if (!queueIfConnecting) return false;
+
+    if (this._queue.length >= 32) {
+      this._queue.shift();
+    }
+    this._queue.push(encoded);
+    if (!this.ws && !this._manualClose) {
+      this.connect();
+    }
+    return false;
+  }
+
+  _handleMessage(msg) {
+    if (!msg || typeof msg.type !== 'string') return;
+
+    switch (msg.type) {
+      case 'welcome':
+        this.playerId = msg.playerId || null;
+        this.connected = true;
+        if (this._connectResolve) {
+          const resolve = this._connectResolve;
+          this._connectResolve = null;
+          resolve({ playerId: this.playerId });
+        }
+        this._emit('welcome', msg);
+        this._emit('connected', { playerId: this.playerId, serverTime: msg.serverTime });
+        return;
+
+      case 'pong':
+        if (typeof msg.t === 'number') {
+          this.pingMs = Math.max(0, Date.now() - msg.t);
+        }
+        this._emit('pong', { ...msg, pingMs: this.pingMs });
+        return;
+
+      case 'rooms_list':
+        this.rooms = Array.isArray(msg.rooms) ? msg.rooms : [];
+        this._emit('rooms_list', msg);
+        return;
+
+      case 'room_joined':
+        this.room = msg.room || null;
+        this._emit('room_joined', msg);
+        return;
+
+      case 'room_update':
+        this.room = msg.room || this.room;
+        this._emit('room_update', msg);
+        return;
+
+      case 'room_left':
+        this.room = null;
+        this._emit('room_left', msg);
+        return;
+
+      case 'match_start':
+        if (msg.room) this.room = msg.room;
+        this._emit('match_start', msg);
+        return;
+
+      default:
+        this._emit(msg.type, msg);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // EVENT LISTENER API
+  // -------------------------------------------------------------------------
+
+  /**
+   * Subscribe to a server/client event type (or '*' for all events).
+   * Returns an unsubscribe function.
+   * @param {string} type
+   * @param {Function} fn
+   * @returns {() => void}
+   */
+  on(type, fn) {
+    if (typeof fn !== 'function') return () => {};
+    let set = this._listeners.get(type);
+    if (!set) {
+      set = new Set();
+      this._listeners.set(type, set);
+    }
+    set.add(fn);
+    return () => this.off(type, fn);
+  }
+
+  /**
+   * Subscribe once to an event type.
+   * @param {string} type
+   * @param {Function} fn
+   * @returns {() => void}
+   */
+  once(type, fn) {
+    if (typeof fn !== 'function') return () => {};
+    const wrapper = (payload) => {
+      this.off(type, wrapper);
+      fn(payload);
+    };
+    return this.on(type, wrapper);
+  }
+
+  /**
+   * Unsubscribe a listener.
+   * @param {string} type
+   * @param {Function} fn
+   */
+  off(type, fn) {
+    const set = this._listeners.get(type);
+    if (!set) return;
+    set.delete(fn);
+    if (set.size === 0) {
+      this._listeners.delete(type);
+    }
+  }
+
+  _emit(type, payload) {
+    const direct = this._listeners.get(type);
+    if (direct) {
+      for (const fn of [...direct]) {
+        try {
+          fn(payload);
+        } catch (err) {
+          console.error(`[MultiplayerClient] listener error (${type}):`, err);
+        }
+      }
+    }
+    const wild = this._listeners.get('*');
+    if (wild) {
+      for (const fn of [...wild]) {
+        try {
+          fn(type, payload);
+        } catch (err) {
+          console.error('[MultiplayerClient] wildcard listener error:', err);
+        }
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // ROOM & LOBBY METHODS
+  // -------------------------------------------------------------------------
+
+  listRooms() {
+    return this._sendRaw({ type: 'list_rooms' }, true);
+  }
+
+  createRoom(opts = {}) {
+    return this._sendRaw(
+      {
+        type: 'create_room',
+        name: opts.name,
+        loadout: opts.loadout,
+        stage: opts.stage,
+        mode: opts.mode,
+        isPublic: opts.isPublic !== undefined ? Boolean(opts.isPublic) : true,
+      },
+      true
+    );
+  }
+
+  joinRoom(code, name, loadout) {
+    if (code && typeof code === 'object') {
+      return this._sendRaw(
+        {
+          type: 'join_room',
+          code: code.code,
+          name: code.name,
+          loadout: code.loadout,
+        },
+        true
+      );
+    }
+    return this._sendRaw({ type: 'join_room', code, name, loadout }, true);
+  }
+
+  quickMatch(opts = {}) {
+    return this._sendRaw(
+      {
+        type: 'quick_match',
+        name: opts.name,
+        loadout: opts.loadout,
+        stage: opts.stage,
+        mode: opts.mode,
+      },
+      true
+    );
+  }
+
+  toggleReady(ready) {
+    const payload = { type: 'toggle_ready' };
+    if (typeof ready === 'boolean') payload.ready = ready;
+    return this._sendRaw(payload, true);
+  }
+
+  updateLoadout(name, loadout) {
+    if (name && typeof name === 'object' && loadout === undefined) {
+      return this._sendRaw(
+        {
+          type: 'update_loadout',
+          name: name.name,
+          loadout: name.loadout,
+        },
+        true
+      );
+    }
+    return this._sendRaw({ type: 'update_loadout', name, loadout }, true);
+  }
+
+  updateSettings(opts = {}) {
+    const payload = { type: 'update_room_settings' };
+    if (opts.stage !== undefined) payload.stage = opts.stage;
+    if (opts.mode !== undefined) payload.mode = opts.mode;
+    if (opts.isPublic !== undefined) payload.isPublic = Boolean(opts.isPublic);
+    return this._sendRaw(payload, true);
+  }
+
+  sendChat(text) {
+    const clean = String(text ?? '').trim();
+    if (!clean) return false;
+    return this._sendRaw({ type: 'chat', text: clean }, true);
+  }
+
+  startMatch(fillBots = true) {
+    return this._sendRaw({ type: 'start_match', fillBots: Boolean(fillBots) }, true);
+  }
+
+  leaveRoom() {
+    this.room = null;
+    return this._sendRaw({ type: 'leave_room' }, true);
+  }
+
+  returnWaiting() {
+    return this._sendRaw({ type: 'return_waiting' }, true);
+  }
+
+  // -------------------------------------------------------------------------
+  // REAL-TIME IN-MATCH RELAY METHODS (non-queued for zero stale lag)
+  // -------------------------------------------------------------------------
+
+  sendState(state) {
+    if (!state || typeof state !== 'object') return false;
+    return this._sendRaw({ type: 'p_state', data: state }, false);
+  }
+
+  sendHit(hit) {
+    if (!hit || typeof hit !== 'object') return false;
+    return this._sendRaw({ type: 'p_hit', ...hit }, false);
+  }
+
+  sendEvent(evt, data) {
+    if (typeof evt === 'string') {
+      const extra = data && typeof data === 'object' ? data : (data !== undefined ? { data } : {});
+      return this._sendRaw({ type: 'p_event', event: evt, ...extra }, false);
+    }
+    if (evt && typeof evt === 'object') {
+      return this._sendRaw({ type: 'p_event', ...evt }, false);
+    }
+    return false;
+  }
+}
+
+export const multiplayer = new MultiplayerClient();
+export const mp = multiplayer;
+export default multiplayer;

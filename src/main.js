@@ -1,5 +1,8 @@
 import './style.css';
 import { Scene3D } from './scene3d.js';
+import { EXTRA_PALETTES, TRAILS, recordMatchResult } from './store.js';
+import { mp } from './multiplayer.js';
+import { initBrawlKuyUI } from './ui.js';
 
 // =========================================================================
 // GAME DATA
@@ -7,35 +10,35 @@ import { Scene3D } from './scene3d.js';
 const STYLES = {
   fighter: {
     id: 'fighter', name: 'Fighter', tag: 'Seimbang',
-    maxHp: 145, maxMp: 100, mpRegen: 9, str: 1.15, tec: 1.0, spd: 215, jmp: 445, def: 1.0, weight: 1.0,
+    maxHp: 145, maxMp: 100, mpRegen: 4.5, str: 1.15, tec: 1.0, spd: 215, jmp: 445, def: 1.0, weight: 1.0,
     stats: { str: 84, tec: 62, spd: 72, jmp: 74, def: 68 },
     headGear: 'headband', bodyScale: { w: 1.04, h: 1.04, d: 1.04 }
   },
   spy: {
     id: 'spy', name: 'Spy', tag: 'Cepat',
-    maxHp: 122, maxMp: 105, mpRegen: 10, str: 0.96, tec: 1.1, spd: 260, jmp: 495, def: 0.88, weight: 0.86,
+    maxHp: 122, maxMp: 105, mpRegen: 5.0, str: 0.96, tec: 1.1, spd: 260, jmp: 495, def: 0.88, weight: 0.86,
     stats: { str: 64, tec: 78, spd: 96, jmp: 92, def: 52 },
     headGear: 'scarf', bodyScale: { w: 0.94, h: 1.0, d: 0.94 }
   },
   esper: {
     id: 'esper', name: 'Esper', tag: 'Skill MP',
-    maxHp: 128, maxMp: 130, mpRegen: 15, str: 0.94, tec: 1.32, spd: 225, jmp: 455, def: 0.92, weight: 0.92,
+    maxHp: 128, maxMp: 120, mpRegen: 6.5, str: 0.94, tec: 1.32, spd: 225, jmp: 455, def: 0.92, weight: 0.92,
     stats: { str: 60, tec: 96, spd: 76, jmp: 78, def: 58 },
     headGear: 'visor', bodyScale: { w: 0.98, h: 1.04, d: 0.98 }
   },
   armor: {
     id: 'armor', name: 'Armor', tag: 'Tank',
-    maxHp: 175, maxMp: 95, mpRegen: 7.5, str: 1.24, tec: 0.96, spd: 184, jmp: 405, def: 1.28, weight: 1.38,
+    maxHp: 175, maxMp: 95, mpRegen: 4.0, str: 1.24, tec: 0.96, spd: 184, jmp: 405, def: 1.28, weight: 1.38,
     stats: { str: 90, tec: 56, spd: 54, jmp: 56, def: 96 },
     headGear: 'helmet', bodyScale: { w: 1.24, h: 1.1, d: 1.2 }
   }
 };
 
 const ACCESSORIES = {
-  blaze:  { id: 'blaze',  name: 'Blaze Gauntlets', short: 'Blaze',  mpCost: 30, specialName: 'Inferno Cyclone', specialDesc: 'Spin api AoE dorong musuh keluar ring', color: '#ff5722', accent: '#fde047' },
-  katana: { id: 'katana', name: 'Volt Katana',     short: 'Katana', mpCost: 28, specialName: 'Thunder Iaido',   specialDesc: 'Dash tebasan petir menembus musuh',     color: '#38bdf8', accent: '#e0f2fe' },
-  cannon: { id: 'cannon', name: 'Gravity Cannon',  short: 'Cannon', mpCost: 32, specialName: 'Nova Buster',     specialDesc: 'Bola plasma raksasa berdaya ledak',     color: '#a855f7', accent: '#f472b6' },
-  wings:  { id: 'wings',  name: 'Wind Wings',      short: 'Wings',  mpCost: 25, specialName: 'Tempest Upper',   specialDesc: 'Tornado ke atas (recovery ring-out!)',  color: '#10b981', accent: '#a7f3d0' }
+  blaze:  { id: 'blaze',  name: 'Blaze Gauntlets', short: 'Blaze',  mpCost: 48, specialName: 'Inferno Cyclone', specialDesc: 'Spin api AoE dorong musuh keluar ring', color: '#ff5722', accent: '#fde047' },
+  katana: { id: 'katana', name: 'Volt Katana',     short: 'Katana', mpCost: 45, specialName: 'Thunder Iaido',   specialDesc: 'Dash tebasan petir menembus musuh',     color: '#38bdf8', accent: '#e0f2fe' },
+  cannon: { id: 'cannon', name: 'Gravity Cannon',  short: 'Cannon', mpCost: 52, specialName: 'Nova Buster',     specialDesc: 'Bola plasma raksasa berdaya ledak',     color: '#a855f7', accent: '#f472b6' },
+  wings:  { id: 'wings',  name: 'Wind Wings',      short: 'Wings',  mpCost: 42, specialName: 'Tempest Upper',   specialDesc: 'Tornado ke atas (recovery ring-out!)',  color: '#10b981', accent: '#a7f3d0' }
 };
 
 const PALETTES = [
@@ -43,8 +46,9 @@ const PALETTES = [
   { id: 'cobalt',  name: 'Biru',  main: '#3b82f6', sub: '#0f172a', trim: '#38bdf8', skin: '#f5cfa8', hair: '#1e1b4b' },
   { id: 'emerald', name: 'Hijau', main: '#10b981', sub: '#1e293b', trim: '#bef264', skin: '#fed7aa', hair: '#14532d' },
   { id: 'amber',   name: 'Emas',  main: '#f59e0b', sub: '#292524', trim: '#fef08a', skin: '#f6c89f', hair: '#451a03' },
-  { id: 'violet',  name: 'Ungu',  main: '#8b5cf6', sub: '#1e1b4b', trim: '#f472b6', skin: '#fde2c4', hair: '#3b0764' },
-  { id: 'arctic',  name: 'Putih', main: '#f1f5f9', sub: '#334155', trim: '#f97316', skin: '#f7d2b4', hair: '#0f172a' }
+  { id: 'violet',  name: 'Cyber Neon', main: '#8b5cf6', sub: '#1e1b4b', trim: '#f472b6', skin: '#fde2c4', hair: '#3b0764' },
+  { id: 'arctic',  name: 'Frost Samurai', main: '#f1f5f9', sub: '#334155', trim: '#f97316', skin: '#f7d2b4', hair: '#0f172a' },
+  ...EXTRA_PALETTES
 ];
 
 const STAGES = {
@@ -159,9 +163,10 @@ window.addEventListener('orientationchange', () => setTimeout(resizeAll, 120));
 resizeAll();
 
 const Cam = { x: 0, y: 290, z: 455, tx: 0, ty: 10, tz: 0, shake: 0, shakeX: 0, shakeY: 0 };
-const Config = { style: 'fighter', accessory: 'blaze', palette: 'crimson', stage: 'colosseum', mode: 'ffa', difficulty: 'normal' };
+const Config = { style: 'fighter', accessory: 'blaze', palette: 'crimson', trail: 'gold', title: 'Rookie Brawler', nickname: 'Fighter', stage: 'colosseum', mode: 'ffa', difficulty: 'normal' };
 const Game = {
-  phase: 'lobby', timer: 90, countdown: 2.4, hitstop: 0, time: 0,
+  phase: 'lobby', timer: 120, countdown: 2.4, hitstop: 0, time: 0,
+  isOnline: false, mpSyncAccum: 0, maxCombo: 0,
   lobbySpin: 0, lobbyAutoSpin: true,
   fighters: [], items: [], projectiles: [], particles: [], popups: [], killFeed: [],
   itemSpawnTimer: 4.5, comboDisplay: { count: 0, timer: 0, moveName: '' }, lockedTargetId: null
@@ -279,7 +284,7 @@ bindBtn('actSmash',
 let swipePtr = null, swipeLastX = 0;
 const shellEl = document.querySelector('.mobile-shell');
 shellEl.addEventListener('pointerdown', (e) => {
-  if (Game.phase !== 'lobby' || e.target.closest('.glass-card, button')) return;
+  if (Game.phase !== 'lobby' || e.target.closest('.glass-card, .dash-stack, .modal-backdrop, button, input, select')) return;
   swipePtr = e.pointerId; swipeLastX = e.clientX; Game.lobbyAutoSpin = false;
 });
 shellEl.addEventListener('pointermove', (e) => {
@@ -297,7 +302,6 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyK' || e.code === 'KeyX') { Input.smashHeld = true; Input.smashHoldTime = 0; }
   if (e.code === 'KeyL' || e.code === 'KeyC') { Input.justPressed.special = true; Input.pushBuffer('special'); }
   if (e.code === 'Space' || e.code === 'KeyV') { Input.justPressed.jump = true; Input.pushBuffer('jump'); }
-  if (e.code === 'KeyE') Input.justPressed.pickup = true;
   if (e.code === 'KeyR') Input.justPressed.roll = true;
   if (e.code === 'KeyQ') Input.justPressed.amp = true;
 }, { capture: true, passive: false });
@@ -350,16 +354,22 @@ function resolvePillarCollisions(f) {
 }
 
 function createFighter(opts) {
-  const style = STYLES[opts.style], acc = ACCESSORIES[opts.accessory], pal = PALETTES.find(p => p.id === opts.palette) || PALETTES[0];
+  const style = STYLES[opts.style] || STYLES.fighter;
+  const acc = ACCESSORIES[opts.accessory] || ACCESSORIES.blaze;
+  const pal = PALETTES.find(p => p.id === opts.palette) || PALETTES[0];
+  const trailObj = TRAILS[opts.trail || 'gold'];
   return {
-    id: opts.id, name: opts.name, isPlayer: !!opts.isPlayer, team: opts.team, style, accessory: acc, palette: pal,
+    id: opts.id, name: opts.name, isPlayer: !!opts.isPlayer, isRemote: !!opts.isRemote, team: opts.team,
+    style, accessory: acc, palette: pal, trailColor: trailObj ? trailObj.color : null,
     x: opts.x, y: 0, z: opts.z, vx: 0, vy: 0, vz: 0, facing: opts.facing || 0, onGround: true, jumpsLeft: 2,
     hp: style.maxHp, hpGhost: style.maxHp, maxHp: style.maxHp, mp: style.maxMp * 0.55, maxMp: style.maxMp,
+    skillCd: 0, skillMaxCd: 6.0,
     amp: 0, ampedTimer: 0, lives: 3, eliminated: false,
     state: 'idle', stateTimer: 0, attackType: null, attackDur: 0, attackHitDone: false,
     comboStep: 0, comboWindow: 0, counterWindow: 0, dashing: false, rollCd: 0, wallBounceCd: 0, chargingSmash: 0,
     guardTime: 0, guardStamina: 100, invuln: 0, flashTimer: 0, weapon: null, lastHitBy: null, lastHitTime: 0,
     kos: 0, ringOuts: 0, damageDealt: 0, animTime: Math.random() * 10, tumbleAngle: 0,
+    remoteTarget: null,
     pose: { bob: 0, bp: 0, br: 0, by: 0, lap: 0, rap: 0, lar: 0.16, rar: -0.16, llp: 0, rlp: 0, sqY: 1.0 },
     ai: { thinkTimer: Math.random() * 0.25, strafeDir: Math.random() < 0.5 ? 1 : -1, wantGuard: 0 }
   };
@@ -416,7 +426,7 @@ function spawnRandomItem() {
 
 function tryPickupOrThrow(f, allowPickup = true, allowThrow = true) {
   if (allowPickup && !f.weapon) {
-    const idx = findNearbyItem(f, 54);
+    const idx = findNearbyItem(f, 68);
     if (idx >= 0) {
       const it = Game.items.splice(idx, 1)[0]; AudioEngine.pickup();
       if (it.type === 'heal') {
@@ -477,18 +487,28 @@ function startAttack(f, kind, chargeRatio = 0) {
 
   if (f.weapon && kind !== 'special') {
     if (f.weapon.type === 'bomb') { tryPickupOrThrow(f, false, true); return; }
-    if (f.weapon.type === 'pistol') { fireBeamPistol(f); return; }
+    if (f.weapon.type === 'pistol') {
+      if (kind === 'chargeSmash') { tryPickupOrThrow(f, false, true); return; }
+      fireBeamPistol(f); return;
+    }
     if (f.weapon.type === 'bat') {
-      f.state = 'attack'; f.attackType = (kind === 'heavy' || kind === 'chargeSmash') ? 'batHeavy' : 'batLight';
-      f.attackDur = (kind === 'heavy' || kind === 'chargeSmash') ? 0.44 : 0.30;
+      if (kind === 'chargeSmash') { tryPickupOrThrow(f, false, true); return; }
+      f.state = 'attack'; f.attackType = (kind === 'heavy') ? 'batHeavy' : 'batLight';
+      f.attackDur = (kind === 'heavy') ? 0.44 : 0.30;
       f.stateTimer = f.attackDur; f.attackHitDone = false; f.dashing = false; AudioEngine.swing(); return;
     }
   }
 
   if (kind === 'special') {
-    const cost = f.ampedTimer > 0 ? Math.round(f.accessory.mpCost * 0.7) : f.accessory.mpCost;
-    if (f.mp < cost) { if (f.isPlayer) spawnPopup(f.x, f.y + 56, f.z, 'MP Kurang!', '#60a5fa', 0.9); return; }
-    f.mp -= cost; f.state = 'special'; f.attackType = 'special_' + f.accessory.id; f.attackHitDone = false; f.dashing = false;
+    if (f.skillCd > 0) {
+      if (f.isPlayer) spawnPopup(f.x, f.y + 56, f.z, `Recharge ${f.skillCd.toFixed(1)}s`, '#a78bfa', 0.88);
+      return;
+    }
+    const cost = f.ampedTimer > 0 ? Math.round(f.accessory.mpCost * 0.72) : f.accessory.mpCost;
+    if (f.mp < cost) { if (f.isPlayer) spawnPopup(f.x, f.y + 56, f.z, 'Energi Kurang!', '#60a5fa', 0.9); return; }
+    f.mp -= cost;
+    f.skillCd = f.ampedTimer > 0 ? 3.5 : f.skillMaxCd;
+    f.state = 'special'; f.attackType = 'special_' + f.accessory.id; f.attackHitDone = false; f.dashing = false;
     AudioEngine.special(); spawnPopup(f.x, f.y + 68, f.z, f.accessory.specialName + '!', f.accessory.accent, 1.18);
     if (f.accessory.id === 'blaze') { f.attackDur = 0.56; f.stateTimer = 0.56; f.vy = Math.max(f.vy, 165); spawnParticles(f.x, f.y + 25, f.z, '#ff5722', 18, 220, 9, 0.5, 160); }
     else if (f.accessory.id === 'katana') { f.attackDur = 0.42; f.stateTimer = 0.42; const fx = Math.sin(f.facing), fz = Math.cos(f.facing); f.vx = fx*580; f.vz = fz*580; spawnParticles(f.x, f.y + 25, f.z, '#38bdf8', 16, 180, 7, 0.35, 60); }
@@ -577,6 +597,9 @@ function fireBeamPistol(f) {
 }
 
 function applyHit3D(attacker, target, rawDmg, kbX, kbZ, kbY, isHeavy, color = '#fbbf24', guardBreaker = false, groundBounce = false) {
+  if (Game.isOnline && mp.inRoom && attacker && attacker.isPlayer && target && target.isRemote) {
+    mp.sendHit({ targetId: target.id, dmg: rawDmg, kbX, kbZ, kbY, isHeavy, color, gb: guardBreaker, groundBounce });
+  }
   if (target.state === 'guard' && target.guardStamina > 10) {
     if (target.guardTime <= 0.24 && !guardBreaker) {
       AudioEngine.justGuard(); target.mp = Math.min(target.maxMp, target.mp + 20); target.amp = Math.min(100, target.amp + 18);
@@ -778,21 +801,34 @@ function updateAI(f, dt) {
   }
 }
 
-const actSkillEl = document.getElementById('actSkill'), skillMpTxt = document.getElementById('skillMpTxt');
-const actPickupEl = document.getElementById('actPickup'), actGuardRollEl = document.getElementById('actGuardRoll'), grdRollSubEl = document.getElementById('grdRollSub');
+const actSkillEl = document.getElementById('actSkill'), skillMpTxt = document.getElementById('skillMpTxt'), skillFillEl = document.getElementById('skillFill');
+const actGuardRollEl = document.getElementById('actGuardRoll'), grdRollSubEl = document.getElementById('grdRollSub');
 const actPunchEl = document.getElementById('actPunch'), punchSubEl = document.getElementById('punchSub');
 const actSmashEl = document.getElementById('actSmash'), smashSubEl = document.getElementById('smashSub');
 const actAmpEl = document.getElementById('actAmp'), ampFillEl = document.getElementById('ampFill'), ampLabelEl = document.getElementById('ampLabel');
 
 function syncMobileButtons(f) {
   if (!f) return;
-  const cost = f.ampedTimer > 0 ? Math.round(f.accessory.mpCost * 0.7) : f.accessory.mpCost;
-  const ready = f.mp >= cost;
-  actSkillEl.classList.toggle('mp-ready', ready); actSkillEl.classList.toggle('mp-low', !ready);
-  skillMpTxt.textContent = ready ? 'SIAP!' : `${Math.floor(f.mp)}/${cost}`;
+  const cost = f.ampedTimer > 0 ? Math.round(f.accessory.mpCost * 0.72) : f.accessory.mpCost;
+  const mpRatio = Math.min(1, f.mp / Math.max(1, cost));
+  const cdRatio = f.skillCd > 0 ? Math.max(0, 1 - f.skillCd / f.skillMaxCd) : 1;
+  const batteryPct = Math.round(Math.min(mpRatio, cdRatio) * 100);
+  const ready = f.mp >= cost && f.skillCd <= 0;
 
-  actPunchEl.classList.toggle('counter-ready', f.counterWindow > 0);
-  if (f.counterWindow > 0) punchSubEl.textContent = 'COUNTER!';
+  if (skillFillEl) skillFillEl.style.height = batteryPct + '%';
+  actSkillEl.classList.toggle('mp-ready', ready);
+  actSkillEl.classList.toggle('mp-low', !ready);
+  if (ready) skillMpTxt.textContent = 'SIAP!';
+  else if (f.skillCd > 0) skillMpTxt.textContent = `${f.skillCd.toFixed(1)}s`;
+  else skillMpTxt.textContent = `${Math.round(mpRatio * 100)}%`;
+
+  // PUNCH handles seamless item pickup & weapon attacks (no separate AMBIL button!)
+  const nearItem = !f.weapon && findNearbyItem(f, 68) >= 0;
+  actPunchEl.classList.toggle('pickup-ready', nearItem);
+  actPunchEl.classList.toggle('counter-ready', !nearItem && f.counterWindow > 0);
+  if (nearItem) punchSubEl.textContent = 'AMBIL!';
+  else if (f.weapon) punchSubEl.textContent = f.weapon.type === 'bomb' ? 'LEMPAR!' : (f.weapon.type === 'pistol' ? `TEMBAK (${f.weapon.ammo})` : `BAT (${f.weapon.ammo})`);
+  else if (f.counterWindow > 0) punchSubEl.textContent = 'COUNTER!';
   else if (!f.onGround) punchSubEl.textContent = 'AIR KICK';
   else if (f.dashing) punchSubEl.textContent = 'DASH ATK';
   else if (f.comboWindow > 0 && f.comboStep >= 3) punchSubEl.textContent = 'FINISHER!';
@@ -800,7 +836,9 @@ function syncMobileButtons(f) {
   else punchSubEl.textContent = 'COMBO';
 
   actSmashEl.classList.toggle('charging', f.chargingSmash > 0.12);
-  if (f.chargingSmash > 0.12) smashSubEl.textContent = 'LEPAS!';
+  if (f.chargingSmash > 0.12) smashSubEl.textContent = f.weapon ? 'LEMPAR!' : 'LEPAS!';
+  else if (f.weapon && f.weapon.type === 'bomb') smashSubEl.textContent = 'LEMPAR!';
+  else if (f.weapon && f.weapon.type === 'bat') smashSubEl.textContent = 'HOMERUN!';
   else if (!f.onGround) smashSubEl.textContent = 'METEOR!';
   else if (f.dashing) smashSubEl.textContent = 'SLIDE!';
   else if (f.comboWindow > 0 && f.comboStep >= 2) smashSubEl.textContent = 'LAUNCH!';
@@ -809,12 +847,6 @@ function syncMobileButtons(f) {
 
   actGuardRollEl.classList.toggle('guarding', f.state === 'guard');
   grdRollSubEl.textContent = f.state === 'guard' ? 'BLOK!' : (f.rollCd > 0 ? 'HOLD BLOK' : 'TAP ROLL');
-
-  // Contextual Pickup / Throw button (hidden during normal combat for cleaner UI!)
-  const hasNear = !f.weapon && findNearbyItem(f, 64) >= 0;
-  const showPickup = !!f.weapon || hasNear;
-  actPickupEl.classList.toggle('hidden', !showPickup);
-  if (showPickup) actPickupEl.textContent = f.weapon ? 'LEMPAR' : 'AMBIL';
 
   const ampPct = Math.min(100, Math.round(f.amp));
   ampFillEl.style.width = ampPct + '%';
@@ -831,7 +863,7 @@ function updatePlayer(f, dt) {
 
   if (Input.consume('amp') && f.amp >= 100) { activateAmpedOverdrive(f); return; }
   if (['dead','hurt','knocked','roll'].includes(f.state) || f.eliminated) {
-    f.chargingSmash = 0; Input.consume('light'); Input.consume('heavyTap'); Input.consume('special'); Input.consume('jump'); Input.consume('roll'); Input.consume('pickup'); Input.smashReleasedCharge = 0; return;
+    f.chargingSmash = 0; Input.consume('light'); Input.consume('heavyTap'); Input.consume('special'); Input.consume('jump'); Input.consume('roll'); Input.smashReleasedCharge = 0; return;
   }
 
   // Drain buffered combo input seamlessly right as previous attack ends!
@@ -840,7 +872,7 @@ function updatePlayer(f, dt) {
     Input.justPressed[ba] = true;
   }
 
-  if (Input.smashHeld && f.onGround && f.state !== 'attack' && f.state !== 'special' && (!f.weapon || f.weapon.type === 'bat')) {
+  if (Input.smashHeld && f.onGround && f.state !== 'attack' && f.state !== 'special') {
     Input.smashHoldTime += dt;
     if (Input.smashHoldTime >= 0.18) {
       if (f.chargingSmash === 0) AudioEngine.charge();
@@ -856,7 +888,6 @@ function updatePlayer(f, dt) {
 
   // Tap GRD/ROLL quickly -> Dodge Roll; Hold -> Guard!
   if (Input.consume('roll')) { f.state = 'idle'; startDodgeRoll(f); return; }
-  if (Input.consume('pickup')) { tryPickupOrThrow(f, true, true); }
 
   if (Input.isGuard() && f.onGround && f.state !== 'attack' && f.state !== 'special') {
     if (f.state !== 'guard') f.guardTime = 0;
@@ -866,8 +897,14 @@ function updatePlayer(f, dt) {
   } else if (f.state === 'guard') { f.state = 'idle'; f.guardTime = 0; }
 
   if (Input.consume('special')) startAttack(f, 'special');
-  else if (Input.consume('heavyTap')) startAttack(f, 'heavy');
-  else if (Input.consume('light'))    startAttack(f, 'light');
+  else if (Input.consume('heavyTap')) {
+    if (!f.weapon && tryPickupOrThrow(f, true, false)) {}
+    else startAttack(f, 'heavy');
+  } else if (Input.consume('light')) {
+    // Seamless Pickup right from PUNCH button when standing near an item!
+    if (!f.weapon && tryPickupOrThrow(f, true, false)) {}
+    else startAttack(f, 'light');
+  }
 
   if (Input.consume('jump') && f.jumpsLeft > 0 && f.state !== 'attack' && f.state !== 'special') {
     f.vy = f.style.jmp * (f.jumpsLeft === 1 ? 0.94 : 1.02); f.onGround = false; f.jumpsLeft--; f.pose.sqY = 1.24;
@@ -949,12 +986,36 @@ function updateFighters(dt) {
     if (f.comboWindow > 0) f.comboWindow = Math.max(0, f.comboWindow - dt);
     if (f.counterWindow > 0) f.counterWindow = Math.max(0, f.counterWindow - dt);
     if (f.rollCd > 0) f.rollCd = Math.max(0, f.rollCd - dt);
+    if (f.skillCd > 0) f.skillCd = Math.max(0, f.skillCd - dt);
     if (f.wallBounceCd > 0) f.wallBounceCd = Math.max(0, f.wallBounceCd - dt);
     if (f.ampedTimer > 0) {
       f.ampedTimer = Math.max(0, f.ampedTimer - dt);
       if (Math.random() < 0.4) spawnParticles(f.x + (Math.random()-0.5)*22, f.y + 18, f.z + (Math.random()-0.5)*22, '#facc15', 1, 70, 5, 0.28, -90);
     }
     f.hpGhost = f.hpGhost > f.hp ? Math.max(f.hp, f.hpGhost - dt * 55) : f.hp;
+
+    if (f.isRemote) {
+      if (f.remoteTarget) {
+        f.x = lerp(f.x, f.remoteTarget.x, dt * 16);
+        f.y = lerp(f.y, f.remoteTarget.y, dt * 16);
+        f.z = lerp(f.z, f.remoteTarget.z, dt * 16);
+        f.facing = f.remoteTarget.facing;
+        f.state = f.remoteTarget.state || 'idle';
+        f.attackType = f.remoteTarget.attackType || null;
+        f.attackDur = f.remoteTarget.attackDur || 0.3;
+        f.stateTimer = Math.max(0, f.stateTimer - dt);
+        f.hp = f.remoteTarget.hp ?? f.hp;
+        f.mp = f.remoteTarget.mp ?? f.mp;
+        f.amp = f.remoteTarget.amp ?? f.amp;
+        f.ampedTimer = f.remoteTarget.ampedTimer ?? 0;
+        f.lives = f.remoteTarget.lives ?? f.lives;
+        f.onGround = f.remoteTarget.onGround ?? true;
+        f.chargingSmash = f.remoteTarget.chargingSmash ?? 0;
+        if (f.lives <= 0) { f.eliminated = true; checkMatchEnd(); }
+      }
+      updateFighterPose(f, dt);
+      continue;
+    }
 
     if (f.state !== 'dead') {
       f.mp = Math.min(f.maxMp, f.mp + f.style.mpRegen * (f.ampedTimer > 0 ? 1.8 : 1.0) * dt);
@@ -994,6 +1055,22 @@ function updateFighters(dt) {
     resolvePillarCollisions(f);
     updateFighterPose(f, dt);
     if (f.y < stage.ringOutY) handleKO(f, true);
+  }
+
+  // Send local player transform & combat state at ~20Hz during online multiplayer matches
+  if (Game.isOnline && mp.inRoom && Game.phase === 'playing') {
+    Game.mpSyncAccum += dt;
+    const p1 = Game.fighters.find((x) => x.isPlayer);
+    if (p1 && Game.mpSyncAccum >= 0.05) {
+      Game.mpSyncAccum = 0;
+      mp.sendState({
+        x: Math.round(p1.x), y: Math.round(p1.y), z: Math.round(p1.z),
+        facing: Number(p1.facing.toFixed(2)), state: p1.state, attackType: p1.attackType,
+        attackDur: p1.attackDur, hp: Math.round(p1.hp), mp: Math.round(p1.mp),
+        amp: Math.round(p1.amp), ampedTimer: Number(p1.ampedTimer.toFixed(2)),
+        lives: p1.lives, onGround: p1.onGround, chargingSmash: Number(p1.chargingSmash.toFixed(2))
+      });
+    }
   }
 
   for (let i = 0; i < Game.fighters.length; i++) {
@@ -1274,15 +1351,29 @@ function updateCamera(dt) {
 }
 
 function buildLobbyPreview() {
-  Game.fighters = [createFighter({ id: 'p1', name: 'YOU', isPlayer: true, team: 0, style: Config.style, accessory: Config.accessory, palette: Config.palette, x: 0, z: 0, facing: Game.lobbySpin })];
+  Game.fighters = [createFighter({
+    id: 'p1', name: Config.nickname || 'YOU', isPlayer: true, team: 0,
+    style: Config.style, accessory: Config.accessory, palette: Config.palette, trail: Config.trail,
+    x: 0, z: 0, facing: Game.lobbySpin
+  })];
   Game.items = []; Game.projectiles = []; Game.particles = []; Game.popups = []; Game.killFeed = [];
+}
+
+function enterBattleUI(player) {
+  document.getElementById('dashboardOverlay').classList.add('hidden');
+  document.getElementById('avatarStudioLayer').classList.add('hidden');
+  document.getElementById('pauseOverlay').classList.add('hidden');
+  document.getElementById('resultOverlay').classList.add('hidden');
+  document.getElementById('touchHud').classList.remove('hidden');
+  document.getElementById('battleTopBar').classList.remove('hidden');
+  syncMobileButtons(player);
 }
 
 function startMatch() {
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   AudioEngine.beep(true); resetJoystickVisual();
   Input.guardHeld = false; Input.grdRollDown = false; Input.smashHeld = false; Input.smashHoldTime = 0; Input.smashReleasedCharge = 0; Input.buffer = { action: null, timer: 0 };
-  Game.phase = 'countdown'; Game.countdown = 2.4; Game.timer = 120; Game.hitstop = 0;
+  Game.phase = 'countdown'; Game.countdown = 2.4; Game.timer = 120; Game.hitstop = 0; Game.isOnline = false; Game.maxCombo = 0;
   Game.items = []; Game.projectiles = []; Game.particles = []; Game.popups = []; Game.killFeed = [];
   Game.itemSpawnTimer = 4.0; Game.comboDisplay = { count: 0, timer: 0, moveName: '' };
 
@@ -1294,7 +1385,11 @@ function startMatch() {
     style: styleKeys[(idx + 1) % styleKeys.length], accessory: accKeys[(idx + 1) % accKeys.length],
     palette: availPals[idx % availPals.length].id, x, z, facing
   });
-  const player = createFighter({ id: 'p1', name: 'YOU', isPlayer: true, team: 0, style: Config.style, accessory: Config.accessory, palette: Config.palette, x: -190, z: 120, facing: Math.PI*0.5 });
+  const player = createFighter({
+    id: 'p1', name: Config.nickname || 'YOU', isPlayer: true, team: 0,
+    style: Config.style, accessory: Config.accessory, palette: Config.palette, trail: Config.trail,
+    x: -190, z: 120, facing: Math.PI*0.5
+  });
 
   if (Config.mode === '1v1') Game.fighters = [player, makeBot(0, 1, 190, -40, -Math.PI*0.5, 'CPU ')];
   else if (Config.mode === '2v2') {
@@ -1304,15 +1399,91 @@ function startMatch() {
     player.x = -195; player.z = 135;
     Game.fighters = [player, makeBot(0, 1, 195, 135, -Math.PI*0.5, 'BOT '), makeBot(1, 2, -195, -135, Math.PI*0.5, 'BOT '), makeBot(2, 3, 195, -135, -Math.PI*0.5, 'BOT ')];
   }
-
-  document.getElementById('lobbyOverlay').classList.add('hidden');
-  document.getElementById('pauseOverlay').classList.add('hidden');
-  document.getElementById('resultOverlay').classList.add('hidden');
-  document.getElementById('touchHud').classList.remove('hidden');
-  document.getElementById('btnLobby').classList.remove('hidden');
-  document.getElementById('btnPause').classList.remove('hidden');
-  syncMobileButtons(player);
+  enterBattleUI(player);
 }
+
+function startOnlineMatch(room, fillBots = true) {
+  if (!room) { startMatch(); return; }
+  Config.stage = room.stage || Config.stage;
+  Config.mode = room.mode || Config.mode;
+  AudioEngine.beep(true); resetJoystickVisual();
+  Input.guardHeld = false; Input.grdRollDown = false; Input.smashHeld = false; Input.smashHoldTime = 0; Input.smashReleasedCharge = 0; Input.buffer = { action: null, timer: 0 };
+  Game.phase = 'countdown'; Game.countdown = 2.4; Game.timer = 120; Game.hitstop = 0; Game.isOnline = true; Game.mpSyncAccum = 0; Game.maxCombo = 0;
+  Game.items = []; Game.projectiles = []; Game.particles = []; Game.popups = []; Game.killFeed = [];
+  Game.itemSpawnTimer = 4.0; Game.comboDisplay = { count: 0, timer: 0, moveName: '' };
+
+  const spawns = [
+    { x: -195, z: 135, f: Math.PI*0.5 },
+    { x: 195, z: 135, f: -Math.PI*0.5 },
+    { x: -195, z: -135, f: Math.PI*0.5 },
+    { x: 195, z: -135, f: -Math.PI*0.5 }
+  ];
+  const list = [];
+  let localPlayer = null;
+  room.players.forEach((pl, idx) => {
+    const sp = spawns[pl.spawnIndex ?? idx] || spawns[0];
+    const isMe = pl.id === mp.playerId;
+    const f = createFighter({
+      id: pl.id, name: pl.name || 'Player', isPlayer: isMe, isRemote: !isMe,
+      team: pl.team ?? idx,
+      style: pl.loadout?.style || 'fighter',
+      accessory: pl.loadout?.accessory || 'blaze',
+      palette: pl.loadout?.palette || PALETTES[idx % PALETTES.length].id,
+      trail: pl.loadout?.trail || 'gold',
+      x: sp.x, z: sp.z, facing: sp.f
+    });
+    if (isMe) localPlayer = f;
+    list.push(f);
+  });
+
+  if (fillBots) {
+    const targetCount = Config.mode === '1v1' ? 2 : 4;
+    const styleKeys = Object.keys(STYLES), accKeys = Object.keys(ACCESSORIES);
+    const botNames = ['Ryuji', 'Kage', 'Nova', 'Titan', 'Vex', 'Sora'];
+    for (let i = list.length; i < targetCount; i++) {
+      const sp = spawns[i % spawns.length];
+      list.push(createFighter({
+        id: 'bot_' + i, name: 'BOT ' + botNames[i % botNames.length],
+        isPlayer: false, isRemote: false,
+        team: Config.mode === '2v2' ? (i % 2) : i,
+        style: styleKeys[(i + 1) % styleKeys.length],
+        accessory: accKeys[(i + 1) % accKeys.length],
+        palette: PALETTES[(i + 2) % PALETTES.length].id,
+        x: sp.x, z: sp.z, facing: sp.f
+      }));
+    }
+  }
+  // Ensure local player is index 0 for camera/HUD consistency
+  if (localPlayer) {
+    Game.fighters = [localPlayer, ...list.filter((x) => x !== localPlayer)];
+  } else {
+    Game.fighters = list;
+  }
+  enterBattleUI(Game.fighters[0]);
+}
+
+// Incoming WebSocket gameplay relays for Online Multiplayer
+mp.on('p_state', (msg) => {
+  if (!Game.isOnline) return;
+  const f = Game.fighters.find((x) => x.id === msg.playerId && x.isRemote);
+  if (f && msg.data) {
+    const prevState = f.state;
+    f.remoteTarget = msg.data;
+    if ((msg.data.state === 'attack' || msg.data.state === 'special') && prevState !== msg.data.state) {
+      f.stateTimer = msg.data.attackDur || 0.3;
+    }
+  }
+});
+mp.on('p_hit', (msg) => {
+  if (!Game.isOnline) return;
+  const target = Game.fighters.find((x) => x.id === msg.targetId && x.isPlayer);
+  const attacker = Game.fighters.find((x) => x.id === msg.fromId);
+  if (target && !target.eliminated && target.state !== 'dead') {
+    applyHit3D(attacker, target, msg.dmg || 12, msg.kbX || 0, msg.kbZ || 0, msg.kbY || 140, !!msg.isHeavy, msg.color || '#fbbf24', !!msg.gb, !!msg.groundBounce);
+  }
+});
+
+let uiController = null;
 
 function checkMatchEnd() {
   if (Game.phase !== 'playing') return;
@@ -1324,10 +1495,27 @@ function finishMatch() {
   Game.phase = 'gameover'; AudioEngine.beep(true); resetJoystickVisual(); Input.guardHeld = false; Input.smashHeld = false;
   const ranked = [...Game.fighters].sort((a, b) => (b.lives - a.lives) || (b.kos - a.kos) || (b.damageDealt - a.damageDealt));
   const player = Game.fighters[0], won = (player.team === ranked[0].team) && (!player.eliminated || Config.mode === '2v2');
+
+  // Record match progression, Coins, XP, Rank Points & Daily Quests!
+  const res = recordMatchResult({
+    mode: Config.mode, stage: getStage().name, won,
+    kos: player.kos, ringOuts: player.ringOuts, maxCombo: Game.maxCombo
+  });
+  if (uiController) uiController.refreshDashboard();
+
   document.getElementById('resultBadge').textContent = won ? 'VICTORY!' : 'MATCH SELESAI';
   document.getElementById('resultBadge').style.background = won ? '#16a34a' : '#dc2626';
   document.getElementById('resultTitle').textContent = won ? 'KAMU JUARA!' : `${ranked[0].name} MENANG!`;
-  document.getElementById('resultSub').textContent = `${getStage().name} • ${Config.mode.toUpperCase()}`;
+  document.getElementById('resultSub').textContent = `${getStage().name} • ${Config.mode.toUpperCase()}${Game.isOnline ? ' • ONLINE' : ''}`;
+  const rwEl = document.getElementById('resultRewards');
+  if (rwEl) {
+    rwEl.innerHTML = `
+      <span>🪙 +${res.coinsEarned} Koin</span>
+      <span>✨ +${res.xpEarned} XP</span>
+      <span>🏆 ${res.rpDelta >= 0 ? '+' : ''}${res.rpDelta} RP</span>
+      ${res.levelUp ? `<span style="color:#4ade80;">⬆️ LEVEL ${res.newLevel}!</span>` : ''}
+    `;
+  }
   document.getElementById('resultTableBody').innerHTML = ranked.map((f, i) => `
     <tr style="${f.isPlayer ? 'font-weight:800;' : ''}">
       <td>${i + 1}</td>
@@ -1338,17 +1526,20 @@ function finishMatch() {
   `).join('');
   document.getElementById('touchHud').classList.add('hidden');
   document.getElementById('resultOverlay').classList.remove('hidden');
-  document.getElementById('btnPause').classList.add('hidden');
+  document.getElementById('battleTopBar').classList.add('hidden');
 }
 
 function returnToLobby() {
-  Game.phase = 'lobby'; resetJoystickVisual(); Input.guardHeld = false; Input.smashHeld = false; buildLobbyPreview();
-  document.getElementById('lobbyOverlay').classList.remove('hidden');
+  Game.phase = 'lobby'; Game.isOnline = false;
+  resetJoystickVisual(); Input.guardHeld = false; Input.smashHeld = false;
+  buildLobbyPreview();
+  document.getElementById('dashboardOverlay').classList.remove('hidden');
+  document.getElementById('avatarStudioLayer').classList.add('hidden');
   document.getElementById('pauseOverlay').classList.add('hidden');
   document.getElementById('resultOverlay').classList.add('hidden');
   document.getElementById('touchHud').classList.add('hidden');
-  document.getElementById('btnLobby').classList.add('hidden');
-  document.getElementById('btnPause').classList.add('hidden');
+  document.getElementById('battleTopBar').classList.add('hidden');
+  if (uiController) uiController.refreshDashboard();
 }
 
 function togglePause(pause) {
@@ -1357,7 +1548,7 @@ function togglePause(pause) {
 }
 
 // =========================================================================
-// MAIN LOOP & LOBBY WIRING
+// MAIN LOOP & BRAWL KUY DASHBOARD INIT
 // =========================================================================
 let lastTs = performance.now(), lastCountdownStep = 3;
 function tick(now) {
@@ -1374,6 +1565,7 @@ function tick(now) {
         updateFighters(rawDt);
       } else if (Game.phase === 'playing') {
         Game.timer -= rawDt;
+        if (Game.comboDisplay.count > Game.maxCombo) Game.maxCombo = Game.comboDisplay.count;
         if (Game.timer <= 0) { Game.timer = 0; finishMatch(); }
         else { updateFighters(rawDt); updateItemsAndProjectiles(rawDt); }
       } else if (Game.phase === 'gameover') {
@@ -1394,54 +1586,9 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 
-document.querySelectorAll('.tab-btn').forEach(btn => {
-  btn.onclick = () => {
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active');
-    const tab = btn.dataset.tab;
-    ['fighter', 'gear', 'match'].forEach(t => document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab));
-  };
+uiController = initBrawlKuyUI({
+  STYLES, ACCESSORIES, PALETTES, STAGES, Config, Game, AudioEngine, scene3d,
+  buildLobbyPreview, startMatch, startOnlineMatch, returnToLobby, togglePause
 });
-
-function renderLobbyButtons() {
-  document.getElementById('styleBtns').innerHTML = Object.values(STYLES).map(s => `<button type="button" data-style="${s.id}" class="pill-choice ${Config.style === s.id ? 'active' : ''}"><span>${s.name}</span><span class="pill-sub">${s.tag}</span></button>`).join('');
-  document.getElementById('colorBtns').innerHTML = PALETTES.map(p => `<button type="button" data-pal="${p.id}" title="${p.name}" class="swatch-dot ${Config.palette === p.id ? 'active' : ''}" style="background:${p.main};"></button>`).join('');
-  document.getElementById('accBtns').innerHTML = Object.values(ACCESSORIES).map(a => `<button type="button" data-acc="${a.id}" class="pill-choice ${Config.accessory === a.id ? 'active' : ''}"><span>${a.name}</span><span class="pill-sub">${a.specialName}</span></button>`).join('');
-  const modes = [{id:'ffa', l:'4P FFA', s:'Bebas'}, {id:'1v1', l:'1 vs 1', s:'Duel'}, {id:'2v2', l:'2 vs 2', s:'Tim'}];
-  document.getElementById('modeBtns').innerHTML = modes.map(m => `<button type="button" data-mode="${m.id}" class="pill-choice ${Config.mode === m.id ? 'active' : ''}"><span>${m.l}</span><span class="pill-sub">${m.s}</span></button>`).join('');
-  document.getElementById('stageBtns').innerHTML = Object.values(STAGES).map(st => `<button type="button" data-stage="${st.id}" class="pill-choice ${Config.stage === st.id ? 'active' : ''}"><span>${st.short}</span><span class="pill-sub">Stage</span></button>`).join('');
-  const diffs = [{id:'easy', l:'Easy', s:'Santai'}, {id:'normal', l:'Normal', s:'Seru'}, {id:'hard', l:'Hard', s:'Pro'}];
-  document.getElementById('diffBtns').innerHTML = diffs.map(d => `<button type="button" data-diff="${d.id}" class="pill-choice ${Config.difficulty === d.id ? 'active' : ''}"><span>${d.l}</span><span class="pill-sub">AI ${d.s}</span></button>`).join('');
-
-  const st = STYLES[Config.style], ac = ACCESSORIES[Config.accessory];
-  document.getElementById('previewTitle').textContent = `${st.name} • ${ac.short}`;
-  document.getElementById('previewSpecial').textContent = `${ac.specialName}: ${ac.specialDesc}`;
-  document.getElementById('statStr').style.width = st.stats.str + '%';
-  document.getElementById('statTec').style.width = st.stats.tec + '%';
-  document.getElementById('statSpd').style.width = st.stats.spd + '%';
-  document.getElementById('statJmp').style.width = st.stats.jmp + '%';
-  document.getElementById('statDef').style.width = st.stats.def + '%';
-
-  document.querySelectorAll('#styleBtns button').forEach(b => b.onclick = () => { Config.style = b.dataset.style; buildLobbyPreview(); renderLobbyButtons(); });
-  document.querySelectorAll('#colorBtns button').forEach(b => b.onclick = () => { Config.palette = b.dataset.pal; buildLobbyPreview(); renderLobbyButtons(); });
-  document.querySelectorAll('#accBtns button').forEach(b => b.onclick = () => { Config.accessory = b.dataset.acc; buildLobbyPreview(); renderLobbyButtons(); });
-  document.querySelectorAll('#modeBtns button').forEach(b => b.onclick = () => { Config.mode = b.dataset.mode; renderLobbyButtons(); });
-  document.querySelectorAll('#stageBtns button').forEach(b => b.onclick = () => { Config.stage = b.dataset.stage; renderLobbyButtons(); });
-  document.querySelectorAll('#diffBtns button').forEach(b => b.onclick = () => { Config.difficulty = b.dataset.diff; renderLobbyButtons(); });
-}
-
-document.getElementById('btnStartFight').onclick = startMatch;
-document.getElementById('btnRematch').onclick = startMatch;
-document.getElementById('btnChangeFighter').onclick = returnToLobby;
-document.getElementById('btnLobby').onclick = returnToLobby;
-document.getElementById('btnPause').onclick = () => togglePause(Game.phase === 'playing');
-document.getElementById('btnResume').onclick = () => togglePause(false);
-document.getElementById('btnRestartPause').onclick = startMatch;
-document.getElementById('btnBackLobbyPause').onclick = returnToLobby;
-document.getElementById('btnSound').onclick = (e) => { e.currentTarget.textContent = AudioEngine.toggle() ? 'SFX ON' : 'SFX OFF'; };
-document.getElementById('btnQuality').onclick = (e) => {
-  const next = !scene3d.highQuality; scene3d.setQuality(next); e.currentTarget.textContent = next ? 'HD' : 'LITE';
-};
-
 buildLobbyPreview();
-renderLobbyButtons();
 requestAnimationFrame(tick);
