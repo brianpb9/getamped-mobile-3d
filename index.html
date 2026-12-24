@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>GetAmped Mobile 3D — Arena Brawler</title>
+  <link rel="icon" href="data:," />
+</head>
+<body>
+  <div class="mobile-shell">
+    <div id="stageContainer"></div>
+    <canvas id="hudCanvas"></canvas>
+
+    <!-- Floating Top Utility Bar -->
+    <div class="top-bar">
+      <button id="btnLobby" type="button" class="icon-pill hidden">Lobby</button>
+      <button id="btnPause" type="button" class="icon-pill hidden">Pause</button>
+      <button id="btnQuality" type="button" class="icon-pill">HD</button>
+      <button id="btnSound" type="button" class="icon-pill">SFX ON</button>
+    </div>
+
+    <!-- Mobile Lobby Overlay -->
+    <div id="lobbyOverlay" class="lobby-layer">
+      <div class="glass-card lobby-header-card">
+        <div class="brand-row">
+          <div class="brand-icon">GA</div>
+          <div class="min-w-0">
+            <div class="brand-title">GETAMPED 3D <span class="badge-v2">HD</span></div>
+            <div id="previewTitle" class="brand-sub">Fighter &bull; Blaze</div>
+          </div>
+        </div>
+        <div id="previewSpecial" class="spec-desc">Inferno Cyclone: Spin api AoE</div>
+        <div class="stat-row">
+          <div><div class="stat-lbl">STR</div><div class="stat-track"><div id="statStr" class="stat-fill" style="background:#ef4444;width:84%"></div></div></div>
+          <div><div class="stat-lbl">TEC</div><div class="stat-track"><div id="statTec" class="stat-fill" style="background:#3b82f6;width:62%"></div></div></div>
+          <div><div class="stat-lbl">SPD</div><div class="stat-track"><div id="statSpd" class="stat-fill" style="background:#10b981;width:72%"></div></div></div>
+          <div><div class="stat-lbl">JMP</div><div class="stat-track"><div id="statJmp" class="stat-fill" style="background:#f59e0b;width:74%"></div></div></div>
+          <div><div class="stat-lbl">DEF</div><div class="stat-track"><div id="statDef" class="stat-fill" style="background:#6366f1;width:68%"></div></div></div>
+        </div>
+      </div>
+
+      <div class="swipe-hint">&#8596; Geser karakter 3D &bull; P-P-Smash = Launcher &bull; Tahan Smash = Guard Break</div>
+
+      <div class="glass-card lobby-sheet">
+        <div class="sheet-tabs">
+          <button type="button" class="tab-btn active" data-tab="fighter">Karakter</button>
+          <button type="button" class="tab-btn" data-tab="gear">Aksesoris</button>
+          <button type="button" class="tab-btn" data-tab="match">Arena &amp; Mode</button>
+        </div>
+
+        <div id="tab-fighter" class="tab-pane">
+          <div id="styleBtns" class="choice-grid-4"></div>
+          <div id="colorBtns" class="swatch-strip"></div>
+        </div>
+
+        <div id="tab-gear" class="tab-pane hidden">
+          <div id="accBtns" class="choice-grid-2"></div>
+        </div>
+
+        <div id="tab-match" class="tab-pane hidden">
+          <div id="modeBtns" class="choice-grid-3"></div>
+          <div id="stageBtns" class="choice-grid-3"></div>
+          <div id="diffBtns" class="choice-grid-3"></div>
+        </div>
+
+        <button id="btnStartFight" type="button" class="play-cta">MULAI TARUNG!</button>
+      </div>
+    </div>
+
+    <!-- In-Game Mobile Touch Controls -->
+    <div id="touchHud" class="touch-hud hidden">
+      <button id="actAmp" type="button" class="btn-amp">
+        <span id="ampFill" class="btn-amp-fill"></span>
+        <span id="ampLabel" class="amp-txt">AMP 0%</span>
+      </button>
+
+      <div id="joyZone" class="joy-zone">
+        <div id="joyBase" class="joy-base">
+          <div id="joyKnob" class="joy-knob"></div>
+          <div class="joy-label">GERAK / LARI</div>
+        </div>
+      </div>
+
+      <div class="action-cluster">
+        <button id="actSmart" type="button" class="act-btn btn-smart">ROLL</button>
+        <button id="actGuard" type="button" class="act-btn btn-guard">GRD<span class="act-sub">BLOK</span></button>
+        <button id="actJump"  type="button" class="act-btn btn-jump">JMP<span class="act-sub">2X</span></button>
+        <button id="actSkill" type="button" class="act-btn btn-skill">SKILL<span id="skillMpTxt" class="act-sub">MP</span></button>
+        <button id="actSmash" type="button" class="act-btn btn-smash">SMASH<span id="smashSub" class="act-sub">TAHAN</span></button>
+        <button id="actPunch" type="button" class="act-btn btn-punch">PUNCH<span id="punchSub" class="act-sub">COMBO</span></button>
+      </div>
+    </div>
+
+    <!-- Pause Modal -->
+    <div id="pauseOverlay" class="modal-backdrop hidden">
+      <div class="glass-card modal-box">
+        <h2 class="modal-h2">GAME DIJEDA</h2>
+        <p class="modal-p">Tarik napas dulu sebelum lanjut brawler!</p>
+        <div class="modal-stack">
+          <button id="btnResume" type="button" class="play-cta modal-cta">LANJUT TARUNG</button>
+          <button id="btnRestartPause" type="button" class="sec-btn">Ulang Match</button>
+          <button id="btnBackLobbyPause" type="button" class="sec-btn">Ganti Karakter (Lobby)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Match Over Modal -->
+    <div id="resultOverlay" class="modal-backdrop hidden">
+      <div class="glass-card modal-box result-box">
+        <div id="resultBadge" class="result-badge">MATCH SELESAI</div>
+        <h2 id="resultTitle" class="modal-h2">KAMU JUARA!</h2>
+        <p id="resultSub" class="modal-p">Sky Colosseum</p>
+        <div class="table-wrap">
+          <table class="result-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Fighter</th>
+                <th class="tc">KO</th>
+                <th class="tc">RO</th>
+                <th class="tr">DMG</th>
+                <th class="tr">Nyawa</th>
+              </tr>
+            </thead>
+            <tbody id="resultTableBody"></tbody>
+          </table>
+        </div>
+        <div class="choice-grid-2" style="margin-top:14px;">
+          <button id="btnRematch" type="button" class="play-cta modal-cta">REMATCH!</button>
+          <button id="btnChangeFighter" type="button" class="sec-btn">LOBBY</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
