@@ -43,6 +43,7 @@
       <button id="btnQuality" type="button" class="icon-pill">HD</button>
       <button id="btnBgmBattle" type="button" class="icon-pill">BGM</button>
       <button id="btnSound" type="button" class="icon-pill">SFX</button>
+      <button id="btnHapticsBattle" type="button" class="icon-pill active-util" title="Getaran HP">VIB</button>
     </div>
 
     <!-- ================================================================
@@ -64,28 +65,39 @@
         <div class="dash-util-group">
           <span id="dashPingPill" class="util-pill hidden" title="Server Ping" style="font-family:monospace;font-size:10px;color:#4ade80;">--ms</span>
           <button id="dashQualityBtn" type="button" class="util-pill">HD</button>
-          <button id="dashBgmBtn" type="button" class="util-pill active-util" title="Music">
+          <button id="dashBgmBtn" type="button" class="util-pill util-ico-pill active-util" title="Music">
             <svg viewBox="0 0 24 24" class="ico-sm"><path d="M9 18V5l12-2v13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="18" r="3" fill="currentColor"/><circle cx="18" cy="16" r="3" fill="currentColor"/></svg>
           </button>
-          <button id="dashSoundBtn" type="button" class="util-pill active-util" title="SFX">
+          <button id="dashSoundBtn" type="button" class="util-pill util-ico-pill active-util" title="SFX">
             <svg viewBox="0 0 24 24" class="ico-sm"><path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </button>
-          <button id="dashSettingsBtn" type="button" class="util-pill" title="Settings">
+          <button id="dashHapticsBtn" type="button" class="util-pill util-ico-pill active-util" title="Getaran HP (Haptics)">
+            <svg viewBox="0 0 24 24" class="ico-sm"><rect x="7.8" y="3.8" width="8.4" height="16.4" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4.6 8l-1.4 2 1.4 2-1.4 2 1.4 2M19.4 8l1.4 2-1.4 2 1.4 2-1.4 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="dashSettingsBtn" type="button" class="util-pill util-ico-pill" title="Settings">
             <svg viewBox="0 0 24 24" class="ico-sm"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.4M12 19.1v2.4M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </button>
         </div>
       </div>
 
-      <!-- Transparent Hero Showcase (AAA Logo + Sculpted 3D Fighter — Swipe 360° & Tap!) -->
+      <!-- AAA Nano Banana 2 Hero Showcase (Metallic Logo + Equipped Painted Hero Portrait & Skill Badge) -->
       <div id="dashHeroZone" class="dash-hero">
         <div class="hero-brand">
           <img src="/art/logo.webp" alt="Brawl Amped: 3D Arena" class="hero-logo-img" draggable="false" />
-          <button id="heroCustomizeBtn" type="button" class="hero-sub-pill">
-            <span id="heroFighterTag">Fighter • Blaze</span>
-            <svg viewBox="0 0 24 24" class="ico-xs"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
         </div>
-        <div id="lobbyDragHint" class="lobby-drag-hint">Geser 360° • Tap Karakter</div>
+        <button id="heroCustomizeBtn" type="button" class="hero-showcase-card" title="Buka Avatar Studio">
+          <span class="hero-portrait-frame">
+            <img id="heroSkinPortrait" src="/art/skins/crimson.webp" alt="" class="hero-portrait-img" draggable="false" />
+            <img id="heroSkillBadge" src="/art/icons/skill_blaze.webp" alt="" class="hero-skill-badge" draggable="false" />
+          </span>
+          <span class="hero-showcase-copy">
+            <span id="heroSkinName" class="hero-skin-pill">Crimson Striker</span>
+            <span id="heroFighterTag" class="hero-fighter-tag">Fighter • Blaze</span>
+            <span class="hero-edit-hint">Tap ganti 20 Skin &amp; 14 Jurus Gratis</span>
+          </span>
+          <svg viewBox="0 0 24 24" class="hero-showcase-chev"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div id="lobbyDragHint" class="lobby-drag-hint hidden">Geser 360° • Tap Karakter</div>
       </div>
 
       <!-- Action Stack (MahjongKuy-Grade Clean Hierarchy) -->
@@ -200,9 +212,9 @@
 
         <div class="studio-tabs">
           <button type="button" class="s-tab active" data-stab="style">Style</button>
-          <button type="button" class="s-tab" data-stab="skin">Skin</button>
-          <button type="button" class="s-tab" data-stab="acc">Aksesoris</button>
-          <button type="button" class="s-tab" data-stab="trail">Efek Trail</button>
+          <button type="button" class="s-tab" data-stab="skin">20 Skin</button>
+          <button type="button" class="s-tab" data-stab="acc">14 Jurus</button>
+          <button type="button" class="s-tab" data-stab="trail">Trail</button>
           <button type="button" class="s-tab" data-stab="title">Title</button>
         </div>
 
@@ -242,19 +254,19 @@
       <!-- Wild Rift-Inspired Right-Thumb Obsidian + Brushed-Gold Tactical Arc -->
       <div class="action-cluster">
         <!-- GUARD / TAP ROLL (Winged Dash Boot) -->
-        <button id="actGuardRoll" type="button" class="tac-btn tac-guard">
+        <button id="actGuardRoll" type="button" class="tac-btn touch-act-btn tac-guard">
           <span id="guardIconSlot" class="tac-ico-slot"></span>
           <span id="grdRollSub" class="tac-lbl">ROLL/GRD</span>
         </button>
 
         <!-- SMASH / HOLD GUARD-BREAK (Fiery Heavy Impact Fist) -->
-        <button id="actSmash" type="button" class="tac-btn tac-smash">
+        <button id="actSmash" type="button" class="tac-btn touch-act-btn tac-smash">
           <span id="smashIconSlot" class="tac-ico-slot"></span>
           <span id="smashSub" class="tac-lbl">SMASH</span>
         </button>
 
         <!-- SKILL (Wild Rift Dual-Ring Cyan/Gold Cooldown Gauge + Accessory Icon + Cooldown Counter!) -->
-        <button id="actSkill" type="button" class="tac-btn tac-skill">
+        <button id="actSkill" type="button" class="tac-btn touch-act-btn tac-skill">
           <svg viewBox="0 0 68 68" class="skill-ring-svg">
             <circle cx="34" cy="34" r="31.2" class="ring-track"/>
             <circle id="skillRingProg" cx="34" cy="34" r="31.2" class="ring-prog" stroke-dasharray="196.03" stroke-dashoffset="0"/>
@@ -268,13 +280,13 @@
         </button>
 
         <!-- JUMP 2X (Wild Rift Flash-Style Soaring Leaping Hero Silhouette) -->
-        <button id="actJump" type="button" class="tac-btn tac-jump">
+        <button id="actJump" type="button" class="tac-btn touch-act-btn tac-jump">
           <span id="jumpIconSlot" class="tac-ico-slot"></span>
           <span class="tac-lbl">JUMP</span>
         </button>
 
         <!-- PUNCH (Primary Anchor — Wild Rift Glowing Fighting Fist / Pickup Hand / Bottle / Weapon!) -->
-        <button id="actPunch" type="button" class="tac-btn tac-punch">
+        <button id="actPunch" type="button" class="tac-btn touch-act-btn tac-punch">
           <span id="punchIconSlot" class="tac-ico-slot">
             <svg viewBox="0 0 24 24" class="tac-ico tac-ico-xl">
               <path d="M7 11V7.5a1.5 1.5 0 0 1 3 0V10m0-2.5a1.5 1.5 0 0 1 3 0V10m0-2a1.5 1.5 0 0 1 3 0v3.5m0-1.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-1.5A5.5 5.5 0 0 1 6 14.5V12a1.5 1.5 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -297,15 +309,15 @@
         <div class="sheet-hdr">
           <div>
             <div class="sheet-title" id="charSelectTitle">1. Pilih Karakter</div>
-            <div class="sheet-sub" id="charSelectSub">Pilih style, skin anime, &amp; jurus sebelum masuk ruang tunggu</div>
+            <div class="sheet-sub" id="charSelectSub">20 Skin &amp; 14 Jurus Gratis — pilih bebas sebelum masuk ruang tunggu</div>
           </div>
           <button type="button" class="close-x" data-close="charSelectModal">✕</button>
         </div>
 
         <div class="char-select-tabs" id="charSelectTabs">
           <button type="button" class="char-tab active" data-ctab="style">Style</button>
-          <button type="button" class="char-tab" data-ctab="skin">Skin Anime</button>
-          <button type="button" class="char-tab" data-ctab="acc">8 Jurus</button>
+          <button type="button" class="char-tab" data-ctab="skin">20 Skin</button>
+          <button type="button" class="char-tab" data-ctab="acc">14 Jurus</button>
         </div>
 
         <div id="charStatWrap" class="stat-row" style="margin:6px 0 8px;">
@@ -316,7 +328,7 @@
           <div><div class="stat-lbl">DEF</div><div class="stat-track"><div id="csStatDef" class="stat-fill" style="background:#6366f1;width:68%"></div></div></div>
         </div>
 
-        <div id="charSelectGrid" class="studio-grid list-scroll" style="max-height:230px;"></div>
+        <div id="charSelectGrid" class="studio-grid list-scroll" style="max-height:244px;"></div>
 
         <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
           <button id="btnCharNextRoom" type="button" class="play-cta char-select-cta">LANJUT KE RUANG TUNGGU →</button>
@@ -324,10 +336,10 @@
       </div>
     </div>
 
-    <!-- STEP 3: MAHJONGKUY-STYLE WAITING ROOM (4 SEATS + EDIT PENCIL + PASANG BOT + NEXT ARENA) -->
+    <!-- STEP 3: MAHJONGKUY-STYLE SOCIAL WAITING ROOM (4 SEATS + QUICK SWITCHER + VOICE CALL + VOICE NOTE) -->
     <div id="waitingModal" class="modal-backdrop hidden">
-      <div class="glass-card sheet-modal">
-        <div class="sheet-hdr">
+      <div class="glass-card sheet-modal wait-social-sheet">
+        <div class="sheet-hdr" style="margin-bottom:8px;">
           <div>
             <div class="sheet-title" id="waitTitle">2. Ruang Tunggu</div>
             <div class="sheet-sub" id="waitSub">1/4 pemain • Tunggu teman atau pasang Bot</div>
@@ -338,42 +350,95 @@
           </div>
         </div>
 
-        <!-- 4-Seat Visual Arena Box (Your slot has Edit Pencil; Empty slots have +Pasang Bot!) -->
-        <div class="wait-arena-box">
-          <div id="waitSeats" class="wait-seat-grid"></div>
-          <div class="wait-share-row" style="margin-top:8px;">
-            <span id="waitTimerPill" class="wait-timer-pill">Menunggu 0:00</span>
-            <button id="btnWaitFillBots" type="button" class="mini-pill" style="border-color:rgba(250,204,21,0.5);color:#fef08a;">+ Isi Semua Bot</button>
-            <button id="btnWaitEditChar" type="button" class="mini-pill">Ganti Karakter</button>
-          </div>
-        </div>
+        <div class="wait-scroll-body list-scroll">
+          <!-- 4-Seat Visual Arena Box (Your slot has Edit Pencil; Empty slots have +Pasang Bot!) -->
+          <div class="wait-arena-box">
+            <div id="waitSeats" class="wait-seat-grid"></div>
 
-        <div id="waitHostControls" class="host-bar" style="margin-top:8px;">
-          <select id="waitModeSelect" class="mini-select">
-            <option value="ffa">Mode: 4P FFA</option>
-            <option value="1v1">Mode: 1 vs 1</option>
-            <option value="2v2">Mode: 2 vs 2</option>
-          </select>
-          <select id="waitDiffSelect" class="mini-select">
-            <option value="easy">Bot: Easy</option>
-            <option value="normal" selected>Bot: Normal</option>
-            <option value="hard">Bot: Hard Pro</option>
-          </select>
-          <select id="waitStageSelect" class="mini-select hidden">
-            <option value="colosseum">Stage: Sky Colosseum</option>
-          </select>
-        </div>
+            <!-- A. In-Lobby Quick Switcher Strip ("Ganti Cepat di Lobi") -->
+            <div class="wait-quick-wrap">
+              <div class="wait-quick-lbl">Ganti Cepat di Lobi</div>
+              <div id="waitQuickSwitcher" class="wait-quick-strip">
+                <button id="btnQuickProfil" type="button" class="quick-switch-btn">
+                  <span class="qs-top"><span id="qsProfilIcon" class="qs-ico"></span><span>Profil</span></span>
+                  <span id="qsProfilVal" class="qs-val">Fighter</span>
+                </button>
+                <button id="btnQuickStyle" type="button" class="quick-switch-btn">
+                  <span class="qs-top"><span id="qsStyleIcon" class="qs-ico"></span><span>Style</span></span>
+                  <span id="qsStyleVal" class="qs-val">Fighter</span>
+                </button>
+                <button id="btnQuickSkin" type="button" class="quick-switch-btn">
+                  <span class="qs-top"><img id="qsSkinImg" src="/art/skins/crimson.webp" class="qs-skin-thumb" alt="" /><span>20 Skin</span></span>
+                  <span id="qsSkinVal" class="qs-val">Crimson</span>
+                </button>
+                <button id="btnQuickAcc" type="button" class="quick-switch-btn">
+                  <span class="qs-top"><img id="qsAccImg" src="/art/icons/skill_blaze.webp" class="qs-acc-thumb" alt="" /><span>14 Jurus</span></span>
+                  <span id="qsAccVal" class="qs-val">Blaze</span>
+                </button>
+              </div>
+              <!-- Inline Quick Profile / Title Editor -->
+              <div id="waitInlineProfileBar" class="wait-inline-profile hidden">
+                <input id="waitQuickNickInput" type="text" maxlength="18" class="text-input" placeholder="Ganti nickname..." />
+                <select id="waitQuickTitleSelect" class="mini-select" style="width:126px;flex-shrink:0;"></select>
+                <button id="btnWaitQuickSaveProfile" type="button" class="mini-gold-btn">Simpan</button>
+              </div>
+            </div>
 
-        <div class="chat-box">
-          <div id="waitChatLog" class="chat-log"></div>
-          <div class="chat-quick-row">
-            <button type="button" class="quick-chat-chip" data-msg="Gas tarung!">Gas!</button>
-            <button type="button" class="quick-chat-chip" data-msg="Sudah siap!">Siap!</button>
-            <button type="button" class="quick-chat-chip" data-msg="Pasang bot aja!">Pasang Bot!</button>
+            <div class="wait-share-row">
+              <span id="waitTimerPill" class="wait-timer-pill">Menunggu 0:00</span>
+              <div class="wait-share-btns">
+                <button id="btnWaitBgmTrack" type="button" class="mini-pill" title="Ganti Lagu BGM">BGM: Shonen</button>
+                <button id="btnWaitFillBots" type="button" class="mini-pill" style="border-color:rgba(250,204,21,0.5);color:#fef08a;">+ Isi Semua Bot</button>
+                <button id="btnWaitEditChar" type="button" class="mini-pill hidden">Ganti</button>
+              </div>
+            </div>
           </div>
-          <div class="chat-input-row">
-            <input id="waitChatInput" type="text" maxlength="60" class="text-input" placeholder="Chat di ruang tunggu..." />
-            <button id="btnSendChat" type="button" class="mini-gold-btn">Kirim</button>
+
+          <div id="waitHostControls" class="host-bar" style="margin-top:8px;">
+            <select id="waitModeSelect" class="mini-select">
+              <option value="ffa">Mode: 4P FFA</option>
+              <option value="1v1">Mode: 1 vs 1</option>
+              <option value="2v2">Mode: 2 vs 2</option>
+            </select>
+            <select id="waitDiffSelect" class="mini-select">
+              <option value="easy">Bot: Easy</option>
+              <option value="normal" selected>Bot: Normal</option>
+              <option value="hard">Bot: Hard Pro</option>
+            </select>
+            <select id="waitStageSelect" class="mini-select hidden">
+              <option value="colosseum">Stage: Sky Colosseum</option>
+            </select>
+          </div>
+
+          <!-- B. Live Lobby Voice Call + Voice Note + Room Chat -->
+          <div class="chat-box">
+            <div id="waitVoiceBar" class="voice-bar">
+              <button id="btnVoiceCall" type="button" class="voice-pill-btn">
+                <span id="voiceCallIcon" class="voice-ico"></span>
+                <span id="voiceCallLabel">Voice Call</span>
+              </button>
+              <button id="btnVoiceMute" type="button" class="voice-pill-btn voice-mute-btn hidden">
+                <span id="voiceMuteIcon" class="voice-ico"></span>
+                <span id="voiceMuteLabel">Mute</span>
+              </button>
+              <button id="btnVoiceNote" type="button" class="voice-pill-btn voice-vn-btn">
+                <span id="voiceNoteIcon" class="voice-ico"></span>
+                <span id="voiceNoteTimer">VN</span>
+              </button>
+              <span id="voiceStatusPill" class="voice-status-pill">Voice Siap</span>
+            </div>
+
+            <div id="waitChatLog" class="chat-log"></div>
+            <div class="chat-quick-row">
+              <button type="button" class="quick-chat-chip" data-msg="Gas!">Gas!</button>
+              <button type="button" class="quick-chat-chip" data-msg="Ganti Skin!">Ganti Skin!</button>
+              <button type="button" class="quick-chat-chip" data-msg="Siap!">Siap!</button>
+              <button type="button" class="quick-chat-chip" data-msg="🔥">🔥</button>
+            </div>
+            <div class="chat-input-row">
+              <input id="waitChatInput" type="text" maxlength="60" class="text-input" placeholder="Chat di ruang tunggu..." />
+              <button id="btnSendChat" type="button" class="mini-gold-btn">Kirim</button>
+            </div>
           </div>
         </div>
 
@@ -577,18 +642,18 @@
           <div class="cg-row"><b>Tahan SMASH</b><span>Super Smash Guard-Break</span></div>
           <div class="cg-row"><b>Tap / Tahan GRD</b><span>Tap = Dodge Roll, Tahan = Just Guard Counter</span></div>
           <div class="cg-row"><b>Botol Darah (PUNCH)</b><span>Ambil (1–2 kotak) → PUNCH Minum → PUNCH Lempar Botol!</span></div>
-          <div class="cg-row"><b>8 Aksesoris SKILL</b><span>Blaze, Katana, Cannon, Wings, Frost, Titan, Shadow, Dragon Beam!</span></div>
+          <div class="cg-row"><b>14 Aksesoris SKILL</b><span>Blaze, Katana, Cannon, Wings, Frost, Titan, Shadow, Dragon, Chidori, Rasengan, Clones, Repulsor, Batarang, Heat Vision!</span></div>
         </div>
       </div>
     </div>
 
-    <!-- Settings Modal (Audio, HUD Scale, Graphics, Camera Shake) -->
+    <!-- Settings Modal (Audio, BGM Track, Haptics, HUD Scale, Graphics, Camera Shake) -->
     <div id="settingsModal" class="modal-backdrop hidden">
       <div class="glass-card sheet-modal">
         <div class="sheet-hdr">
           <div>
             <div class="sheet-title">Pengaturan Game</div>
-            <div class="sheet-sub">Atur audio, ukuran tombol HUD, &amp; grafis 3D</div>
+            <div class="sheet-sub">Atur audio, musik BGM, getaran HP, HUD, &amp; grafis 3D</div>
           </div>
           <button type="button" class="close-x" data-close="settingsModal">✕</button>
         </div>
@@ -639,6 +704,7 @@
       </div>
     </div>
 
+    <div id="voiceAudioContainer" class="hidden" aria-hidden="true"></div>
     <div id="toastBar" class="toast-bar hidden"></div>
   </div>
   <script type="module" src="/src/main.js"></script>

@@ -453,21 +453,37 @@ const VALID_STAGES = new Set(['colosseum', 'rooftop', 'magma', 'dojo', 'harbor',
 const VALID_MODES = new Set(['ffa', '1v1', '2v2']);
 const VALID_BOT_DIFFS = new Set(['easy', 'normal', 'hard']);
 const VALID_STYLES = new Set(['fighter', 'spy', 'esper', 'armor']);
-const VALID_ACCESSORIES = new Set(['blaze', 'katana', 'cannon', 'wings', 'frost', 'giant', 'shadow', 'dragon']);
+const VALID_ACCESSORIES = new Set([
+  'blaze', 'katana', 'cannon', 'wings', 'frost', 'giant', 'shadow', 'dragon',
+  'chidori', 'rasengan', 'bunshin', 'repulsor', 'batarang', 'heatvision',
+]);
 const VALID_PALETTES = new Set([
   'crimson', 'cobalt', 'emerald', 'amber',
   'shinobi', 'pirate', 'saiyan', 'onepunch', 'reaper', 'slayer', 'sakura', 'goldking',
+  'ironmech', 'nightbat', 'solarknight', 'spiderred', 'lightningclan', 'cursedeyes', 'surveyblade', 'cyberpunk',
 ]);
 const BOT_ROSTER = [
-  { name: 'BOT Kage', style: 'spy', accessory: 'katana', palette: 'shinobi' },
+  { name: 'BOT Stark', style: 'armor', accessory: 'repulsor', palette: 'ironmech' },
+  { name: 'BOT Sasuke', style: 'spy', accessory: 'chidori', palette: 'lightningclan' },
+  { name: 'BOT Bruce', style: 'spy', accessory: 'batarang', palette: 'nightbat' },
+  { name: 'BOT Clark', style: 'armor', accessory: 'heatvision', palette: 'solarknight' },
+  { name: 'BOT Gojo', style: 'esper', accessory: 'rasengan', palette: 'cursedeyes' },
+  { name: 'BOT Peter', style: 'spy', accessory: 'bunshin', palette: 'spiderred' },
+  { name: 'BOT Levi', style: 'spy', accessory: 'katana', palette: 'surveyblade' },
+  { name: 'BOT V', style: 'esper', accessory: 'cannon', palette: 'cyberpunk' },
+  { name: 'BOT Naruto', style: 'fighter', accessory: 'rasengan', palette: 'shinobi' },
+  { name: 'BOT Kage', style: 'spy', accessory: 'bunshin', palette: 'reaper' },
   { name: 'BOT Ryo', style: 'fighter', accessory: 'blaze', palette: 'saiyan' },
   { name: 'BOT Sora', style: 'esper', accessory: 'wings', palette: 'sakura' },
-  { name: 'BOT Kuro', style: 'spy', accessory: 'shadow', palette: 'reaper' },
   { name: 'BOT Kai', style: 'fighter', accessory: 'dragon', palette: 'goldking' },
   { name: 'BOT Jin', style: 'armor', accessory: 'giant', palette: 'pirate' },
   { name: 'BOT Yuki', style: 'esper', accessory: 'frost', palette: 'slayer' },
   { name: 'BOT Blitz', style: 'armor', accessory: 'cannon', palette: 'onepunch' },
 ];
+const VOICE_NOTE_MAX_BYTES = 220_000;
+const VOICE_NOTE_MIN_DURATION_MS = 200;
+const VOICE_NOTE_MAX_DURATION_MS = 10_000;
+const VOICE_NOTE_COOLDOWN_MS = 1500;
 const PRIORITY_COMBAT_EVENTS = new Set([
   'grab_suplex',
   'special_vfx',
@@ -618,6 +634,42 @@ function broadcastRoom(room, payload, excludePlayerId = null) {
   }
 }
 
+function sanitizeVoiceMimeType(raw) {
+  const cleaned = String(raw ?? '').trim().slice(0, 64);
+  if (/^(?:audio|video)\/[a-z0-9.+-]+(?:;\s*[a-z0-9=._+"-]+)*$/i.test(cleaned)) {
+    return cleaned;
+  }
+  return 'audio/webm';
+}
+
+function isValidVoiceAudioPayload(audio) {
+  if (typeof audio !== 'string') return false;
+  const trimmed = audio.trim();
+  if (!trimmed) return false;
+  if (Buffer.byteLength(trimmed, 'utf8') > VOICE_NOTE_MAX_BYTES) return false;
+  if (trimmed.startsWith('data:')) {
+    return /^data:(?:audio|video)\/[a-z0-9.+-]+(?:;\s*[a-z0-9=._+"-]+)*;base64,[A-Za-z0-9+/]+={0,2}$/i.test(trimmed);
+  }
+  return /^[A-Za-z0-9+/]+={0,2}$/.test(trimmed);
+}
+
+function serializeVoicePeers(room) {
+  if (!(room.voicePeers instanceof Map) || room.voicePeers.size === 0) return [];
+  const peers = [];
+  for (const [playerId, state] of room.voicePeers.entries()) {
+    const p = room.players.find((pl) => pl.id === playerId);
+    if (!p) continue;
+    peers.push({
+      playerId,
+      id: playerId,
+      name: p.name,
+      muted: Boolean(state?.muted),
+      speaking: Boolean(state?.speaking),
+    });
+  }
+  return peers;
+}
+
 function serializeRoom(room) {
   const host = room.players.find((p) => p.id === room.hostId) || room.players[0];
   const bots = Array.isArray(room.bots) ? room.bots : [];
@@ -636,6 +688,7 @@ function serializeRoom(room) {
     botsCount: bots.length,
     botDifficulty,
     seed: room.seed,
+    voicePeers: serializeVoicePeers(room),
     players: room.players.map((p, idx) => ({
       id: p.id,
       name: p.name,
@@ -712,6 +765,7 @@ function createRoomForClient(client, opts = {}) {
     botSeq: 0,
     players: [player],
     bots: [],
+    voicePeers: new Map(),
   };
 
   rooms.set(id, room);
@@ -792,6 +846,7 @@ function leaveCurrentRoom(client, notifySelf = true) {
   if (idx === -1) return;
 
   const [removed] = room.players.splice(idx, 1);
+  const wasInVoice = room.voicePeers instanceof Map && room.voicePeers.delete(removed.id);
 
   if (notifySelf) {
     sendJson(client.ws, { type: 'room_left', roomId: oldRoomId });
@@ -812,6 +867,16 @@ function leaveCurrentRoom(client, notifySelf = true) {
   }
 
   const snap = serializeRoom(room);
+  if (wasInVoice) {
+    broadcastRoom(room, {
+      type: 'voice_peer_left',
+      playerId: removed.id,
+      name: removed.name,
+      voicePeers: snap.voicePeers,
+      room: snap,
+      ts: Date.now(),
+    });
+  }
   broadcastRoom(room, { type: 'room_update', room: snap });
   if (room.status === 'playing') {
     broadcastRoom(room, {
@@ -1082,6 +1147,170 @@ function handleMessage(client, msg) {
       return;
     }
 
+    // -----------------------------------------------------------------------
+    // ROOM VOICE NOTE RELAY & WEBRTC VOICE CALL SIGNALING
+    // -----------------------------------------------------------------------
+    case 'voice_note': {
+      const { room, player } = getClientRoomAndPlayer(client);
+      if (!room || !player) {
+        sendJson(client.ws, { type: 'error', message: 'Not in a room.' });
+        return;
+      }
+
+      const now = Date.now();
+      if (now - (client.lastVoiceNoteAt || 0) < VOICE_NOTE_COOLDOWN_MS) {
+        sendJson(client.ws, { type: 'error', message: 'Voice note rate limit exceeded. Please wait a moment.' });
+        return;
+      }
+
+      const audio = typeof msg.audio === 'string' ? msg.audio.trim() : '';
+      if (!isValidVoiceAudioPayload(audio)) {
+        sendJson(client.ws, {
+          type: 'error',
+          message: `Invalid voice note audio (must be valid base64/data-url <= ${VOICE_NOTE_MAX_BYTES} bytes).`,
+        });
+        return;
+      }
+
+      const durationMs = Number(msg.durationMs);
+      if (
+        !Number.isFinite(durationMs) ||
+        durationMs < VOICE_NOTE_MIN_DURATION_MS ||
+        durationMs > VOICE_NOTE_MAX_DURATION_MS
+      ) {
+        sendJson(client.ws, {
+          type: 'error',
+          message: `Invalid voice note duration (must be ${VOICE_NOTE_MIN_DURATION_MS}..${VOICE_NOTE_MAX_DURATION_MS} ms).`,
+        });
+        return;
+      }
+
+      const mimeType = sanitizeVoiceMimeType(msg.mimeType);
+      client.lastVoiceNoteAt = now;
+
+      broadcastRoom(room, {
+        type: 'voice_note',
+        fromId: client.playerId,
+        fromName: player.name,
+        audio,
+        mimeType,
+        durationMs: Math.round(durationMs),
+        ts: now,
+      });
+      return;
+    }
+
+    case 'voice_join': {
+      const { room, player } = getClientRoomAndPlayer(client);
+      if (!room || !player) {
+        sendJson(client.ws, { type: 'error', message: 'Not in a room.' });
+        return;
+      }
+
+      if (!(room.voicePeers instanceof Map)) {
+        room.voicePeers = new Map();
+      }
+      const muted = Boolean(msg.muted);
+      const speaking = muted ? false : Boolean(msg.speaking);
+      room.voicePeers.set(client.playerId, { muted, speaking });
+
+      const snap = serializeRoom(room);
+      broadcastRoom(room, {
+        type: 'voice_peer_joined',
+        playerId: client.playerId,
+        name: player.name,
+        muted,
+        speaking,
+        voicePeers: snap.voicePeers,
+        room: snap,
+        ts: Date.now(),
+      });
+      broadcastRoom(room, { type: 'room_update', room: snap });
+      return;
+    }
+
+    case 'voice_leave': {
+      const { room, player } = getClientRoomAndPlayer(client);
+      if (!room || !player) return;
+
+      if (!(room.voicePeers instanceof Map)) {
+        room.voicePeers = new Map();
+      }
+      const hadPeer = room.voicePeers.delete(client.playerId);
+      if (!hadPeer) return;
+
+      const snap = serializeRoom(room);
+      broadcastRoom(room, {
+        type: 'voice_peer_left',
+        playerId: client.playerId,
+        name: player.name,
+        voicePeers: snap.voicePeers,
+        room: snap,
+        ts: Date.now(),
+      });
+      broadcastRoom(room, { type: 'room_update', room: snap });
+      return;
+    }
+
+    case 'voice_state': {
+      const { room, player } = getClientRoomAndPlayer(client);
+      if (!room || !player) return;
+
+      if (!(room.voicePeers instanceof Map)) return;
+      const prev = room.voicePeers.get(client.playerId);
+      if (!prev) return;
+
+      const muted = msg.muted !== undefined ? Boolean(msg.muted) : prev.muted;
+      const speaking = muted ? false : (msg.speaking !== undefined ? Boolean(msg.speaking) : prev.speaking);
+      room.voicePeers.set(client.playerId, { muted, speaking });
+
+      const snap = serializeRoom(room);
+      broadcastRoom(room, {
+        type: 'voice_state',
+        playerId: client.playerId,
+        name: player.name,
+        muted,
+        speaking,
+        voicePeers: snap.voicePeers,
+        ts: Date.now(),
+      });
+      return;
+    }
+
+    case 'rtc_offer':
+    case 'rtc_answer':
+    case 'rtc_ice': {
+      const { room, player } = getClientRoomAndPlayer(client);
+      if (!room || !player) {
+        sendJson(client.ws, { type: 'error', message: 'Not in a room.' });
+        return;
+      }
+
+      const targetId = typeof msg.targetId === 'string' ? msg.targetId.trim() : '';
+      if (!targetId || targetId === client.playerId) return;
+
+      const target = room.players.find((p) => p.id === targetId);
+      if (!target) {
+        sendJson(client.ws, { type: 'error', message: 'RTC target player is not in this room.' });
+        return;
+      }
+
+      const { type: signalType, targetId: _tid, fromId: _fid, fromName: _fn, ...rest } = msg;
+      const payload = rest.payload !== undefined
+        ? rest.payload
+        : (rest.sdp !== undefined ? rest.sdp : (rest.candidate !== undefined ? rest.candidate : rest));
+
+      sendJson(target.ws, {
+        ...rest,
+        type: signalType,
+        fromId: client.playerId,
+        fromName: player.name,
+        targetId,
+        payload,
+      });
+      return;
+    }
+
     case 'start_match': {
       const { room } = getClientRoomAndPlayer(client);
       if (!room) {
@@ -1205,7 +1434,7 @@ const wss = new WebSocketServer({
   server,
   path: '/ws',
   perMessageDeflate: false,
-  maxPayload: 64 * 1024,
+  maxPayload: 320 * 1024,
 });
 
 wss.on('connection', (ws) => {
@@ -1214,6 +1443,7 @@ wss.on('connection', (ws) => {
     ws,
     roomId: null,
     cleaned: false,
+    lastVoiceNoteAt: 0,
   };
 
   ws.isAlive = true;

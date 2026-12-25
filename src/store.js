@@ -62,12 +62,38 @@ function createDailyQuests(dateStr = getTodayDateString()) {
   };
 }
 
-import { ANIME_SKINS } from './skins.js';
+import { ANIME_SKINS, ALL_SKIN_IDS } from './skins.js';
+
+export { ALL_SKIN_IDS };
 
 // =========================================================================
-// EXCLUSIVE SHOP PALETTES (All non-starter Anime-inspired skins!)
+// ALL UNLOCKED MASTER ID LISTS (FREE BETA — ZERO PAYWALLS)
 // =========================================================================
-export const EXTRA_PALETTES = ANIME_SKINS.filter((s) => !s.starter);
+export const ALL_STYLE_IDS = Object.freeze(['fighter', 'spy', 'esper', 'armor']);
+
+export const ALL_ACCESSORY_IDS = Object.freeze([
+  'blaze',
+  'katana',
+  'cannon',
+  'wings',
+  'frost',
+  'giant',
+  'shadow',
+  'dragon',
+  'chidori',
+  'rasengan',
+  'bunshin',
+  'repulsor',
+  'batarang',
+  'heatvision'
+]);
+
+const CLASSIC_SKIN_IDS = new Set(['crimson', 'cobalt', 'emerald', 'amber']);
+
+// =========================================================================
+// EXCLUSIVE SHOWCASE PALETTES (All 16 Anime & Pop-Culture Skins — Unlocked!)
+// =========================================================================
+export const EXTRA_PALETTES = ANIME_SKINS.filter((s) => !CLASSIC_SKIN_IDS.has(s.id));
 
 // =========================================================================
 // HIT TRAILS / SLASH VFX
@@ -120,38 +146,302 @@ export const TRAILS = {
   }
 };
 
+export const ALL_TRAIL_IDS = Object.freeze(Object.keys(TRAILS));
+
 // =========================================================================
-// SHOP CATALOG (Organized by category)
+// KO EFFECTS (All Unlocked By Default)
+// =========================================================================
+export const KO_EFFECTS = {
+  burst: {
+    id: 'burst',
+    name: 'Starburst Impact',
+    color: '#facc15',
+    accent: '#ffffff',
+    icon: '💥',
+    desc: 'Ledakan bintang emas klasik saat menjatuhkan lawan.',
+    rarity: 'common'
+  },
+  lightning: {
+    id: 'lightning',
+    name: 'Thunder Pillar',
+    color: '#22d3ee',
+    accent: '#fde047',
+    icon: '⚡',
+    desc: 'Pilar petir sian menyambar langit saat KO!',
+    rarity: 'epic'
+  },
+  sakura: {
+    id: 'sakura',
+    name: 'Sakura Storm',
+    color: '#f472b6',
+    accent: '#fdf2f8',
+    icon: '🌸',
+    desc: 'Badai kelopak sakura berhamburan dramatis saat lawan KO.',
+    rarity: 'epic'
+  },
+  inferno: {
+    id: 'inferno',
+    name: 'Supernova Flame',
+    color: '#ef4444',
+    accent: '#f97316',
+    icon: '🔥',
+    desc: 'Kobaran supernova membara menggetarkan seluruh arena!',
+    rarity: 'legendary'
+  },
+  void: {
+    id: 'void',
+    name: 'Infinity Shatter',
+    color: '#818cf8',
+    accent: '#38bdf8',
+    icon: '♾️',
+    desc: 'Retakan dimensi ungu-sian meledak saat KO telak.',
+    rarity: 'legendary'
+  },
+  comic: {
+    id: 'comic',
+    name: 'Comic POW!',
+    color: '#fb923c',
+    accent: '#fef08a',
+    icon: '💢',
+    desc: 'Efek letupan komik aksi penuh warna saat lawan terlempar!',
+    rarity: 'rare'
+  }
+};
+
+export const ALL_KO_EFFECT_IDS = Object.freeze(Object.keys(KO_EFFECTS));
+
+// =========================================================================
+// EMOTES (All Unlocked By Default)
+// =========================================================================
+export const EMOTES = {
+  gg: {
+    id: 'gg',
+    name: 'GG!',
+    label: 'GG!',
+    icon: '👍',
+    color: '#22c55e',
+    desc: 'Salam sportivitas juara usai bertarung.',
+    rarity: 'common'
+  },
+  taunt: {
+    id: 'taunt',
+    name: 'Come On!',
+    label: 'SINI MAJU!',
+    icon: '😤',
+    color: '#ef4444',
+    desc: 'Pose menantang lawan maju ke tengah arena!',
+    rarity: 'rare'
+  },
+  flex: {
+    id: 'flex',
+    name: 'Power Flex',
+    label: 'FULL POWER!',
+    icon: '💪',
+    color: '#f59e0b',
+    desc: 'Pamer kekuatan penuh dengan aura berkobar!',
+    rarity: 'epic'
+  },
+  laugh: {
+    id: 'laugh',
+    name: 'Haha!',
+    label: 'HAHAHA!',
+    icon: '😂',
+    color: '#38bdf8',
+    desc: 'Tawa santai setelah menghindar atau ring-out lawan.',
+    rarity: 'common'
+  },
+  bow: {
+    id: 'bow',
+    name: 'Respect Bow',
+    label: 'RESPECT!',
+    icon: '🙇',
+    color: '#a855f7',
+    desc: 'Hormat bela diri khas petarung sejati.',
+    rarity: 'rare'
+  },
+  fire: {
+    id: 'fire',
+    name: 'On Fire!',
+    label: 'ON FIRE!',
+    icon: '🔥',
+    color: '#f97316',
+    desc: 'Semangat membara siap menyapu bersih arena!',
+    rarity: 'legendary'
+  }
+};
+
+export const ALL_EMOTE_IDS = Object.freeze(Object.keys(EMOTES));
+
+export const ALL_TITLE_IDS = Object.freeze([
+  'Rookie Brawler',
+  'Ring-Out King',
+  'Combo Master',
+  'Arena Legend'
+]);
+
+// =========================================================================
+// SHOP CATALOG (Organized by category — ALL UNLOCKED / FREE BETA!)
 // =========================================================================
 export const SHOP_CATEGORIES = [
   { id: 'featured',    label: 'Featured',    icon: '' },
-  { id: 'skins',       label: 'Anime Skins', icon: '' },
-  { id: 'accessories', label: 'Aksesoris',   icon: '' },
+  { id: 'skins',       label: 'Skins (20)',  icon: '' },
+  { id: 'accessories', label: 'Jurus (14)',  icon: '' },
   { id: 'trails',      label: 'Slash VFX',   icon: '' },
+  { id: 'koEffects',   label: 'KO Effects',  icon: '' },
+  { id: 'emotes',      label: 'Emotes',      icon: '' },
   { id: 'titles',      label: 'Title',       icon: '' },
-  { id: 'bundles',     label: 'Bundles',     icon: '' }
+  { id: 'bundles',     label: 'Free Packs',  icon: '' }
 ];
 
-const SHOP_SKINS = ANIME_SKINS.filter((s) => !s.starter).map((s) => ({
+const FEATURED_SKIN_IDS = new Set([
+  'ironmech', 'nightbat', 'solarknight', 'cursedeyes',
+  'lightningclan', 'shinobi', 'pirate', 'saiyan', 'onepunch', 'goldking'
+]);
+
+const SHOP_SKINS = ANIME_SKINS.map((s) => ({
   id: 'skin_' + s.id,
   kind: 'palette',
   grantKind: 'palette',
   grantId: s.id,
   targetId: s.id,
   category: 'skins',
-  featured: ['shinobi', 'pirate', 'saiyan', 'onepunch', 'goldking'].includes(s.id),
+  featured: FEATURED_SKIN_IDS.has(s.id),
   name: s.name,
   desc: s.desc,
   rarity: s.rarity || 'Epic',
-  currency: s.currency || 'coins',
-  price: s.price || 300,
-  badge: s.rarity === 'Legendary' ? 'LEGEND' : 'ANIME',
+  currency: 'coins',
+  price: 0,
+  badge: 'FREE BETA',
+  statusLabel: 'UNLOCKED / FREE BETA',
+  unlockedByDefault: true,
   previewColor: s.main,
   preview: { main: s.main, sub: s.sub, trim: s.trim }
 }));
 
 const SHOP_ACCESSORIES = [
-  // ── 4 NEW UNLOCKABLE GETAMPED ACCESSORIES ───────────────────────────────
+  // ── 6 NEW POP-CULTURE & SHINOBI JURUS ACCESSORIES (Unlocked!) ──────────
+  {
+    id: 'acc_chidori',
+    kind: 'accessory',
+    grantKind: 'accessory',
+    grantId: 'chidori',
+    targetId: 'chidori',
+    category: 'accessories',
+    featured: true,
+    name: 'Thunder Fang (Chidori)',
+    desc: 'Jurus Chidori Surge: tusukan kilat berkecepatan tinggi dengan ribuan petir biru!',
+    rarity: 'Legendary',
+    currency: 'coins',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
+    icon: '⚡',
+    previewColor: '#22d3ee',
+    preview: { color: '#22d3ee', accent: '#e0f2fe', icon: '⚡' }
+  },
+  {
+    id: 'acc_rasengan',
+    kind: 'accessory',
+    grantKind: 'accessory',
+    grantId: 'rasengan',
+    targetId: 'rasengan',
+    category: 'accessories',
+    featured: true,
+    name: 'Spiral Orb (Rasengan)',
+    desc: 'Jurus Spiral Vortex: bola pusaran angin chakra yang menghantam & melontarkan lawan!',
+    rarity: 'Legendary',
+    currency: 'coins',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
+    icon: '🌀',
+    previewColor: '#38bdf8',
+    preview: { color: '#38bdf8', accent: '#bae6fd', icon: '🌀' }
+  },
+  {
+    id: 'acc_bunshin',
+    kind: 'accessory',
+    grantKind: 'accessory',
+    grantId: 'bunshin',
+    targetId: 'bunshin',
+    category: 'accessories',
+    featured: true,
+    name: 'Shadow Clone (Bunshin)',
+    desc: 'Jurus Kage Bunshin: memanggil bayangan klon shinobi untuk kombo keroyokan!',
+    rarity: 'Epic',
+    currency: 'coins',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
+    icon: '👥',
+    previewColor: '#f97316',
+    preview: { color: '#f97316', accent: '#fde047', icon: '👥' }
+  },
+  {
+    id: 'acc_repulsor',
+    kind: 'accessory',
+    grantKind: 'accessory',
+    grantId: 'repulsor',
+    targetId: 'repulsor',
+    category: 'accessories',
+    featured: true,
+    name: 'Arc Repulsor',
+    desc: 'Jurus Unibeam Repulsor: tembakan sinar energi reaktor dada berdaya dorong tinggi!',
+    rarity: 'Legendary',
+    currency: 'coins',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
+    icon: '🤖',
+    previewColor: '#06b6d4',
+    preview: { color: '#06b6d4', accent: '#facc15', icon: '🤖' }
+  },
+  {
+    id: 'acc_batarang',
+    kind: 'accessory',
+    grantKind: 'accessory',
+    grantId: 'batarang',
+    targetId: 'batarang',
+    category: 'accessories',
+    featured: true,
+    name: 'Night Batarang',
+    desc: 'Jurus Triple Batarang: lemparan bumerang malam tajam & stun taktis jarak jauh!',
+    rarity: 'Epic',
+    currency: 'coins',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
+    icon: '🦇',
+    previewColor: '#eab308',
+    preview: { color: '#eab308', accent: '#18181b', icon: '🦇' }
+  },
+  {
+    id: 'acc_heatvision',
+    kind: 'accessory',
+    grantKind: 'accessory',
+    grantId: 'heatvision',
+    targetId: 'heatvision',
+    category: 'accessories',
+    featured: true,
+    name: 'Solar Heat Vision',
+    desc: 'Jurus Solar Laser: pancaran sinar panas merah membara menyapu musuh di depan!',
+    rarity: 'Legendary',
+    currency: 'coins',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
+    icon: '☀️',
+    previewColor: '#ef4444',
+    preview: { color: '#ef4444', accent: '#facc15', icon: '☀️' }
+  },
+
+  // ── 4 SPECIAL GETAMPED ACCESSORIES (Unlocked!) ─────────────────────────
   {
     id: 'acc_frost',
     kind: 'accessory',
@@ -164,8 +454,10 @@ const SHOP_ACCESSORIES = [
     desc: 'Skill Blizzard Nova: ledakan es kristal AoE yang membekukan & melempar musuh!',
     rarity: 'Epic',
     currency: 'coins',
-    price: 400,
-    badge: 'NEW',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '❄️',
     previewColor: '#38bdf8',
     preview: { color: '#38bdf8', accent: '#bae6fd', icon: '❄️' }
@@ -177,13 +469,15 @@ const SHOP_ACCESSORIES = [
     grantId: 'giant',
     targetId: 'giant',
     category: 'accessories',
-    featured: true,
+    featured: false,
     name: 'Giant Crusher',
     desc: 'Skill Seismic Slam: hantaman raksasa dengan gelombang kejut super knockback!',
     rarity: 'Epic',
     currency: 'coins',
-    price: 450,
-    badge: 'POWER',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '🔨',
     previewColor: '#f97316',
     preview: { color: '#f97316', accent: '#fed7aa', icon: '🔨' }
@@ -195,13 +489,15 @@ const SHOP_ACCESSORIES = [
     grantId: 'shadow',
     targetId: 'shadow',
     category: 'accessories',
-    featured: true,
+    featured: false,
     name: 'Shadow Claws',
     desc: 'Skill Phantom Blink: teleportasi bayangan & kombo cakar gelap mematikan!',
     rarity: 'Epic',
     currency: 'coins',
-    price: 500,
-    badge: 'STEALTH',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '🌑',
     previewColor: '#8b5cf6',
     preview: { color: '#8b5cf6', accent: '#ddd6fe', icon: '🌑' }
@@ -217,15 +513,17 @@ const SHOP_ACCESSORIES = [
     name: 'Dragon Fang',
     desc: 'Skill Dragon Ascent: naga api legendaris menerjang ke langit & menghancurkan lawan!',
     rarity: 'Legendary',
-    currency: 'gems',
-    price: 45,
-    badge: 'LEGEND',
+    currency: 'coins',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '🐉',
     previewColor: '#ef4444',
     preview: { color: '#ef4444', accent: '#facc15', icon: '🐉' }
   },
 
-  // ── 4 STARTER ACCESSORIES (Unlocked by default) ─────────────────────────
+  // ── 4 CLASSIC STARTER ACCESSORIES (Unlocked!) ──────────────────────────
   {
     id: 'acc_blaze',
     kind: 'accessory',
@@ -239,7 +537,9 @@ const SHOP_ACCESSORIES = [
     rarity: 'Common',
     currency: 'coins',
     price: 0,
-    badge: 'STARTER',
+    badge: 'UNLOCKED',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '🔥',
     previewColor: '#ff5722',
     preview: { color: '#ff5722', accent: '#fde047', icon: '🔥' }
@@ -257,7 +557,9 @@ const SHOP_ACCESSORIES = [
     rarity: 'Common',
     currency: 'coins',
     price: 0,
-    badge: 'STARTER',
+    badge: 'UNLOCKED',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '⚡',
     previewColor: '#38bdf8',
     preview: { color: '#38bdf8', accent: '#e0f2fe', icon: '⚡' }
@@ -275,7 +577,9 @@ const SHOP_ACCESSORIES = [
     rarity: 'Common',
     currency: 'coins',
     price: 0,
-    badge: 'STARTER',
+    badge: 'UNLOCKED',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '🟣',
     previewColor: '#a855f7',
     preview: { color: '#a855f7', accent: '#f472b6', icon: '🟣' }
@@ -293,105 +597,77 @@ const SHOP_ACCESSORIES = [
     rarity: 'Common',
     currency: 'coins',
     price: 0,
-    badge: 'STARTER',
+    badge: 'UNLOCKED',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '🪽',
     previewColor: '#10b981',
     preview: { color: '#10b981', accent: '#a7f3d0', icon: '🪽' }
   }
 ];
 
-const SHOP_TRAILS = [
-  {
-    id: 'trail_gold',
-    kind: 'trail',
-    grantKind: 'trail',
-    grantId: 'gold',
-    targetId: 'gold',
-    category: 'trails',
-    featured: false,
-    name: 'Classic Gold',
-    desc: TRAILS.gold.desc,
-    rarity: 'Common',
-    currency: 'coins',
-    price: 0,
-    badge: 'DEFAULT',
-    icon: '✨',
-    previewColor: TRAILS.gold.color,
-    preview: { color: TRAILS.gold.color, glow: TRAILS.gold.glow, icon: '✨' }
-  },
-  {
-    id: 'trail_cyber',
-    kind: 'trail',
-    grantKind: 'trail',
-    grantId: 'cyber',
-    targetId: 'cyber',
-    category: 'trails',
-    featured: false,
-    name: 'Cyber Cyan',
-    desc: TRAILS.cyber.desc,
-    rarity: 'Rare',
-    currency: 'coins',
-    price: 250,
-    badge: null,
-    icon: '💠',
-    previewColor: TRAILS.cyber.color,
-    preview: { color: TRAILS.cyber.color, glow: TRAILS.cyber.glow, icon: '💠' }
-  },
-  {
-    id: 'trail_inferno',
-    kind: 'trail',
-    grantKind: 'trail',
-    grantId: 'inferno',
-    targetId: 'inferno',
-    category: 'trails',
-    featured: false,
-    name: 'Inferno Crimson',
-    desc: TRAILS.inferno.desc,
-    rarity: 'Rare',
-    currency: 'coins',
-    price: 300,
-    badge: null,
-    icon: '🔥',
-    previewColor: TRAILS.inferno.color,
-    preview: { color: TRAILS.inferno.color, glow: TRAILS.inferno.glow, icon: '🔥' }
-  },
-  {
-    id: 'trail_sakura',
-    kind: 'trail',
-    grantKind: 'trail',
-    grantId: 'sakura',
-    targetId: 'sakura',
-    category: 'trails',
-    featured: false,
-    name: 'Sakura Slash',
-    desc: TRAILS.sakura.desc,
-    rarity: 'Epic',
-    currency: 'coins',
-    price: 350,
-    badge: 'NEW',
-    icon: '🌸',
-    previewColor: TRAILS.sakura.color,
-    preview: { color: TRAILS.sakura.color, glow: TRAILS.sakura.glow, icon: '🌸' }
-  },
-  {
-    id: 'trail_lightning',
-    kind: 'trail',
-    grantKind: 'trail',
-    grantId: 'lightning',
-    targetId: 'lightning',
-    category: 'trails',
-    featured: true,
-    name: 'Volt Gold',
-    desc: TRAILS.lightning.desc,
-    rarity: 'Legendary',
-    currency: 'gems',
-    price: 25,
-    badge: 'VIP',
-    icon: '⚡',
-    previewColor: TRAILS.lightning.color,
-    preview: { color: TRAILS.lightning.color, glow: TRAILS.lightning.glow, icon: '⚡' }
-  }
-];
+const SHOP_TRAILS = Object.values(TRAILS).map((tr) => ({
+  id: 'trail_' + tr.id,
+  kind: 'trail',
+  grantKind: 'trail',
+  grantId: tr.id,
+  targetId: tr.id,
+  category: 'trails',
+  featured: tr.id === 'lightning' || tr.id === 'sakura',
+  name: tr.name,
+  desc: tr.desc,
+  rarity: tr.rarity.charAt(0).toUpperCase() + tr.rarity.slice(1),
+  currency: 'coins',
+  price: 0,
+  badge: 'FREE BETA',
+  statusLabel: 'UNLOCKED / FREE BETA',
+  unlockedByDefault: true,
+  icon: tr.id === 'gold' ? '✨' : (tr.id === 'cyber' ? '💠' : (tr.id === 'inferno' ? '🔥' : (tr.id === 'sakura' ? '🌸' : '⚡'))),
+  previewColor: tr.color,
+  preview: { color: tr.color, glow: tr.glow }
+}));
+
+const SHOP_KO_EFFECTS = Object.values(KO_EFFECTS).map((ko) => ({
+  id: 'ko_' + ko.id,
+  kind: 'koEffect',
+  grantKind: 'koEffect',
+  grantId: ko.id,
+  targetId: ko.id,
+  category: 'koEffects',
+  featured: ko.id === 'void' || ko.id === 'inferno',
+  name: ko.name,
+  desc: ko.desc,
+  rarity: ko.rarity.charAt(0).toUpperCase() + ko.rarity.slice(1),
+  currency: 'coins',
+  price: 0,
+  badge: 'FREE BETA',
+  statusLabel: 'UNLOCKED / FREE BETA',
+  unlockedByDefault: true,
+  icon: ko.icon,
+  previewColor: ko.color,
+  preview: { color: ko.color, accent: ko.accent, icon: ko.icon }
+}));
+
+const SHOP_EMOTES = Object.values(EMOTES).map((em) => ({
+  id: 'emote_' + em.id,
+  kind: 'emote',
+  grantKind: 'emote',
+  grantId: em.id,
+  targetId: em.id,
+  category: 'emotes',
+  featured: em.id === 'fire' || em.id === 'flex',
+  name: em.name,
+  desc: em.desc,
+  rarity: em.rarity.charAt(0).toUpperCase() + em.rarity.slice(1),
+  currency: 'coins',
+  price: 0,
+  badge: 'FREE BETA',
+  statusLabel: 'UNLOCKED / FREE BETA',
+  unlockedByDefault: true,
+  icon: em.icon,
+  previewColor: em.color,
+  preview: { color: em.color, icon: em.icon }
+}));
 
 const SHOP_TITLES = [
   {
@@ -407,7 +683,9 @@ const SHOP_TITLES = [
     rarity: 'Common',
     currency: 'coins',
     price: 0,
-    badge: 'FREE',
+    badge: 'UNLOCKED',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '🥊',
     previewColor: '#94a3b8',
     preview: { color: '#94a3b8', icon: '🥊' }
@@ -424,8 +702,10 @@ const SHOP_TITLES = [
     desc: 'Pamerkan keahlianmu melempar lawan keluar arena.',
     rarity: 'Rare',
     currency: 'coins',
-    price: 200,
-    badge: null,
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '🌊',
     previewColor: '#38bdf8',
     preview: { color: '#38bdf8', icon: '🌊' }
@@ -442,8 +722,10 @@ const SHOP_TITLES = [
     desc: 'Gelar bergengsi bagi ahli kombo udara tanpa henti.',
     rarity: 'Epic',
     currency: 'coins',
-    price: 300,
-    badge: 'HOT',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '🔥',
     previewColor: '#f97316',
     preview: { color: '#f97316', icon: '🔥' }
@@ -459,9 +741,11 @@ const SHOP_TITLES = [
     name: 'Arena Legend',
     desc: 'Gelar legendaris eksklusif bertabur aura emas.',
     rarity: 'Legendary',
-    currency: 'gems',
-    price: 20,
-    badge: 'PRESTIGE',
+    currency: 'coins',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '👑',
     previewColor: '#facc15',
     preview: { color: '#facc15', icon: '👑' }
@@ -470,18 +754,49 @@ const SHOP_TITLES = [
 
 const SHOP_BUNDLES = [
   {
-    id: 'bundle_cyber_samurai',
+    id: 'bundle_free_beta_all',
     kind: 'bundle',
-    targetId: null,
+    grantKind: 'palette',
+    grantId: 'ironmech',
+    targetId: 'ironmech',
     category: 'bundles',
     featured: true,
+    name: 'All-Access Free Beta Pack',
+    desc: 'Semua 20 Skin + 14 Jurus + Trails + KO Effects + Emotes sudah UNLOCKED GRATIS!',
+    rarity: 'Legendary',
+    currency: 'coins',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
+    icon: '🎁',
+    previewColor: '#facc15',
+    grants: {
+      palettes: [...ALL_SKIN_IDS],
+      accessories: [...ALL_ACCESSORY_IDS],
+      trails: [...ALL_TRAIL_IDS],
+      koEffects: [...ALL_KO_EFFECT_IDS],
+      emotes: [...ALL_EMOTE_IDS],
+      titles: [...ALL_TITLE_IDS]
+    },
+    preview: { color: '#facc15', accent: '#22d3ee', icon: '🎁' }
+  },
+  {
+    id: 'bundle_cyber_samurai',
+    kind: 'bundle',
+    grantKind: 'palette',
+    grantId: 'reaper',
+    targetId: 'reaper',
+    category: 'bundles',
+    featured: false,
     name: 'Shadow Blade Bundle',
-    desc: 'Shadow Claws + Skin Hollow Blade + Trail Cyber Cyan (Hemat 250 Coins!)',
+    desc: 'Shadow Claws + Skin Hollow Blade + Trail Cyber Cyan (Unlocked Free Beta!)',
     rarity: 'Epic',
     currency: 'coins',
-    price: 800,
-    originalPrice: 1050,
-    badge: 'HEMAT 24%',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '⚔️',
     previewColor: '#8b5cf6',
     grants: {
@@ -494,16 +809,19 @@ const SHOP_BUNDLES = [
   {
     id: 'bundle_royal_champion',
     kind: 'bundle',
-    targetId: null,
+    grantKind: 'palette',
+    grantId: 'goldking',
+    targetId: 'goldking',
     category: 'bundles',
-    featured: true,
+    featured: false,
     name: 'Royal Champion Pack',
-    desc: 'Skin Golden Champion + Trail Volt Gold + Title Arena Legend!',
+    desc: 'Skin Golden Champion + Trail Volt Gold + Title Arena Legend (Unlocked Free Beta!)',
     rarity: 'Legendary',
-    currency: 'gems',
-    price: 50,
-    originalPrice: 75,
-    badge: 'BEST VALUE',
+    currency: 'coins',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
     icon: '👑',
     previewColor: '#facc15',
     grants: {
@@ -512,80 +830,6 @@ const SHOP_BUNDLES = [
       titles: ['Arena Legend']
     },
     preview: { color: '#facc15', accent: '#1e1b4b', icon: '👑' }
-  },
-  {
-    id: 'iap_starter_pack',
-    kind: 'iap',
-    iap: true,
-    targetId: null,
-    category: 'bundles',
-    featured: true,
-    name: 'Starter Brawler Pack',
-    desc: '1.200 Coins + 80 Gems + Skin Turtle Master Gi Eksklusif',
-    rarity: 'Epic',
-    currency: 'iap',
-    price: 0,
-    iapPrice: 'Rp 15.000',
-    priceLabel: 'Rp 15.000',
-    iapBadge: 'Coming Soon',
-    badge: '3× VALUE',
-    icon: '💎',
-    previewColor: '#f43f5e',
-    grants: {
-      coins: 1200,
-      gems: 80,
-      palettes: ['saiyan']
-    },
-    preview: { color: '#f43f5e', accent: '#0f172a', icon: '💎' }
-  },
-  {
-    id: 'iap_gem_pouch',
-    kind: 'iap',
-    iap: true,
-    targetId: null,
-    category: 'bundles',
-    featured: false,
-    name: 'Pouch of 150 Gems',
-    desc: '150 Gems + Bonus 300 Coins untuk koleksi skin & VFX premium.',
-    rarity: 'Rare',
-    currency: 'iap',
-    price: 0,
-    iapPrice: 'Rp 29.000',
-    priceLabel: 'Rp 29.000',
-    iapBadge: 'Coming Soon',
-    badge: 'PLAY STORE',
-    icon: '💠',
-    previewColor: '#38bdf8',
-    grants: {
-      gems: 150,
-      coins: 300
-    },
-    preview: { color: '#38bdf8', accent: '#0ea5e9', icon: '💠' }
-  },
-  {
-    id: 'iap_legend_vault',
-    kind: 'iap',
-    iap: true,
-    targetId: null,
-    category: 'bundles',
-    featured: false,
-    name: 'Legend Vault 500 Gems',
-    desc: '500 Gems + 2.500 Coins + Bonus Title Arena Legend.',
-    rarity: 'Legendary',
-    currency: 'iap',
-    price: 0,
-    iapPrice: 'Rp 79.000',
-    priceLabel: 'Rp 79.000',
-    iapBadge: 'Coming Soon',
-    badge: 'MEGA PACK',
-    icon: '🏆',
-    previewColor: '#facc15',
-    grants: {
-      gems: 500,
-      coins: 2500,
-      titles: ['Arena Legend']
-    },
-    preview: { color: '#facc15', accent: '#f59e0b', icon: '🏆' }
   }
 ];
 
@@ -593,6 +837,8 @@ const ALL_CATALOG_ITEMS = [
   ...SHOP_SKINS,
   ...SHOP_ACCESSORIES,
   ...SHOP_TRAILS,
+  ...SHOP_KO_EFFECTS,
+  ...SHOP_EMOTES,
   ...SHOP_TITLES,
   ...SHOP_BUNDLES
 ];
@@ -603,6 +849,9 @@ export const SHOP_CATALOG = {
   accessories: SHOP_ACCESSORIES,
   acc: SHOP_ACCESSORIES,
   trails: SHOP_TRAILS,
+  koEffects: SHOP_KO_EFFECTS,
+  ko: SHOP_KO_EFFECTS,
+  emotes: SHOP_EMOTES,
   titles: SHOP_TITLES,
   bundles: SHOP_BUNDLES
 };
@@ -681,12 +930,23 @@ export function getLevelInfo(totalXp = 0) {
 // =========================================================================
 // PERSISTENT USER SETTINGS
 // =========================================================================
+export const VALID_BGM_TRACKS = Object.freeze([
+  'shonen',
+  'cyber',
+  'arcade',
+  'boss',
+  'chill',
+  'off'
+]);
+
 export const DEFAULT_SETTINGS = Object.freeze({
   bgmVol: 0.75,
   sfxVol: 0.85,
   hudScale: 'normal', // 'sm' | 'normal' | 'lg'
   camShake: true,
-  gfxQuality: 'high'  // 'fast' | 'high' | 'ultra'
+  gfxQuality: 'high', // 'fast' | 'high' | 'ultra'
+  hapticsEnabled: true,
+  bgmTrack: 'shonen'
 });
 
 const VALID_HUD_SCALES = new Set(['sm', 'normal', 'lg']);
@@ -698,14 +958,26 @@ function clampUnit(val, fallback) {
   return Math.round(Math.max(0, Math.min(1, n)) * 100) / 100;
 }
 
-function normalizeSettings(raw) {
+function normalizeBgmTrack(val, fallback = DEFAULT_SETTINGS.bgmTrack) {
+  if (typeof val === 'string' && val.trim().length > 0) {
+    return val.trim().slice(0, 32);
+  }
+  return fallback;
+}
+
+function normalizeSettings(raw, topLevelFallback = null) {
   const src = raw && typeof raw === 'object' ? raw : {};
+  const fb = topLevelFallback && typeof topLevelFallback === 'object' ? topLevelFallback : {};
+  const rawHaptics = src.hapticsEnabled !== undefined ? src.hapticsEnabled : fb.hapticsEnabled;
+  const rawTrack = src.bgmTrack !== undefined ? src.bgmTrack : fb.bgmTrack;
   return {
     bgmVol: clampUnit(src.bgmVol, DEFAULT_SETTINGS.bgmVol),
     sfxVol: clampUnit(src.sfxVol, DEFAULT_SETTINGS.sfxVol),
     hudScale: VALID_HUD_SCALES.has(src.hudScale) ? src.hudScale : DEFAULT_SETTINGS.hudScale,
     camShake: src.camShake !== undefined ? Boolean(src.camShake) : DEFAULT_SETTINGS.camShake,
-    gfxQuality: VALID_GFX_QUALITIES.has(src.gfxQuality) ? src.gfxQuality : DEFAULT_SETTINGS.gfxQuality
+    gfxQuality: VALID_GFX_QUALITIES.has(src.gfxQuality) ? src.gfxQuality : DEFAULT_SETTINGS.gfxQuality,
+    hapticsEnabled: rawHaptics !== undefined ? Boolean(rawHaptics) : DEFAULT_SETTINGS.hapticsEnabled,
+    bgmTrack: normalizeBgmTrack(rawTrack, DEFAULT_SETTINGS.bgmTrack)
   };
 }
 
@@ -748,7 +1020,7 @@ export const ACHIEVEMENTS = Object.freeze([
   {
     id: 'anime_collector',
     title: 'Anime Collector',
-    desc: 'Miliki 3 Anime Skin eksklusif dari Shop.',
+    desc: 'Miliki 3 Anime Skin eksklusif di koleksi.',
     icon: '🎭',
     target: 3,
     reward: { coins: 400, gems: 20 }
@@ -763,7 +1035,7 @@ export const ACHIEVEMENTS = Object.freeze([
   }
 ]);
 
-const NON_STARTER_ANIME_IDS = new Set(ANIME_SKINS.filter((s) => !s.starter).map((s) => s.id));
+const NON_STARTER_ANIME_IDS = new Set(ANIME_SKINS.filter((s) => !CLASSIC_SKIN_IDS.has(s.id)).map((s) => s.id));
 
 function computeAchievementMetric(id, stats, owned) {
   switch (id) {
@@ -842,8 +1114,15 @@ const KIND_TO_OWNED_KEY = {
   accessory: 'accessories',
   accessories: 'accessories',
   acc: 'accessories',
+  jurus: 'accessories',
   trail: 'trails',
   trails: 'trails',
+  koeffect: 'koEffects',
+  koeffects: 'koEffects',
+  ko_effect: 'koEffects',
+  ko: 'koEffects',
+  emote: 'emotes',
+  emotes: 'emotes',
   title: 'titles',
   titles: 'titles'
 };
@@ -858,8 +1137,15 @@ const KIND_TO_EQUIP_KEY = {
   accessory: 'accessory',
   accessories: 'accessory',
   acc: 'accessory',
+  jurus: 'accessory',
   trail: 'trail',
   trails: 'trail',
+  koeffect: 'koEffect',
+  koeffects: 'koEffect',
+  ko_effect: 'koEffect',
+  ko: 'koEffect',
+  emote: 'emote',
+  emotes: 'emote',
   title: 'title',
   titles: 'title'
 };
@@ -879,6 +1165,8 @@ function createDefaultProfile() {
     xp: 0,
     level: 1,
     rankPoints: 100,
+    hapticsEnabled: DEFAULT_SETTINGS.hapticsEnabled,
+    bgmTrack: DEFAULT_SETTINGS.bgmTrack,
     stats: {
       matches: 0,
       wins: 0,
@@ -893,21 +1181,58 @@ function createDefaultProfile() {
     achievements: createDefaultAchievements(),
     settings: { ...DEFAULT_SETTINGS },
     owned: {
-      styles: ['fighter', 'spy', 'esper', 'armor'],
-      palettes: ['crimson', 'cobalt', 'emerald', 'amber'],
-      accessories: ['blaze', 'katana', 'cannon', 'wings'],
-      trails: ['gold'],
-      titles: ['Rookie Brawler']
+      styles: [...ALL_STYLE_IDS],
+      palettes: [...ALL_SKIN_IDS],
+      accessories: [...ALL_ACCESSORY_IDS],
+      trails: [...ALL_TRAIL_IDS],
+      koEffects: [...ALL_KO_EFFECT_IDS],
+      emotes: [...ALL_EMOTE_IDS],
+      titles: [...ALL_TITLE_IDS]
     },
     equipped: {
       style: 'fighter',
       palette: 'crimson',
       accessory: 'blaze',
       trail: 'gold',
+      koEffect: 'burst',
+      emote: 'gg',
       title: 'Rookie Brawler'
     }
   };
 }
+
+/**
+ * Frozen reference template of the default all-unlocked profile.
+ */
+export const DEFAULT_PROFILE = Object.freeze({
+  nickname: 'Fighter',
+  coins: 500,
+  gems: 50,
+  xp: 0,
+  level: 1,
+  rankPoints: 100,
+  hapticsEnabled: DEFAULT_SETTINGS.hapticsEnabled,
+  bgmTrack: DEFAULT_SETTINGS.bgmTrack,
+  settings: DEFAULT_SETTINGS,
+  owned: Object.freeze({
+    styles: ALL_STYLE_IDS,
+    palettes: ALL_SKIN_IDS,
+    accessories: ALL_ACCESSORY_IDS,
+    trails: ALL_TRAIL_IDS,
+    koEffects: ALL_KO_EFFECT_IDS,
+    emotes: ALL_EMOTE_IDS,
+    titles: ALL_TITLE_IDS
+  }),
+  equipped: Object.freeze({
+    style: 'fighter',
+    palette: 'crimson',
+    accessory: 'blaze',
+    trail: 'gold',
+    koEffect: 'burst',
+    emote: 'gg',
+    title: 'Rookie Brawler'
+  })
+});
 
 function normalizeProfile(raw) {
   const def = createDefaultProfile();
@@ -921,11 +1246,15 @@ function normalizeProfile(raw) {
   const xp = Math.max(0, Math.floor(Number(raw.xp) || 0));
   const levelInfo = getLevelInfo(xp);
 
+  // Merge ALL unlocked skins (20), accessories (14), trails (5), KO effects (6), emotes (6), titles (4)
+  // into both new and previously saved localStorage profiles!
   const owned = {
     styles: uniqueArray(rawOwned.styles, def.owned.styles),
     palettes: uniqueArray(rawOwned.palettes, def.owned.palettes),
     accessories: uniqueArray(rawOwned.accessories, def.owned.accessories),
     trails: uniqueArray(rawOwned.trails, def.owned.trails),
+    koEffects: uniqueArray(rawOwned.koEffects, def.owned.koEffects),
+    emotes: uniqueArray(rawOwned.emotes, def.owned.emotes),
     titles: uniqueArray(rawOwned.titles, def.owned.titles)
   };
 
@@ -934,6 +1263,8 @@ function normalizeProfile(raw) {
     palette: owned.palettes.includes(rawEquipped.palette) ? rawEquipped.palette : def.equipped.palette,
     accessory: owned.accessories.includes(rawEquipped.accessory) ? rawEquipped.accessory : def.equipped.accessory,
     trail: owned.trails.includes(rawEquipped.trail) ? rawEquipped.trail : def.equipped.trail,
+    koEffect: owned.koEffects.includes(rawEquipped.koEffect) ? rawEquipped.koEffect : def.equipped.koEffect,
+    emote: owned.emotes.includes(rawEquipped.emote) ? rawEquipped.emote : def.equipped.emote,
     title: owned.titles.includes(rawEquipped.title) ? rawEquipped.title : def.equipped.title
   };
 
@@ -967,7 +1298,7 @@ function normalizeProfile(raw) {
   };
 
   const { map: achievements } = normalizeAchievements(raw.achievements, stats, owned);
-  const settings = normalizeSettings(raw.settings);
+  const settings = normalizeSettings(raw.settings, raw);
 
   const cleanNick = typeof raw.nickname === 'string' && raw.nickname.trim().length > 0
     ? raw.nickname.trim().slice(0, 18)
@@ -981,6 +1312,8 @@ function normalizeProfile(raw) {
     xp,
     level: levelInfo.level,
     rankPoints: Math.max(0, Math.floor(Number.isFinite(Number(raw.rankPoints)) ? Number(raw.rankPoints) : def.rankPoints)),
+    hapticsEnabled: settings.hapticsEnabled,
+    bgmTrack: settings.bgmTrack,
     stats,
     history: Array.isArray(raw.history) ? raw.history.slice(0, 10) : [],
     daily,
@@ -989,6 +1322,19 @@ function normalizeProfile(raw) {
     owned,
     equipped
   };
+}
+
+function needsUnlockMigration(parsed, profile) {
+  if (!parsed || !parsed.owned || !parsed.settings || !parsed.equipped) return true;
+  if ((parsed.owned.palettes || []).length < profile.owned.palettes.length) return true;
+  if ((parsed.owned.accessories || []).length < profile.owned.accessories.length) return true;
+  if ((parsed.owned.trails || []).length < profile.owned.trails.length) return true;
+  if ((parsed.owned.koEffects || []).length < profile.owned.koEffects.length) return true;
+  if ((parsed.owned.emotes || []).length < profile.owned.emotes.length) return true;
+  if ((parsed.owned.titles || []).length < profile.owned.titles.length) return true;
+  if (parsed.settings.hapticsEnabled === undefined || !parsed.settings.bgmTrack) return true;
+  if (!parsed.equipped.koEffect || !parsed.equipped.emote) return true;
+  return false;
 }
 
 export function loadProfile() {
@@ -1008,7 +1354,8 @@ export function loadProfile() {
     parsed.daily.date !== profile.daily.date ||
     parsed.id !== profile.id ||
     !parsed.settings ||
-    !parsed.achievements
+    !parsed.achievements ||
+    needsUnlockMigration(parsed, profile)
   ) {
     saveProfile(profile);
   }
@@ -1034,7 +1381,7 @@ export function setNickname(nickname) {
 
 export function getSettings(profile = null) {
   const p = profile || loadProfile();
-  return { ...normalizeSettings(p.settings) };
+  return { ...normalizeSettings(p.settings, p) };
 }
 
 export function updateSettings(patch = {}) {
@@ -1042,15 +1389,39 @@ export function updateSettings(patch = {}) {
   const next = normalizeSettings({
     ...(p.settings || DEFAULT_SETTINGS),
     ...(patch && typeof patch === 'object' ? patch : {})
-  });
+  }, p);
   p.settings = next;
+  p.hapticsEnabled = next.hapticsEnabled;
+  p.bgmTrack = next.bgmTrack;
   const saved = saveProfile(p);
   return { ...saved.settings };
+}
+
+export function getHapticsEnabled(profile = null) {
+  return getSettings(profile).hapticsEnabled;
+}
+
+export function setHapticsEnabled(enabled) {
+  return updateSettings({ hapticsEnabled: Boolean(enabled) }).hapticsEnabled;
+}
+
+export function getBgmTrack(profile = null) {
+  return getSettings(profile).bgmTrack;
+}
+
+export function setBgmTrack(track) {
+  return updateSettings({ bgmTrack: normalizeBgmTrack(track) }).bgmTrack;
 }
 
 // =========================================================================
 // OWNERSHIP, PURCHASING & EQUIPPING
 // =========================================================================
+export function getUnlockedSkins(profile = null) {
+  const p = profile || loadProfile();
+  const ownedSet = new Set((p.owned && p.owned.palettes) || ALL_SKIN_IDS);
+  return ANIME_SKINS.filter((s) => ownedSet.has(s.id));
+}
+
 export function isOwned(kind, id, profile = null) {
   const p = profile || loadProfile();
   const key = KIND_TO_OWNED_KEY[String(kind || '').toLowerCase()];
@@ -1058,13 +1429,14 @@ export function isOwned(kind, id, profile = null) {
   return p.owned[key].includes(id);
 }
 
+const COSMETIC_OWNED_CATEGORIES = ['styles', 'palettes', 'accessories', 'trails', 'koEffects', 'emotes', 'titles'];
+
 function isBundleFullyOwned(item, profile) {
   if (!item || !item.grants) return false;
   const g = item.grants;
   if (g.coins || g.gems) return false;
-  const categories = ['styles', 'palettes', 'accessories', 'trails', 'titles'];
   let hasAnyCosmetic = false;
-  for (const cat of categories) {
+  for (const cat of COSMETIC_OWNED_CATEGORIES) {
     if (Array.isArray(g[cat]) && g[cat].length > 0) {
       hasAnyCosmetic = true;
       for (const targetId of g[cat]) {
@@ -1123,7 +1495,7 @@ export function buyShopItem(itemId) {
   if (item.kind === 'bundle' && item.grants) {
     if (item.grants.coins) profile.coins += item.grants.coins;
     if (item.grants.gems) profile.gems += item.grants.gems;
-    for (const cat of ['styles', 'palettes', 'accessories', 'trails', 'titles']) {
+    for (const cat of COSMETIC_OWNED_CATEGORIES) {
       if (Array.isArray(item.grants[cat])) {
         for (const id of item.grants[cat]) {
           if (!profile.owned[cat].includes(id)) {
@@ -1134,7 +1506,7 @@ export function buyShopItem(itemId) {
       }
     }
   } else {
-    const ownedKey = KIND_TO_OWNED_KEY[item.kind];
+    const ownedKey = KIND_TO_OWNED_KEY[String(item.kind || '').toLowerCase()];
     if (ownedKey && item.targetId && !profile.owned[ownedKey].includes(item.targetId)) {
       profile.owned[ownedKey].push(item.targetId);
       unlocked.push({ kind: ownedKey, id: item.targetId });
@@ -1660,13 +2032,24 @@ export async function fetchGlobalLeaderboard(profile = null, opts = {}) {
 // UNIFIED PROFILE STORE FACADE
 // =========================================================================
 export const ProfileStore = {
+  DEFAULT_PROFILE,
   DEFAULT_SETTINGS,
+  VALID_BGM_TRACKS,
+  ALL_STYLE_IDS,
+  ALL_SKIN_IDS,
+  ALL_ACCESSORY_IDS,
+  ALL_TRAIL_IDS,
+  ALL_KO_EFFECT_IDS,
+  ALL_EMOTE_IDS,
+  ALL_TITLE_IDS,
   ACHIEVEMENTS,
   SHOP_CATEGORIES,
   SHOP_CATALOG,
   SHOP_ITEMS,
   RANK_TIERS,
   TRAILS,
+  KO_EFFECTS,
+  EMOTES,
   load: loadProfile,
   save: saveProfile,
   loadProfile,
@@ -1674,6 +2057,11 @@ export const ProfileStore = {
   setNickname,
   getSettings,
   updateSettings,
+  getHapticsEnabled,
+  setHapticsEnabled,
+  getBgmTrack,
+  setBgmTrack,
+  getUnlockedSkins,
   isOwned,
   getShopItem,
   buyShopItem,

@@ -1,18 +1,22 @@
 // GetAmped-style Arena Item & Weapon Definitions + 3D Mesh Builders
 
 /**
- * 7 iconic GetAmped-style arena items & weapons.
+ * 10 iconic GetAmped & Pop-Culture arena items & weapons.
  * - `bottle` heals HP/MP when used with PUNCH, then turns into `emptyBottle`
  * - `emptyBottle` is non-spawnable; throwing it deals crisp knockback and shatters on impact
  * - `bat` & `hammer` are high-impact melee weapons (`hammer` adds groundBounce)
  * - `pistol` fires rapid high-velocity plasma beams
  * - `bomb` & `iceOrb` are held overhead and thrown for explosive / freeze blasts
+ * - `rocket` (Micro Rocket Pod) fires fiery explosive micro-rockets with splash blast
+ * - `shield` (Vibranium Disc) throwing star-shield that ricochets off foes/edges and boomerangs back
+ * - `mjolnir` (Thunder Hammer) mythic warhammer calling down a sky lightning pillar AoE stun
  */
 export const ITEM_DEFS = [
   {
     type: 'bottle',
     name: 'Botol Darah',
     ammo: 1,
+    uses: 1,
     color: '#22c55e',
     healHp: 48,
     healMp: 35,
@@ -21,8 +25,9 @@ export const ITEM_DEFS = [
     category: 'consumable',
     holdSlot: 'hand',
     spawnable: true,
-    weight: 28,
+    weight: 24,
     icon: '🧪',
+    iconKey: 'bottle',
     punchLabel: 'MINUM!',
     smashLabel: 'LEMPAR!',
     throwDmg: 14,
@@ -34,6 +39,7 @@ export const ITEM_DEFS = [
     type: 'emptyBottle',
     name: 'Botol Kosong',
     ammo: 1,
+    uses: 1,
     color: '#bae6fd',
     throwDmg: 20,
     throwKb: 380,
@@ -45,6 +51,7 @@ export const ITEM_DEFS = [
     holdSlot: 'hand',
     weight: 0,
     icon: '🍾',
+    iconKey: 'bottle',
     punchLabel: 'LEMPAR!',
     smashLabel: 'LEMPAR!',
     throwSpeed: 420,
@@ -55,6 +62,7 @@ export const ITEM_DEFS = [
     type: 'bat',
     name: 'Bat',
     ammo: 4,
+    uses: 4,
     color: '#d97706',
     dmg: 20,
     heavyDmg: 31,
@@ -64,8 +72,9 @@ export const ITEM_DEFS = [
     category: 'melee',
     holdSlot: 'hand',
     spawnable: true,
-    weight: 16,
+    weight: 10,
     icon: '🏏',
+    iconKey: 'bat',
     punchLabel: 'BAT',
     smashLabel: 'HOMERUN!',
     reach: 56,
@@ -81,6 +90,7 @@ export const ITEM_DEFS = [
     type: 'hammer',
     name: 'Palu Raksasa',
     ammo: 3,
+    uses: 3,
     color: '#ef4444',
     dmg: 26,
     heavyDmg: 38,
@@ -91,8 +101,9 @@ export const ITEM_DEFS = [
     category: 'melee',
     holdSlot: 'hand',
     spawnable: true,
-    weight: 14,
+    weight: 9,
     icon: '🔨',
+    iconKey: 'hammer',
     punchLabel: 'PALU',
     smashLabel: 'GEPREK!',
     reach: 62,
@@ -108,6 +119,7 @@ export const ITEM_DEFS = [
     type: 'pistol',
     name: 'Beam Pistol',
     ammo: 4,
+    uses: 4,
     color: '#06b6d4',
     dmg: 16,
     projSpeed: 680,
@@ -115,8 +127,9 @@ export const ITEM_DEFS = [
     category: 'ranged',
     holdSlot: 'hand',
     spawnable: true,
-    weight: 15,
+    weight: 10,
     icon: '🔫',
+    iconKey: 'pistol',
     punchLabel: 'TEMBAK',
     smashLabel: 'TEMBAK!',
     kb: 240,
@@ -129,6 +142,7 @@ export const ITEM_DEFS = [
     type: 'bomb',
     name: 'Bom',
     ammo: 1,
+    uses: 1,
     color: '#f97316',
     blastRadius: 120,
     dmg: 32,
@@ -136,8 +150,9 @@ export const ITEM_DEFS = [
     category: 'explosive',
     holdSlot: 'head',
     spawnable: true,
-    weight: 15,
+    weight: 9,
     icon: '💣',
+    iconKey: 'bomb',
     punchLabel: 'LEMPAR!',
     smashLabel: 'LEMPAR!',
     kb: 540,
@@ -150,6 +165,7 @@ export const ITEM_DEFS = [
     type: 'iceOrb',
     name: 'Bom Es',
     ammo: 1,
+    uses: 1,
     color: '#38bdf8',
     blastRadius: 110,
     dmg: 24,
@@ -158,8 +174,9 @@ export const ITEM_DEFS = [
     category: 'explosive',
     holdSlot: 'head',
     spawnable: true,
-    weight: 12,
+    weight: 8,
     icon: '❄️',
+    iconKey: 'bomb',
     punchLabel: 'LEMPAR!',
     smashLabel: 'LEMPAR!',
     kb: 320,
@@ -168,6 +185,97 @@ export const ITEM_DEFS = [
     throwSpeed: 375,
     throwVy: 215,
     fuseTime: 1.7
+  },
+  {
+    type: 'rocket',
+    name: 'Micro Rocket Pod',
+    ammo: 3,
+    uses: 3,
+    color: '#ef4444',
+    accent: '#fb923c',
+    dmg: 28,
+    blastRadius: 105,
+    projSpeed: 540,
+    splash: true,
+    explosive: true,
+    desc: 'Tembakkan mikro-roket berapi dengan ledakan area dahsyat!',
+    category: 'ranged',
+    holdSlot: 'hand',
+    spawnable: true,
+    weight: 10,
+    icon: '🚀',
+    iconKey: 'rocket',
+    punchLabel: 'ROKET!',
+    smashLabel: 'ROKET!',
+    kb: 470,
+    kbY: 280,
+    throwDmg: 22,
+    throwKb: 360,
+    throwKbY: 190,
+    breakText: 'Roket Habis!'
+  },
+  {
+    type: 'shield',
+    name: 'Vibranium Disc',
+    ammo: 4,
+    uses: 4,
+    color: '#38bdf8',
+    accent: '#ef4444',
+    dmg: 22,
+    heavyDmg: 28,
+    projSpeed: 640,
+    maxBounces: 3,
+    ricochet: true,
+    boomerang: true,
+    desc: 'Perisai bintang lempar yang memantul antar musuh & tepi lalu kembali seperti bumerang!',
+    category: 'throwable',
+    holdSlot: 'hand',
+    spawnable: true,
+    weight: 10,
+    icon: '🛡️',
+    iconKey: 'shield',
+    punchLabel: 'LEMPAR!',
+    smashLabel: 'PANTUL!',
+    kb: 380,
+    kbY: 220,
+    throwDmg: 22,
+    throwKb: 390,
+    throwKbY: 225,
+    throwSpeed: 640,
+    breakText: 'Perisai Hancur!'
+  },
+  {
+    type: 'mjolnir',
+    name: 'Thunder Hammer',
+    ammo: 4,
+    uses: 4,
+    color: '#a855f7',
+    accent: '#38bdf8',
+    dmg: 30,
+    heavyDmg: 42,
+    kb: 520,
+    heavyKb: 680,
+    kbY: 270,
+    heavyKbY: 410,
+    lightningAoe: true,
+    lightningRadius: 118,
+    stunDur: 1.25,
+    groundBounce: true,
+    desc: 'Palu petir mitos yang memanggil sambaran halilintar langit untuk stun area & lemparan masif!',
+    category: 'melee',
+    holdSlot: 'hand',
+    spawnable: true,
+    weight: 10,
+    icon: '⚡',
+    iconKey: 'mjolnir',
+    punchLabel: 'PETIR!',
+    smashLabel: 'HALILINTAR!',
+    reach: 66,
+    radius: 58,
+    throwDmg: 30,
+    throwKb: 490,
+    throwKbY: 260,
+    breakText: 'Palu Petir Pudar!'
   }
 ];
 
@@ -183,7 +291,8 @@ export function getItemDef(type) {
 
 /**
  * All arena-spawnable items with weighted drop chance.
- * Total weight = 100 (`bottle` = 28%, `bat` = 16%, `pistol` = 15%, `bomb` = 15%, `hammer` = 14%, `iceOrb` = 12%).
+ * Total weight = 100 (`bottle` = 24%, `bat` = 10%, `pistol` = 10%, `rocket` = 10%,
+ * `shield` = 10%, `mjolnir` = 10%, `hammer` = 9%, `bomb` = 9%, `iceOrb` = 8%).
  */
 export const SPAWNABLE_ITEMS = ITEM_DEFS.filter((def) => def.spawnable !== false && def.weight > 0);
 
@@ -191,7 +300,7 @@ const TOTAL_SPAWN_WEIGHT = SPAWNABLE_ITEMS.reduce((sum, def) => sum + def.weight
 
 /**
  * Picks a random spawnable item definition using weighted probabilities
- * (~28% chance for Health Potion Bottle).
+ * (~24% chance for Health Potion Bottle).
  */
 export function pickRandomItemDef(rng = Math.random) {
   let roll = rng() * TOTAL_SPAWN_WEIGHT;
@@ -739,6 +848,240 @@ function _makeIceOrbMesh(THREE) {
   return _enableShadows(g);
 }
 
+function _makeRocketMesh(THREE) {
+  const g = new THREE.Group();
+
+  const redArmorMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    metalness: 0.62,
+    roughness: 0.24
+  });
+  const gunmetalMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    metalness: 0.72,
+    roughness: 0.34
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    metalness: 0.78,
+    roughness: 0.22
+  });
+  const warheadGlowMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(2.6, 0.95, 0.2)
+  });
+
+  // Ergonomic handle underneath the launcher pod
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(3.2, 6.8, 3.8), gunmetalMat);
+  grip.position.set(0, -5.8, -1.8);
+  grip.rotation.x = 0.2;
+  g.add(grip);
+
+  // Armored crimson quad-tube pod casing (aims along +Z)
+  const podBody = new THREE.Mesh(new THREE.BoxGeometry(9.6, 8.8, 14.5), redArmorMat);
+  podBody.position.set(0, 0.8, 1.5);
+  g.add(podBody);
+
+  // Dark metallic front & rear reinforcement collars
+  for (const zPos of [-5.6, 8.5]) {
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(10.3, 9.5, 1.8), gunmetalMat);
+    collar.position.set(0, 0.8, zPos);
+    g.add(collar);
+  }
+
+  // Gold armor trim rails on left/right sides + top sight bar
+  for (const s of [-1, 1]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.4, 11.2), goldMat);
+    rail.position.set(s * 5.05, 0.8, 1.5);
+    g.add(rail);
+  }
+  const topSight = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.6, 6.4), gunmetalMat);
+  topSight.position.set(0, 6.0, 2.2);
+  g.add(topSight);
+
+  // 2x2 quad micro-rocket launch tubes with glowing fiery warhead tips
+  const offsets = [
+    [-2.2, 2.6],
+    [2.2, 2.6],
+    [-2.2, -1.0],
+    [2.2, -1.0]
+  ];
+  for (const [ox, oy] of offsets) {
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 3.2, 12), gunmetalMat);
+    tube.rotation.x = Math.PI / 2;
+    tube.position.set(ox, oy, 9.8);
+    g.add(tube);
+
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(1.35, 3.2, 10), warheadGlowMat);
+    tip.rotation.x = Math.PI / 2;
+    tip.position.set(ox, oy, 11.6);
+    tip.userData.noShadow = true;
+    g.add(tip);
+  }
+
+  // Glowing rear exhaust core
+  const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.2, 1.2, 12), warheadGlowMat);
+  exhaust.rotation.x = Math.PI / 2;
+  exhaust.position.set(0, 0.8, -6.6);
+  exhaust.userData.noShadow = true;
+  g.add(exhaust);
+
+  const muzzleRef = new THREE.Group();
+  muzzleRef.position.set(0, 0.8, 12.2);
+  g.add(muzzleRef);
+  g.userData.muzzle = muzzleRef;
+  return _enableShadows(g);
+}
+
+function _makeShieldMesh(THREE) {
+  const g = new THREE.Group();
+
+  const redMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    metalness: 0.72,
+    roughness: 0.2
+  });
+  const silverMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    metalness: 0.82,
+    roughness: 0.16
+  });
+  const blueMat = new THREE.MeshStandardMaterial({
+    color: 0x0284c7,
+    metalness: 0.74,
+    roughness: 0.2
+  });
+  const rimGlowMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0.35, 1.95, 2.65)
+  });
+
+  // Concentric curved vibranium disc layers (flat in XZ, face along +Y / -Y for frisbee flight)
+  const outerRed = new THREE.Mesh(new THREE.CylinderGeometry(10.8, 10.6, 1.35, 28), redMat);
+  g.add(outerRed);
+
+  const silverRing = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 8.6, 1.65, 28), silverMat);
+  silverRing.position.y = 0.08;
+  g.add(silverRing);
+
+  const innerRed = new THREE.Mesh(new THREE.CylinderGeometry(6.3, 6.4, 1.95, 28), redMat);
+  innerRed.position.y = 0.16;
+  g.add(innerRed);
+
+  const centerBlue = new THREE.Mesh(new THREE.CylinderGeometry(4.1, 4.2, 2.25, 24), blueMat);
+  centerBlue.position.y = 0.24;
+  g.add(centerBlue);
+
+  // Glowing vibranium star emblem on both faces
+  for (const side of [-1, 1]) {
+    const starA = new THREE.Mesh(new THREE.OctahedronGeometry(2.6, 0), rimGlowMat);
+    starA.scale.set(1.0, 0.24, 1.0);
+    starA.position.y = side * 1.32;
+    starA.userData.noShadow = true;
+    const starB = new THREE.Mesh(new THREE.OctahedronGeometry(2.6, 0), rimGlowMat);
+    starB.scale.set(1.0, 0.24, 1.0);
+    starB.rotation.y = Math.PI / 4;
+    starB.position.y = side * 1.32;
+    starB.userData.noShadow = true;
+    g.add(starA, starB);
+  }
+
+  // Luminous cyan energy edge rim so ricochets read unmistakably in flight
+  const edgeRim = new THREE.Mesh(new THREE.TorusGeometry(10.85, 0.48, 8, 32), rimGlowMat);
+  edgeRim.rotation.x = Math.PI / 2;
+  edgeRim.userData.noShadow = true;
+  g.add(edgeRim);
+
+  g.userData.orbitRing = edgeRim;
+  return _enableShadows(g);
+}
+
+function _makeMjolnirMesh(THREE) {
+  const g = new THREE.Group();
+
+  const leatherMat = new THREE.MeshStandardMaterial({
+    color: 0x78350f,
+    roughness: 0.76,
+    metalness: 0.12
+  });
+  const uruMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    metalness: 0.86,
+    roughness: 0.2
+  });
+  const darkMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    metalness: 0.78,
+    roughness: 0.28
+  });
+  const violetGlowMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(1.45, 0.65, 2.75)
+  });
+  const boltGlowMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0.55, 2.05, 2.9)
+  });
+
+  // Short stout mythic handle with leather rings & metallic pommel
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.45, 17.5, 12), leatherMat);
+  shaft.position.y = -2.0;
+  g.add(shaft);
+
+  for (let i = 0; i < 4; i++) {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.24, 6, 14), darkMetalMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.y = -8.2 + i * 3.1;
+    g.add(band);
+  }
+
+  const pommel = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 1.85, 2.4, 12), uruMetalMat);
+  pommel.position.y = -11.4;
+  g.add(pommel);
+
+  // Wrist leather loop at bottom of pommel
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.42, 6, 14), leatherMat);
+  strap.position.y = -14.1;
+  g.add(strap);
+
+  // Heavy beveled mythic warhammer head (striking faces along Z so swinging in hand slams cleanly)
+  const headGroup = new THREE.Group();
+  headGroup.position.y = 9.4;
+
+  const coreBlock = new THREE.Mesh(new THREE.BoxGeometry(9.6, 9.2, 15.6), uruMetalMat);
+  headGroup.add(coreBlock);
+
+  // Chamfered top/bottom & side armor plates
+  const topCap = new THREE.Mesh(new THREE.BoxGeometry(7.8, 1.2, 13.8), darkMetalMat);
+  topCap.position.y = 5.0;
+  const botCap = new THREE.Mesh(new THREE.BoxGeometry(7.8, 1.2, 13.8), darkMetalMat);
+  botCap.position.y = -5.0;
+  headGroup.add(topCap, botCap);
+
+  // Glowing violet-cyan lightning rune bands & end plates
+  for (const s of [-1, 1]) {
+    const facePlate = new THREE.Mesh(new THREE.BoxGeometry(8.0, 7.6, 1.2), darkMetalMat);
+    facePlate.position.z = s * 8.15;
+    headGroup.add(facePlate);
+
+    const runeFrame = new THREE.Mesh(new THREE.BoxGeometry(6.2, 5.8, 0.55), violetGlowMat);
+    runeFrame.position.z = s * 8.65;
+    runeFrame.userData.noShadow = true;
+    headGroup.add(runeFrame);
+
+    const sideRune = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.2, 10.6), boltGlowMat);
+    sideRune.position.x = s * 4.95;
+    sideRune.userData.noShadow = true;
+    headGroup.add(sideRune);
+  }
+
+  // Crackling storm halo ring around the hammer head
+  const stormHalo = new THREE.Mesh(new THREE.TorusGeometry(9.8, 0.45, 8, 24), violetGlowMat);
+  stormHalo.rotation.set(0.35, 0.25, 0.4);
+  stormHalo.userData.noShadow = true;
+  headGroup.add(stormHalo);
+
+  g.add(headGroup);
+  g.userData.orbitRing = stormHalo;
+  return _enableShadows(g);
+}
+
 /**
  * Builds the bare 3D Three.js model for any item `type` (without floor halo ring).
  * Useful for thrown weapon projectiles, UI previews, or custom attachments.
@@ -759,6 +1102,12 @@ export function buildItemModel(THREE, type) {
       return _makeBombMesh(THREE);
     case 'iceOrb':
       return _makeIceOrbMesh(THREE);
+    case 'rocket':
+      return _makeRocketMesh(THREE);
+    case 'shield':
+      return _makeShieldMesh(THREE);
+    case 'mjolnir':
+      return _makeMjolnirMesh(THREE);
     default:
       return _makeBottleMesh(THREE, { filled: true });
   }
@@ -810,6 +1159,21 @@ export function buildArenaItemMesh(THREE, item) {
     model.position.y = 1.0;
   } else if (def.type === 'iceOrb') {
     model.position.y = 2.0;
+  } else if (def.type === 'rocket') {
+    model.rotation.x = -0.2;
+    model.rotation.y = 0.3;
+    model.position.y = 2.5;
+    model.scale.setScalar(1.0);
+  } else if (def.type === 'shield') {
+    model.rotation.x = 0.95;
+    model.rotation.z = 0.25;
+    model.position.y = 3.0;
+    model.scale.setScalar(1.02);
+  } else if (def.type === 'mjolnir') {
+    model.rotation.z = 0.44;
+    model.rotation.y = 0.35;
+    model.position.y = 2.0;
+    model.scale.setScalar(1.0);
   }
 
   spinGroup.add(model);
@@ -1002,7 +1366,7 @@ export function buildArenaItemMesh(THREE, item) {
 }
 
 /**
- * Builds right-hand weapon meshes `{ bat, hammer, pistol, bottle, emptyBottle }`
+ * Builds right-hand weapon meshes `{ bat, hammer, pistol, bottle, emptyBottle, rocket, shield, mjolnir }`
  * positioned & oriented to mount directly on `rArm` in `scene3d.js`.
  * All returned meshes start with `visible = false`.
  */
@@ -1054,7 +1418,36 @@ export function buildHeldItemMeshes(THREE) {
   emptyBottle.position.set(0.6, -10.8, 4.2);
   emptyBottle.visible = false;
 
-  return { bat, hammer, pistol, bottle, emptyBottle };
+  // 6. Micro Rocket Pod — quad-tube crimson launcher aimed forward along +Z
+  const rocket = new THREE.Group();
+  const rocketModel = _makeRocketMesh(THREE);
+  rocketModel.position.set(0, 4.8, 5.4);
+  rocketModel.scale.setScalar(0.86);
+  rocket.add(rocketModel);
+  rocket.position.set(0.6, -11.4, 2.2);
+  rocket.visible = false;
+  rocket.userData.muzzle = rocketModel.userData.muzzle;
+
+  // 7. Vibranium Disc — strapped along right forearm/hand facing outward, ready to sling
+  const shield = new THREE.Group();
+  const shieldModel = _makeShieldMesh(THREE);
+  shieldModel.rotation.z = Math.PI / 2;
+  shieldModel.scale.setScalar(0.9);
+  shield.add(shieldModel);
+  shield.position.set(2.8, -9.2, 3.6);
+  shield.visible = false;
+
+  // 8. Thunder Hammer (Mjolnir) — grip seated in right fist, rune-etched warhammer head out front
+  const mjolnir = new THREE.Group();
+  const mjolnirModel = _makeMjolnirMesh(THREE);
+  mjolnirModel.rotation.x = Math.PI / 2;
+  mjolnirModel.position.set(0, 0, 9.8);
+  mjolnirModel.scale.setScalar(0.95);
+  mjolnir.add(mjolnirModel);
+  mjolnir.position.set(0.6, -11.2, 2.4);
+  mjolnir.visible = false;
+
+  return { bat, hammer, pistol, bottle, emptyBottle, rocket, shield, mjolnir };
 }
 
 /**

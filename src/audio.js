@@ -14,14 +14,18 @@ const clamp01 = (v) => {
 const createAudioEngine = () => {
   let ctx = null;
   let masterGain = null;
+  let masterLowpass = null;
   let masterComp = null;
   let sfxBus = null;
   let sfxHighpass = null;
   let sfxPresence = null;
+  let sfxLowpass = null;
   let sfxComp = null;
   let bgmBus = null;
   let bgmWarmth = null;
   let bgmPresence = null;
+  let bgmLowpass = null;
+  let bgmModeGain = null;
   let bgmDuckGain = null;
 
   let whiteNoiseBuf = null;
@@ -35,12 +39,48 @@ const createAudioEngine = () => {
   let blockClangBuf = null;
   let whooshBuf = null;
   let koBoomBuf = null;
+  let btnClickBuf = null;
+
+  const HAPTICS_STORAGE_KEY = 'brawlkuy_haptics';
+  const BGM_TRACK_STORAGE_KEY = 'brawlkuy_bgm_track';
+  const VALID_BGM_TRACKS = ['shonen', 'cyber', 'arcade'];
+
+  function readStoredBool(key, fallback = true) {
+    try {
+      if (typeof localStorage === 'undefined') return fallback;
+      const v = localStorage.getItem(key);
+      if (v === null || v === undefined) return fallback;
+      return v !== 'false' && v !== '0';
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function writeStoredValue(key, val) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(key, String(val));
+      }
+    } catch (_) {}
+  }
+
+  function readStoredTrack() {
+    try {
+      if (typeof localStorage === 'undefined') return 'shonen';
+      const v = String(localStorage.getItem(BGM_TRACK_STORAGE_KEY) || '').toLowerCase();
+      return VALID_BGM_TRACKS.includes(v) ? v : 'shonen';
+    } catch (_) {
+      return 'shonen';
+    }
+  }
 
   let sfxEnabled = true;
   let bgmEnabled = true;
+  let hapticsEnabled = readStoredBool(HAPTICS_STORAGE_KEY, true);
   let sfxVolume = 1.0;
   let bgmVolume = 1.0;
   let currentBgmMode = 'none'; // 'lobby' | 'battle' | 'climax' | 'victory' | 'none'
+  let currentBgmTrack = readStoredTrack(); // 'shonen' | 'cyber' | 'arcade'
   let bgmIntense = false;
 
   let unlocked = false;
@@ -142,18 +182,15 @@ const createAudioEngine = () => {
   }
 
   // -----------------------------------------------------------------------
-  // PRE-RENDERED STUDIO PCM FOLEY SAMPLE BUFFERS (ZERO-LATENCY, <12ms INIT)
-  // Built once per AudioContext so combat impacts slam hard on mobile speakers
+  // PRE-RENDERED STUDIO PCM FOLEY SAMPLE BUFFERS (CLEAN, WARM, DE-NOISED!)
+  // Built once per AudioContext: woody/thuddy hits, silky whoosh, clean UI pop
   // -----------------------------------------------------------------------
   function preRenderFoleyBuffers(ac) {
-    // 24kHz Nyquist (12kHz) covers all fighting-game transient crack, steel clang & gong shimmer
-    // while halving cold-boot render time on mobile CPUs; WebAudio resamples natively in C++.
     const sr = Math.min(ac.sampleRate || 44100, 24000);
     const invSr = 1 / sr;
     const TWO_PI = Math.PI * 2;
-    const maxCut = sr * 0.21; // Unconditional stability limit for Chamberlin SVF
+    const maxCut = sr * 0.19; // Safe stability limit for Chamberlin SVF
 
-    // Fast smooth Padé tanh approximation (matches Math.tanh within 0.002, ~15x faster on cold mobile JIT)
     const fastTanh = (x) => {
       if (x > 3) return 1;
       if (x < -3) return -1;
@@ -161,7 +198,6 @@ const createAudioEngine = () => {
       return x * (27 + x2) / (27 + 9 * x2);
     };
 
-    // Fast deterministic PRNG so pre-rendered studio samples always have crisp, reliable transients
     const makeRng = (seed) => {
       let s = seed >>> 0;
       return () => {
@@ -170,14 +206,20 @@ const createAudioEngine = () => {
       };
     };
 
-    const normalizeAndFade = (arr, peakTarget = 0.94, fadeOutS = 0.008) => {
+    // Smooth click-free fade-in (>=2.5ms) + quadratic fade-out + clean headroom normalization
+    const normalizeAndFade = (arr, peakTarget = 0.86, fadeOutS = 0.012, fadeInS = 0.0028) => {
       const len = arr.length;
-      const fadeSamples = Math.min(len, Math.max(16, Math.floor(fadeOutS * sr)));
-      const fadeStart = len - fadeSamples;
+      const fadeInSamples = Math.min(Math.floor(len * 0.25), Math.max(8, Math.floor(fadeInS * sr)));
+      const fadeOutSamples = Math.min(len - fadeInSamples, Math.max(16, Math.floor(fadeOutS * sr)));
+      const fadeStart = len - fadeOutSamples;
       let peak = 0;
       for (let i = 0; i < len; i++) {
+        if (i < fadeInSamples) {
+          const u = i / fadeInSamples;
+          arr[i] *= u * u * (3 - 2 * u); // smoothstep onset: zero digital click
+        }
         if (i >= fadeStart) {
-          const k = (len - 1 - i) / fadeSamples;
+          const k = (len - 1 - i) / fadeOutSamples;
           arr[i] *= k * k;
         }
         const a = Math.abs(arr[i]);
@@ -189,156 +231,122 @@ const createAudioEngine = () => {
       }
     };
 
-    // 1) lightHitBuf (0.165s): Crisp martial-arts WHACK / SLAP transient!
-    //    2ms razor leather crack + woody/fleshy slap resonance + warm upper-bass chest thud
+    // 1) lightHitBuf (0.14s): Warm, tight, woody/thuddy martial-arts punch!
+    //    Punchy 95–175Hz body thump + woody knock + clean 1.2kHz leather slap (zero static!)
     {
-      const len = Math.floor(sr * 0.165);
+      const len = Math.floor(sr * 0.14);
       lightHitBuf = ac.createBuffer(1, len, sr);
       const out = lightHitBuf.getChannelData(0);
       const rng = makeRng(0xA11CE01);
 
       let bpLow = 0, bpBand = 0;
-      let hpPrev = 0, hpOut = 0;
+      let lpNoise = 0;
       let phChest = 0, phWood1 = 0, phWood2 = 0;
-      const impLen = Math.max(1, Math.floor(sr * 0.0022));
 
-      // Multiplicative per-sample decay factors (eliminates per-sample Math.exp)
-      const dCrack = Math.exp(-290 * invSr), dSlapF = Math.exp(-58 * invSr), dSlap = Math.exp(-54 * invSr);
-      const dW1F = Math.exp(-62 * invSr), dW2F = Math.exp(-78 * invSr), dW1 = Math.exp(-48 * invSr), dW2 = Math.exp(-74 * invSr);
-      const dChF = Math.exp(-46 * invSr), dCh = Math.exp(-24 * invSr), dCh2 = Math.exp(-34 * invSr);
-      let eCrack = 1, eSlapF = 1, eSlap = 1, eW1F = 1, eW2F = 1, eW1 = 1, eW2 = 1, eChF = 1, eCh = 1, eCh2 = 1;
+      const dSlapF = Math.exp(-52 * invSr), dSlap = Math.exp(-64 * invSr);
+      const dW1F = Math.exp(-58 * invSr), dW2F = Math.exp(-72 * invSr), dW1 = Math.exp(-44 * invSr), dW2 = Math.exp(-68 * invSr);
+      const dChF = Math.exp(-42 * invSr), dCh = Math.exp(-26 * invSr), dCh2 = Math.exp(-38 * invSr);
+      let eSlapF = 1, eSlap = 1, eW1F = 1, eW2F = 1, eW1 = 1, eW2 = 1, eChF = 1, eCh = 1, eCh2 = 1;
 
       for (let i = 0; i < len; i++) {
-        const n = rng();
+        // Pre-smooth noise so no harsh high-freq static ever enters the slap filter
+        lpNoise += 0.34 * (rng() - lpNoise);
 
-        // Layer A: Tight 2ms crack transient (highpass impulse + slap snap)
-        hpOut = 0.72 * (hpOut + n - hpPrev);
-        hpPrev = n;
-        const impulse = i < impLen ? (1 - i / impLen) * 0.85 : 0;
-        const crack = (hpOut * 1.45 + impulse) * eCrack;
-
-        // Layer B: Sweeping leather/palm slap bandpass (2450Hz -> 720Hz) + woody slap modes
-        const slapFreq = Math.min(maxCut, 720 + 1730 * eSlapF);
+        // Layer A: Clean focused 1.2kHz leather/palm slap (sweeps 1450Hz -> 680Hz, warm Q)
+        const slapFreq = Math.min(maxCut, 680 + 770 * eSlapF);
         const fBp = TWO_PI * slapFreq * invSr;
-        const bpHigh = n - bpLow - 0.58 * bpBand;
+        const bpHigh = lpNoise - bpLow - 0.72 * bpBand;
         bpBand += fBp * bpHigh;
         bpLow += fBp * bpBand;
-        const slapNoise = bpBand * eSlap * 1.55;
+        const slap = bpBand * eSlap * 1.15;
 
-        phWood1 += TWO_PI * (295 + 165 * eW1F) * invSr;
-        phWood2 += TWO_PI * (610 + 290 * eW2F) * invSr;
-        const woodBody = Math.sin(phWood1) * eW1 * 0.44 + Math.sin(phWood2) * eW2 * 0.24;
+        // Layer B: Tight woody knuckle/body knock (270Hz + 520Hz)
+        phWood1 += TWO_PI * (240 + 115 * eW1F) * invSr;
+        phWood2 += TWO_PI * (470 + 170 * eW2F) * invSr;
+        const woodBody = Math.sin(phWood1) * eW1 * 0.56 + Math.sin(phWood2) * eW2 * 0.24;
 
-        // Layer C: Warm punchy chest thud (220Hz -> 68Hz) + 2nd harmonic for phone speakers
-        phChest += TWO_PI * (68 + 158 * eChF) * invSr;
-        const chest = (Math.sin(phChest) + 0.36 * Math.sin(phChest * 2) * eCh2) * eCh * 0.72;
+        // Layer C: Warm punchy 95–175Hz chest thump + clean 2nd harmonic
+        phChest += TWO_PI * (82 + 98 * eChF) * invSr;
+        const chest = (Math.sin(phChest) * 0.92 + Math.sin(phChest * 2) * 0.24 * eCh2) * eCh;
 
-        out[i] = fastTanh((crack * 0.95 + slapNoise * 0.85 + woodBody + chest) * 1.75);
+        out[i] = fastTanh((slap * 0.65 + woodBody * 0.78 + chest * 0.96) * 1.12);
 
-        eCrack *= dCrack; eSlapF *= dSlapF; eSlap *= dSlap;
+        eSlapF *= dSlapF; eSlap *= dSlap;
         eW1F *= dW1F; eW2F *= dW2F; eW1 *= dW1; eW2 *= dW2;
         eChF *= dChF; eCh *= dCh; eCh2 *= dCh2;
       }
-      normalizeAndFade(out, 0.95, 0.012);
+      normalizeAndFade(out, 0.86, 0.014, 0.0028);
     }
 
-    // 2) heavyHitBuf (0.38s): Massive KRAK-BOOM heavy smash!
-    //    Sub-bass 55Hz punch + distorted transient snap + metallic crunch + short tail
+    // 2) heavyHitBuf (0.32s): Deep, clean, weighty studio impact slam!
+    //    Warm 62–168Hz chest/sub punch + solid woody body + clean 1.15kHz leather thwack (no fuzz!)
     {
-      const len = Math.floor(sr * 0.38);
+      const len = Math.floor(sr * 0.32);
       heavyHitBuf = ac.createBuffer(1, len, sr);
       const out = heavyHitBuf.getChannelData(0);
       const rng = makeRng(0xBEEF022);
 
       let bpLow = 0, bpBand = 0;
-      let lpTail = 0;
-      let hpPrev = 0, hpOut = 0;
-      let phSub = 0, phM1 = 0, phM2 = 0, phM3 = 0;
-      const snap2Idx = Math.floor(sr * 0.006);
-      const impLen = Math.max(1, Math.floor(sr * 0.002));
+      let lpNoise = 0, lpTail = 0;
+      let phSub = 0, phW1 = 0, phW2 = 0;
 
-      const dSnap = Math.exp(-205 * invSr), dSnap2 = Math.exp(-240 * invSr);
-      const dSubF = Math.exp(-32 * invSr), dSubF2 = Math.exp(-6 * invSr), dSub = Math.exp(-8.2 * invSr);
-      const dSubH2 = Math.exp(-14 * invSr), dSubH3 = Math.exp(-24 * invSr);
-      const dCrF = Math.exp(-22 * invSr), dCr = Math.exp(-19 * invSr);
-      const dSag = Math.exp(-14 * invSr), dM1 = Math.exp(-24 * invSr), dM2 = Math.exp(-30 * invSr), dM3 = Math.exp(-40 * invSr);
-      const dTailF = Math.exp(-10 * invSr), dTail = Math.exp(-8.8 * invSr);
+      const dSubF = Math.exp(-28 * invSr), dSubF2 = Math.exp(-6 * invSr), dSub = Math.exp(-9.2 * invSr);
+      const dSubH2 = Math.exp(-16 * invSr);
+      const dSlapF = Math.exp(-26 * invSr), dSlap = Math.exp(-32 * invSr);
+      const dW1 = Math.exp(-22 * invSr), dW2 = Math.exp(-34 * invSr);
+      const dTailF = Math.exp(-10 * invSr), dTail = Math.exp(-9.5 * invSr);
 
-      let eSnap = 1, eSnap2 = 1, eSubF = 1, eSubF2 = 1, eSub = 1, eSubH2 = 1, eSubH3 = 1;
-      let eCrF = 1, eCr = 1, eSag = 1, eM1 = 1, eM2 = 1, eM3 = 1, eTailF = 1, eTail = 1;
+      let eSubF = 1, eSubF2 = 1, eSub = 1, eSubH2 = 1;
+      let eSlapF = 1, eSlap = 1, eW1 = 1, eW2 = 1, eTailF = 1, eTail = 1;
 
       for (let i = 0; i < len; i++) {
-        const n = rng();
+        lpNoise += 0.30 * (rng() - lpNoise);
 
-        // Layer A: Distorted transient snap + double-crack armor/bone hit
-        hpOut = 0.76 * (hpOut + n - hpPrev);
-        hpPrev = n;
-        let snapEnv = eSnap;
-        if (i >= snap2Idx) {
-          snapEnv += 0.55 * eSnap2;
-          eSnap2 *= dSnap2;
-        }
-        const snap = fastTanh((hpOut * 2.1 + (i < impLen ? 0.9 : 0)) * 2.4) * snapEnv;
-
-        // Layer B: Sub-bass 55Hz punch (205Hz -> 55Hz -> 44Hz) + rich chest harmonics for phone speakers
-        const subFreq = 44 + 162 * eSubF + 11 * eSubF2;
+        // Layer A: Warm deep chest/sub punch (168Hz -> 58Hz) + clean 2nd harmonic for phone clarity
+        const subFreq = 52 + 116 * eSubF + 10 * eSubF2;
         phSub += TWO_PI * subFreq * invSr;
-        const subPunch = (
-          Math.sin(phSub) * 1.05 +
-          Math.sin(phSub * 2) * 0.48 * eSubH2 +
-          Math.sin(phSub * 3) * 0.24 * eSubH3
-        ) * eSub;
+        const subPunch = (Math.sin(phSub) * 1.05 + Math.sin(phSub * 2) * 0.34 * eSubH2) * eSub;
 
-        // Layer C: Crunchy mid-range smash roar + metallic impact modes
-        const crunchFreq = Math.min(maxCut, 290 + 2550 * eCrF);
-        const fC = TWO_PI * crunchFreq * invSr;
-        const cHigh = n - bpLow - 0.55 * bpBand;
+        // Layer B: Warm focused leather smash (1380Hz -> 420Hz, smooth no-buzz bandpass)
+        const slapFreq = Math.min(maxCut, 420 + 960 * eSlapF);
+        const fC = TWO_PI * slapFreq * invSr;
+        const cHigh = lpNoise - bpLow - 0.68 * bpBand;
         bpBand += fC * cHigh;
         bpLow += fC * bpBand;
-        const crunch = fastTanh(bpBand * 3.1) * eCr * 0.78;
+        const smash = bpBand * eSlap * 1.05;
 
-        const sag = 1 - 0.07 * (1 - eSag);
-        phM1 += TWO_PI * (335 * sag) * invSr;
-        phM2 += TWO_PI * (645 * sag) * invSr;
-        phM3 += TWO_PI * (1290 * sag) * invSr;
-        const metalCrunch = (
-          Math.sin(phM1) * 0.34 * eM1 +
-          Math.sin(phM2) * 0.26 * eM2 +
-          Math.sin(phM3) * 0.16 * eM3
-        );
+        // Layer C: Solid woody/glove impact body (255Hz + 510Hz)
+        phW1 += TWO_PI * (225 + 65 * eW1) * invSr;
+        phW2 += TWO_PI * (460 + 95 * eW2) * invSr;
+        const body = Math.sin(phW1) * 0.44 * eW1 + Math.sin(phW2) * 0.22 * eW2;
 
-        // Layer D: Short filtered stadium boom tail
-        const lpAlpha = Math.min(0.45, (160 + 620 * eTailF) * invSr * TWO_PI);
-        lpTail += lpAlpha * (n - lpTail);
-        const tail = lpTail * eTail * 0.65;
+        // Layer D: Clean warm low-end arena thump tail
+        const lpAlpha = Math.min(0.28, (140 + 420 * eTailF) * invSr * TWO_PI);
+        lpTail += lpAlpha * (lpNoise - lpTail);
+        const tail = lpTail * eTail * 0.48;
 
-        out[i] = fastTanh((snap * 0.92 + subPunch * 0.92 + crunch + metalCrunch + tail) * 2.05);
+        out[i] = fastTanh((subPunch * 0.96 + smash * 0.68 + body + tail) * 1.18);
 
-        eSnap *= dSnap; eSubF *= dSubF; eSubF2 *= dSubF2; eSub *= dSub;
-        eSubH2 *= dSubH2; eSubH3 *= dSubH3; eCrF *= dCrF; eCr *= dCr;
-        eSag *= dSag; eM1 *= dM1; eM2 *= dM2; eM3 *= dM3; eTailF *= dTailF; eTail *= dTail;
+        eSubF *= dSubF; eSubF2 *= dSubF2; eSub *= dSub; eSubH2 *= dSubH2;
+        eSlapF *= dSlapF; eSlap *= dSlap; eW1 *= dW1; eW2 *= dW2;
+        eTailF *= dTailF; eTail *= dTail;
       }
-      normalizeAndFade(out, 0.97, 0.022);
+      normalizeAndFade(out, 0.88, 0.024, 0.003);
     }
 
-    // 3) blockClangBuf (0.36s): Crisp steel/energy CLANG-TING parry impact!
-    //    Sharp striker click + 7 damped-rotation inharmonic steel partials + solid shield knock
+    // 3) blockClangBuf (0.30s): Clean, warm steel/shield guard ring (capped <3kHz, zero screech!)
     {
-      const len = Math.floor(sr * 0.36);
+      const len = Math.floor(sr * 0.30);
       blockClangBuf = ac.createBuffer(1, len, sr);
       const out = blockClangBuf.getChannelData(0);
-      const rng = makeRng(0xC1A2603);
 
       const specs = [
-        { f: 990,  d: 7.4,  a: 0.44, beat: 4.5 },
-        { f: 1482, d: 9.2,  a: 0.38, beat: 6.2 },
-        { f: 2210, d: 11.8, a: 0.31, beat: 7.5 },
-        { f: 2920, d: 14.5, a: 0.24, beat: 9.0 },
-        { f: 3780, d: 18.0, a: 0.18, beat: 11.0 },
-        { f: 4910, d: 23.0, a: 0.12, beat: 13.0 },
-        { f: 6180, d: 29.0, a: 0.08, beat: 15.0 }
+        { f: 620,  d: 7.5,  a: 0.46, beat: 3.2 },
+        { f: 940,  d: 9.2,  a: 0.36, beat: 4.5 },
+        { f: 1380, d: 12.0, a: 0.26, beat: 5.8 },
+        { f: 1920, d: 15.5, a: 0.16, beat: 7.0 },
+        { f: 2560, d: 21.0, a: 0.09, beat: 8.5 }
       ];
-      // Pre-build damped 2D-rotation resonator pairs (zero trig/exp inside sample loop!)
       const resCount = specs.length;
       const a1 = new Float64Array(resCount), b1 = new Float64Array(resCount);
       const a2 = new Float64Array(resCount), b2 = new Float64Array(resCount);
@@ -356,19 +364,13 @@ const createAudioEngine = () => {
         amp[p] = m.a;
       }
 
-      let hpPrev = 0, hpOut = 0, phKnock = 0;
-      const dClick = Math.exp(-250 * invSr), dKF = Math.exp(-55 * invSr), dK = Math.exp(-42 * invSr), dBite = Math.exp(-90 * invSr);
-      let eClick = 1, eKF = 1, eK = 1, eBite = 1;
+      let phKnock = 0;
+      const dKF = Math.exp(-52 * invSr), dK = Math.exp(-40 * invSr);
+      let eKF = 1, eK = 1;
 
       for (let i = 0; i < len; i++) {
-        const n = rng();
-
-        hpOut = 0.82 * (hpOut + n - hpPrev);
-        hpPrev = n;
-        const click = hpOut * eClick * 1.15;
-
-        phKnock += TWO_PI * (92 + 175 * eKF) * invSr;
-        const knock = Math.sin(phKnock) * eK * 0.42;
+        phKnock += TWO_PI * (105 + 145 * eKF) * invSr;
+        const knock = Math.sin(phKnock) * eK * 0.50;
 
         let ring = 0;
         for (let p = 0; p < resCount; p++) {
@@ -378,87 +380,71 @@ const createAudioEngine = () => {
           const nx2 = a2[p] * x2[p] - b2[p] * y2[p];
           const ny2 = b2[p] * x2[p] + a2[p] * y2[p];
           x2[p] = nx2; y2[p] = ny2;
-          ring += (ny1 + 0.55 * ny2) * amp[p];
+          ring += (ny1 + 0.40 * ny2) * amp[p];
         }
-        // Brief aggressive overdrive on first 22ms for gritty steel CLANG, opening into clean TING
-        const steel = ring * (1 - 0.5 * eBite) + fastTanh(ring * 2.9) * (0.65 * eBite);
-        out[i] = fastTanh((click + knock + steel) * 1.35);
-
-        eClick *= dClick; eKF *= dKF; eK *= dK; eBite *= dBite;
+        out[i] = fastTanh((knock + ring * 0.92) * 1.05);
+        eKF *= dKF; eK *= dK;
       }
-      normalizeAndFade(out, 0.94, 0.025);
+      normalizeAndFade(out, 0.84, 0.026, 0.0025);
     }
 
-    // 4) whooshBuf (0.18s): Filtered air-slice martial-arts WHOOSH!
-    //    Dual resonant sweeping bandpass air-slice + subtle Doppler whip
+    // 4) whooshBuf (0.16s): Silky warm martial-arts air sweep (zero 5kHz static hiss!)
     {
-      const len = Math.floor(sr * 0.18);
+      const len = Math.floor(sr * 0.16);
       whooshBuf = ac.createBuffer(1, len, sr);
       const out = whooshBuf.getChannelData(0);
       const rng = makeRng(0xF157004);
 
+      let lpNoise = 0;
       let bp1Low = 0, bp1Band = 0;
-      let bp2Low = 0, bp2Band = 0;
       let phAir = 0;
-      const peakIdx = Math.max(1, Math.floor(sr * 0.052));
+      const peakIdx = Math.max(1, Math.floor(sr * 0.048));
       const dEnv = Math.exp(-26 * invSr);
-      const dF1 = Math.exp(-18 * invSr), dF2 = Math.exp(-24 * invSr), dAir = Math.exp(-21 * invSr);
-      let eDec = 1, eF1 = 1, eF2 = 1, eAir = 1;
+      const dF1 = Math.exp(-19 * invSr), dAir = Math.exp(-20 * invSr);
+      let eDec = 1, eF1 = 1, eAir = 1;
 
       for (let i = 0; i < len; i++) {
-        const n = rng();
+        lpNoise += 0.25 * (rng() - lpNoise);
         let env;
         if (i < peakIdx) {
           const u = i / peakIdx;
-          env = u * Math.sqrt(u); // smooth ~u^1.5 rise
+          env = u * u * (3 - 2 * u);
         } else {
           env = eDec;
           eDec *= dEnv;
         }
 
-        // Primary air-slice sweep: 3200Hz -> 460Hz
-        const f1Hz = Math.min(maxCut, 460 + 2740 * eF1);
+        // Smooth warm air-sweep: 1680Hz -> 340Hz (velvety, never static-y!)
+        const f1Hz = Math.min(maxCut, 340 + 1340 * eF1);
         const f1 = TWO_PI * f1Hz * invSr;
-        bpBand1: {
-          const hi1 = n - bp1Low - 0.42 * bp1Band;
-          bp1Band += f1 * hi1;
-          bp1Low += f1 * bp1Band;
-          break bpBand1;
-        }
+        const hi1 = lpNoise - bp1Low - 0.56 * bp1Band;
+        bp1Band += f1 * hi1;
+        bp1Low += f1 * bp1Band;
 
-        // Secondary crisp air-whip shimmer: 5000Hz -> 1450Hz
-        const f2Hz = Math.min(maxCut, 1450 + 3550 * eF2);
-        const f2 = TWO_PI * f2Hz * invSr;
-        const hi2 = n - bp2Low - 0.55 * bp2Band;
-        bp2Band += f2 * hi2;
-        bp2Low += f2 * bp2Band;
+        phAir += TWO_PI * (155 + 280 * eAir) * invSr;
+        const doppler = Math.sin(phAir) * 0.24;
 
-        phAir += TWO_PI * (165 + 410 * eAir) * invSr;
-        const doppler = Math.sin(phAir) * 0.16;
-
-        out[i] = fastTanh((bp1Band * 1.15 + bp2Band * 0.52 + doppler) * env * 1.45);
-        eF1 *= dF1; eF2 *= dF2; eAir *= dAir;
+        out[i] = fastTanh((bp1Band * 1.18 + doppler) * env * 1.10);
+        eF1 *= dF1; eAir *= dAir;
       }
-      normalizeAndFade(out, 0.90, 0.016);
+      normalizeAndFade(out, 0.78, 0.018, 0.003);
     }
 
-    // 5) koBoomBuf (1.28s): Cinematic arcade BA-BOOOOM + GONG impact!
-    //    Explosive BA-BOOM double transient + 48Hz stadium shockwave + damped-rotation bronze KO GONG
+    // 5) koBoomBuf (1.10s): Cinematic warm KO sub-boom + resonant bronze gong (zero static!)
     {
-      const len = Math.floor(sr * 1.28);
+      const len = Math.floor(sr * 1.10);
       koBoomBuf = ac.createBuffer(1, len, sr);
       const out = koBoomBuf.getChannelData(0);
       const rng = makeRng(0x9076005);
 
       const gongSpecs = [
-        { f: 150,  d: 2.0, a: 0.34, beat: 4.2 },
-        { f: 221,  d: 2.3, a: 0.30, beat: 5.5 },
-        { f: 322,  d: 2.8, a: 0.25, beat: 6.8 },
-        { f: 462,  d: 3.4, a: 0.20, beat: 8.1 },
-        { f: 634,  d: 4.1, a: 0.16, beat: 9.4 },
-        { f: 864,  d: 5.0, a: 0.12, beat: 11.0 },
-        { f: 1170, d: 6.2, a: 0.085, beat: 12.6 },
-        { f: 1600, d: 7.8, a: 0.055, beat: 14.5 }
+        { f: 148,  d: 2.2, a: 0.36, beat: 3.5 },
+        { f: 222,  d: 2.6, a: 0.30, beat: 4.5 },
+        { f: 318,  d: 3.1, a: 0.24, beat: 5.5 },
+        { f: 454,  d: 3.8, a: 0.18, beat: 6.5 },
+        { f: 640,  d: 4.8, a: 0.12, beat: 7.8 },
+        { f: 920,  d: 6.2, a: 0.07, beat: 9.2 },
+        { f: 1240, d: 8.0, a: 0.04, beat: 10.5 }
       ];
       const gCount = gongSpecs.length;
       const ga1 = new Float64Array(gCount), gb1 = new Float64Array(gCount);
@@ -477,45 +463,36 @@ const createAudioEngine = () => {
         gAmp[g] = m.a;
       }
 
-      const boomStartIdx = Math.floor(sr * 0.020);
-      const boomRiseLen = Math.max(1, Math.floor(sr * 0.005));
-      const gongRiseLen = Math.max(1, Math.floor(sr * 0.018));
+      const boomStartIdx = Math.floor(sr * 0.018);
+      const boomRiseLen = Math.max(1, Math.floor(sr * 0.006));
+      const gongRiseLen = Math.max(1, Math.floor(sr * 0.020));
 
-      let hpPrev = 0, hpOut = 0, lpRumble = 0, phPre = 0, phBoom = 0;
-      const dPreC = Math.exp(-145 * invSr), dPreF = Math.exp(-58 * invSr), dPreT = Math.exp(-48 * invSr);
-      const dBF1 = Math.exp(-17 * invSr), dBF2 = Math.exp(-3.5 * invSr), dB = Math.exp(-3.4 * invSr);
-      const dBH2 = Math.exp(-7.5 * invSr), dBH3 = Math.exp(-12 * invSr);
-      const dWF = Math.exp(-7.5 * invSr), dW = Math.exp(-4.2 * invSr);
+      let lpNoise = 0, lpRumble = 0, phPre = 0, phBoom = 0;
+      const dPreF = Math.exp(-52 * invSr), dPreT = Math.exp(-44 * invSr);
+      const dBF1 = Math.exp(-16 * invSr), dBF2 = Math.exp(-3.5 * invSr), dB = Math.exp(-3.8 * invSr);
+      const dBH2 = Math.exp(-8.5 * invSr);
+      const dWF = Math.exp(-8.0 * invSr), dW = Math.exp(-4.8 * invSr);
 
-      let ePreC = 1, ePreF = 1, ePreT = 1;
-      let eBF1 = 1, eBF2 = 1, eB = 1, eBH2 = 1, eBH3 = 1, eWF = 1, eW = 1;
+      let ePreF = 1, ePreT = 1;
+      let eBF1 = 1, eBF2 = 1, eB = 1, eBH2 = 1, eWF = 1, eW = 1;
 
       for (let i = 0; i < len; i++) {
-        const n = rng();
+        lpNoise += 0.22 * (rng() - lpNoise);
 
-        // "BA-" initial impact crack (0..35ms)
-        hpOut = 0.78 * (hpOut + n - hpPrev);
-        hpPrev = n;
-        const preCrack = hpOut * ePreC * 1.1;
-        phPre += TWO_PI * (72 + 135 * ePreF) * invSr;
-        const preThump = Math.sin(phPre) * ePreT * 0.55;
-        ePreC *= dPreC; ePreF *= dPreF; ePreT *= dPreT;
+        phPre += TWO_PI * (82 + 125 * ePreF) * invSr;
+        const preThump = Math.sin(phPre) * ePreT * 0.52;
+        ePreF *= dPreF; ePreT *= dPreT;
 
-        // "-BOOOOM!" massive stadium sub-boom + shimmering bronze KO GONG
         let boom = 0, gong = 0, wash = 0;
         if (i >= boomStartIdx) {
           const bi = i - boomStartIdx;
           const boomRise = bi < boomRiseLen ? bi / boomRiseLen : 1;
-          phBoom += TWO_PI * (42 + 165 * eBF1 + 10 * eBF2) * invSr;
-          boom = (
-            Math.sin(phBoom) * 1.05 +
-            Math.sin(phBoom * 2) * 0.46 * eBH2 +
-            Math.sin(phBoom * 3) * 0.22 * eBH3
-          ) * eB * boomRise;
+          phBoom += TWO_PI * (44 + 138 * eBF1 + 10 * eBF2) * invSr;
+          boom = (Math.sin(phBoom) * 1.0 + Math.sin(phBoom * 2) * 0.32 * eBH2) * eB * boomRise;
 
-          const lpAlpha = Math.min(0.42, (110 + 1250 * eWF) * invSr * TWO_PI);
-          lpRumble += lpAlpha * (n - lpRumble);
-          wash = lpRumble * eW * 0.85;
+          const lpAlpha = Math.min(0.28, (95 + 680 * eWF) * invSr * TWO_PI);
+          lpRumble += lpAlpha * (lpNoise - lpRumble);
+          wash = lpRumble * eW * 0.58;
 
           const gongRise = bi < gongRiseLen ? bi / gongRiseLen : 1;
           for (let g = 0; g < gCount; g++) {
@@ -525,103 +502,181 @@ const createAudioEngine = () => {
             const nx2 = ga2[g] * gx2[g] - gb2[g] * gy2[g];
             const ny2 = gb2[g] * gx2[g] + ga2[g] * gy2[g];
             gx2[g] = nx2; gy2[g] = ny2;
-            gong += (ny1 + 0.35 * ny2) * gAmp[g];
+            gong += (ny1 + 0.30 * ny2) * gAmp[g];
           }
-          gong *= gongRise * 0.92;
+          gong *= gongRise * 0.86;
 
-          eBF1 *= dBF1; eBF2 *= dBF2; eB *= dB; eBH2 *= dBH2; eBH3 *= dBH3;
+          eBF1 *= dBF1; eBF2 *= dBF2; eB *= dB; eBH2 *= dBH2;
           eWF *= dWF; eW *= dW;
         }
 
-        out[i] = fastTanh((preCrack + preThump + boom * 0.95 + wash + gong) * 1.85);
+        out[i] = fastTanh((preThump + boom * 0.92 + wash + gong) * 1.15);
       }
-      normalizeAndFade(out, 0.96, 0.045);
+      normalizeAndFade(out, 0.88, 0.045, 0.003);
+    }
+
+    // 6) btnClickBuf (0.018s): Ultra-clean Nintendo Switch / iOS UI tactile pop (ZERO static noise!)
+    {
+      const len = Math.max(32, Math.floor(sr * 0.018));
+      btnClickBuf = ac.createBuffer(1, len, sr);
+      const out = btnClickBuf.getChannelData(0);
+
+      let phPop = 0, phWood = 0;
+      const dPopF = Math.exp(-280 * invSr), dPop = Math.exp(-210 * invSr);
+      const dWood = Math.exp(-420 * invSr);
+      let ePopF = 1, ePop = 1, eWood = 1;
+
+      for (let i = 0; i < len; i++) {
+        // Pure velvety pitch-dropping tactile bubble pop (540Hz -> 230Hz)
+        phPop += TWO_PI * (230 + 310 * ePopF) * invSr;
+        const pop = Math.sin(phPop) * ePop * 0.85;
+        // Subtle soft woody keycap knock (1120Hz)
+        phWood += TWO_PI * (960 + 220 * eWood) * invSr;
+        const wood = Math.sin(phWood) * eWood * 0.24;
+
+        out[i] = (pop + wood) * 0.85;
+        ePopF *= dPopF; ePop *= dPop; eWood *= dWood;
+      }
+      normalizeAndFade(out, 0.78, 0.004, 0.0022);
     }
   }
 
+  function getBgmModeLevel(mode = currentBgmMode) {
+    if (mode === 'lobby') return 0.18;
+    if (mode === 'climax' || (mode === 'battle' && bgmIntense)) return 0.28;
+    if (mode === 'battle') return 0.24;
+    if (mode === 'victory') return 0.26;
+    return 0.0001;
+  }
+
+  function syncBgmModeGain(immediate = false) {
+    if (!ctx || !bgmModeGain) return;
+    const now = ctx.currentTime;
+    const target = getBgmModeLevel(currentBgmMode);
+    try {
+      bgmModeGain.gain.cancelScheduledValues(now);
+      if (immediate) {
+        bgmModeGain.gain.setValueAtTime(target, now);
+      } else {
+        bgmModeGain.gain.setTargetAtTime(target, now, 0.06);
+      }
+    } catch (_) {}
+  }
+
   function buildGraph(ac) {
-    // Master arcade cabinet output stage: glue compressor -> master gain -> speakers
+    // Clean Studio Master Stage: warm 6.2kHz smoothing -> gentle glue compressor -> headroom gain
+    masterLowpass = ac.createBiquadFilter();
+    masterLowpass.type = 'lowpass';
+    masterLowpass.frequency.value = 6200;
+    masterLowpass.Q.value = 0.65;
+
     masterComp = ac.createDynamicsCompressor();
-    masterComp.threshold.value = -12;
-    masterComp.knee.value = 12;
-    masterComp.ratio.value = 5.5;
-    masterComp.attack.value = 0.002;
-    masterComp.release.value = 0.10;
+    masterComp.threshold.value = -14;
+    masterComp.knee.value = 18;
+    masterComp.ratio.value = 3.0;
+    masterComp.attack.value = 0.008;
+    masterComp.release.value = 0.14;
 
     masterGain = ac.createGain();
-    masterGain.gain.value = 1.24;
+    masterGain.gain.value = 0.88;
 
+    masterLowpass.connect(masterComp);
     masterComp.connect(masterGain);
     masterGain.connect(ac.destination);
 
-    // Punchy fast transient compressor + mobile-speaker presence EQ for combat SFX
+    // Clean Mobile SFX Bus: sub rumble highpass -> warm punch EQ -> 4.2kHz de-harsh lowpass -> gentle comp
     sfxHighpass = ac.createBiquadFilter();
     sfxHighpass.type = 'highpass';
-    sfxHighpass.frequency.value = 36;
+    sfxHighpass.frequency.value = 42;
     sfxHighpass.Q.value = 0.7;
 
     sfxPresence = ac.createBiquadFilter();
     sfxPresence.type = 'peaking';
-    sfxPresence.frequency.value = 2450;
-    sfxPresence.Q.value = 0.9;
-    sfxPresence.gain.value = 2.4;
+    sfxPresence.frequency.value = 1150;
+    sfxPresence.Q.value = 0.85;
+    sfxPresence.gain.value = 1.2;
+
+    sfxLowpass = ac.createBiquadFilter();
+    sfxLowpass.type = 'lowpass';
+    sfxLowpass.frequency.value = 4200;
+    sfxLowpass.Q.value = 0.7;
 
     sfxComp = ac.createDynamicsCompressor();
-    sfxComp.threshold.value = -15;
-    sfxComp.knee.value = 14;
-    sfxComp.ratio.value = 5.0;
-    sfxComp.attack.value = 0.0018;
-    sfxComp.release.value = 0.095;
+    sfxComp.threshold.value = -16;
+    sfxComp.knee.value = 18;
+    sfxComp.ratio.value = 3.2;
+    sfxComp.attack.value = 0.004;
+    sfxComp.release.value = 0.11;
 
     sfxBus = ac.createGain();
     sfxBus.gain.value = sfxEnabled ? sfxVolume : 0.0;
     sfxBus.connect(sfxHighpass);
     sfxHighpass.connect(sfxPresence);
-    sfxPresence.connect(sfxComp);
-    sfxComp.connect(masterComp);
+    sfxPresence.connect(sfxLowpass);
+    sfxLowpass.connect(sfxComp);
+    sfxComp.connect(masterLowpass);
 
-    // Warm BGM bus with cabinet low-end warmth, presence clarity & dedicated sidechain ducking
+    // Silky Warm BGM Bus: low-end warmth -> gentle anti-harsh phone dip -> 3.4kHz warm lowpass -> mode gain -> ducking
     bgmBus = ac.createGain();
     bgmBus.gain.value = bgmEnabled ? bgmVolume : 0.0;
 
     bgmWarmth = ac.createBiquadFilter();
     bgmWarmth.type = 'lowshelf';
-    bgmWarmth.frequency.value = 175;
-    bgmWarmth.gain.value = 2.6;
+    bgmWarmth.frequency.value = 160;
+    bgmWarmth.gain.value = 2.0;
 
     bgmPresence = ac.createBiquadFilter();
     bgmPresence.type = 'peaking';
-    bgmPresence.frequency.value = 2200;
-    bgmPresence.Q.value = 0.85;
-    bgmPresence.gain.value = 1.6;
+    bgmPresence.frequency.value = 2800;
+    bgmPresence.Q.value = 0.9;
+    bgmPresence.gain.value = -2.5;
+
+    bgmLowpass = ac.createBiquadFilter();
+    bgmLowpass.type = 'lowpass';
+    bgmLowpass.frequency.value = 3400;
+    bgmLowpass.Q.value = 0.65;
+
+    bgmModeGain = ac.createGain();
+    bgmModeGain.gain.value = getBgmModeLevel(currentBgmMode);
 
     bgmDuckGain = ac.createGain();
     bgmDuckGain.gain.value = 1.0;
 
     bgmBus.connect(bgmWarmth);
     bgmWarmth.connect(bgmPresence);
-    bgmPresence.connect(bgmDuckGain);
-    bgmDuckGain.connect(masterComp);
+    bgmPresence.connect(bgmLowpass);
+    bgmLowpass.connect(bgmModeGain);
+    bgmModeGain.connect(bgmDuckGain);
+    bgmDuckGain.connect(masterLowpass);
 
-    // Pre-generate reusable noise buffers (2.0s) & waveshaper curves to avoid per-hit GC churn
+    // Pre-generate smooth pink/warm-tilted noise buffers (never harsh raw white static!)
     const len = Math.floor(ac.sampleRate * 2.0);
     whiteNoiseBuf = ac.createBuffer(1, len, ac.sampleRate);
     const wd = whiteNoiseBuf.getChannelData(0);
-    for (let i = 0; i < len; i++) wd[i] = Math.random() * 2 - 1;
+    let p0 = 0, p1 = 0, p2 = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      // Gentle pink-tilted studio noise (eliminates raw white-noise static harshness on phone speakers)
+      p0 = 0.997 * p0 + w * 0.029;
+      p1 = 0.985 * p1 + w * 0.032;
+      p2 = 0.950 * p2 + w * 0.048;
+      wd[i] = Math.max(-1, Math.min(1, (p0 + p1 + p2 + w * 0.14) * 1.9));
+    }
 
     warmNoiseBuf = ac.createBuffer(1, len, ac.sampleRate);
     const bd = warmNoiseBuf.getChannelData(0);
     let last = 0;
     for (let i = 0; i < len; i++) {
       const w = Math.random() * 2 - 1;
-      last = (last + 0.08 * w) / 1.08;
-      bd[i] = Math.max(-1, Math.min(1, last * 3.2));
+      last = (last + 0.065 * w) / 1.065;
+      bd[i] = Math.max(-1, Math.min(1, last * 2.8));
     }
 
-    softClipCurve = makeSoftClipCurve(2.2);
-    guitarDriveCurve = makeAsymDriveCurve(5.4);
+    // Gentle warm saturation curves (never buzzy hard-clip!)
+    softClipCurve = makeSoftClipCurve(1.35);
+    guitarDriveCurve = makeAsymDriveCurve(1.85);
 
-    // Pre-render studio PCM foley sample buffers ONCE in memory (<10ms)
+    // Pre-render clean studio PCM foley sample buffers ONCE in memory (<10ms)
     preRenderFoleyBuffers(ac);
   }
 
@@ -654,6 +709,7 @@ const createAudioEngine = () => {
     if (!ctx || ctx.state !== 'running') return;
     if (sfxBus) sfxBus.gain.setValueAtTime(sfxEnabled ? sfxVolume : 0.0, ctx.currentTime);
     if (bgmBus) bgmBus.gain.setValueAtTime(bgmEnabled ? bgmVolume : 0.0, ctx.currentTime);
+    syncBgmModeGain(true);
     if (bgmEnabled && isLoopingMode(currentBgmMode) && !bgmTimer) {
       startBgmLoop(currentBgmMode);
     }
@@ -726,12 +782,50 @@ const createAudioEngine = () => {
 
   bindAutoUnlock();
 
+  // -----------------------------------------------------------------------
+  // REAL MOBILE HAPTICS ENGINE (safe navigator.vibrate + localStorage flag)
+  // -----------------------------------------------------------------------
+  function setHapticsEnabledInternal(val) {
+    hapticsEnabled = !!val;
+    writeStoredValue(HAPTICS_STORAGE_KEY, hapticsEnabled ? 'true' : 'false');
+    if (!hapticsEnabled && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(0); } catch (_) {}
+    }
+    return hapticsEnabled;
+  }
+
   function vibrate(pattern) {
-    if (!sfxEnabled || sfxVolume <= 0.01) return;
-    if (typeof navigator !== 'undefined' && navigator.vibrate) {
-      try { navigator.vibrate(pattern); } catch (_) {}
+    if (!hapticsEnabled) return false;
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
+    try {
+      return !!navigator.vibrate(pattern);
+    } catch (_) {
+      return false;
     }
   }
+
+  const hapticsEngine = {
+    get enabled() { return hapticsEnabled; },
+    set enabled(val) { setHapticsEnabledInternal(val); },
+    setEnabled(val) { return setHapticsEnabledInternal(val); },
+    toggle() { return setHapticsEnabledInternal(!hapticsEnabled); },
+    isSupported() {
+      return typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+    },
+    vibrate(pattern) { return vibrate(pattern); },
+    stop() {
+      if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
+      try { return !!navigator.vibrate(0); } catch (_) { return false; }
+    },
+    // Crisp tactile vibration presets
+    tap()      { return vibrate(10); },
+    hitLight() { return vibrate(18); },
+    hitHeavy() { return vibrate([24, 16, 42]); },
+    skill()    { return vibrate([20, 14, 36]); },
+    ko()       { return vibrate([45, 25, 85]); },
+    hurt()     { return vibrate(22); },
+    pickup()   { return vibrate([12, 20, 18]); }
+  };
 
   // Smooth temporary BGM ducking for massive hits, supers, KOs & announcements
   function duckBgm(depth = 0.42, holdS = 0.16, releaseS = 0.36) {
@@ -768,8 +862,10 @@ const createAudioEngine = () => {
     if (!c) return;
     const dest = opts.dest || sfxBus;
     const t0 = Math.max(c.currentTime, opts.start ?? c.currentTime);
-    const dur = Math.max(0.012, opts.dur ?? 0.12);
-    const atk = Math.min(dur * 0.45, opts.attack ?? 0.004);
+    const dur = Math.max(0.014, opts.dur ?? 0.12);
+    // Minimum 3ms smooth attack ramp prevents digital clicks on mobile speakers
+    const minAtk = Math.min(0.003, dur * 0.35);
+    const atk = Math.max(minAtk, Math.min(dur * 0.45, opts.attack ?? 0.005));
     const vol = Math.max(0.0005, opts.vol ?? 0.15);
     const f1 = safeFreq(opts.f1 ?? 440);
     const f2 = safeFreq(opts.f2 ?? f1);
@@ -826,9 +922,11 @@ const createAudioEngine = () => {
     if (!c || !whiteNoiseBuf) return;
     const dest = opts.dest || sfxBus;
     const t0 = Math.max(c.currentTime, opts.start ?? c.currentTime);
-    const dur = Math.max(0.012, opts.dur ?? 0.1);
-    const atk = Math.min(dur * 0.45, opts.attack ?? 0.003);
-    const vol = Math.max(0.0005, opts.vol ?? 0.15);
+    const dur = Math.max(0.014, opts.dur ?? 0.1);
+    // Smooth >=3ms attack prevents harsh digital noise clicks
+    const minAtk = Math.min(0.003, dur * 0.35);
+    const atk = Math.max(minAtk, Math.min(dur * 0.45, opts.attack ?? 0.004));
+    const vol = Math.max(0.0005, opts.vol ?? 0.12);
 
     const src = c.createBufferSource();
     src.buffer = opts.warm ? warmNoiseBuf : whiteNoiseBuf;
@@ -836,12 +934,26 @@ const createAudioEngine = () => {
     const offset = Math.random() * maxOffset;
 
     const flt = c.createBiquadFilter();
-    flt.type = opts.filterType || 'bandpass';
-    const cf1 = safeFreq(opts.cutoff ?? 1200);
-    const cf2 = safeFreq(opts.cutoffEnd ?? cf1);
-    flt.frequency.setValueAtTime(cf1, t0);
-    if (cf2 !== cf1) flt.frequency.exponentialRampToValueAtTime(cf2, t0 + dur);
-    if (opts.q !== undefined) flt.Q.setValueAtTime(opts.q, t0);
+    // Never allow shrill raw highpass static (>3.6kHz) on phone speakers: reshape into warm bandpass
+    const reqType = opts.filterType || 'bandpass';
+    const rawCf1 = opts.cutoff ?? 1200;
+    const rawCf2 = opts.cutoffEnd ?? rawCf1;
+    if (reqType === 'highpass') {
+      flt.type = 'bandpass';
+      const cf1 = safeFreq(Math.min(3400, Math.max(900, rawCf1 * 0.72)));
+      const cf2 = safeFreq(Math.min(3400, Math.max(900, rawCf2 * 0.72)));
+      flt.frequency.setValueAtTime(cf1, t0);
+      if (cf2 !== cf1) flt.frequency.exponentialRampToValueAtTime(cf2, t0 + dur);
+      flt.Q.setValueAtTime(Math.max(0.9, Math.min(2.2, opts.q ?? 1.2)), t0);
+    } else {
+      flt.type = reqType;
+      const cap = 3900;
+      const cf1 = safeFreq(Math.min(cap, rawCf1));
+      const cf2 = safeFreq(Math.min(cap, rawCf2));
+      flt.frequency.setValueAtTime(cf1, t0);
+      if (cf2 !== cf1) flt.frequency.exponentialRampToValueAtTime(cf2, t0 + dur);
+      if (opts.q !== undefined) flt.Q.setValueAtTime(Math.min(4.5, opts.q), t0);
+    }
 
     const g = c.createGain();
     g.gain.setValueAtTime(0.0001, t0);
@@ -857,12 +969,12 @@ const createAudioEngine = () => {
     src.start(t0, offset, dur + 0.03);
   }
 
-  // Zero-latency PCM foley sample player with subtle pitch randomization (0.92..1.08)
+  // Zero-latency PCM foley sample player with subtle pitch randomization (0.94..1.06)
   function playSampleBuf(c, buf, {
     start,
     vol = 0.78,
     rate = 1.0,
-    rateJitter = 0.08,
+    rateJitter = 0.06,
     dest = sfxBus,
     filterType = null,
     cutoff = 2400,
@@ -909,67 +1021,68 @@ const createAudioEngine = () => {
     }
   }
 
-  // Reusable 808 Sub-Bass Punch primitive (for studio fighting-game low-end weight)
-  function play808Thump(c, t0, { f1 = 150, f2 = 34, dur = 0.24, vol = 0.38, drive = true } = {}) {
+  // Reusable Clean Warm 808 Sub-Bass Punch primitive (zero distortion fuzz)
+  function play808Thump(c, t0, { f1 = 148, f2 = 42, dur = 0.22, vol = 0.34, drive = false } = {}) {
     playTone({
-      ctx: c, start: t0, dur, attack: 0.002,
-      type: 'sine', f1, f2, vol, drive
+      ctx: c, start: t0, dur, attack: 0.003,
+      type: 'sine', f1, f2, vol, drive: false
     });
-    // Subtle 2nd-harmonic chest punch so 808 reads cleanly on small speakers
+    // Warm clean 2nd-harmonic chest punch for phone speaker presence
     playTone({
-      ctx: c, start: t0, dur: dur * 0.42, attack: 0.001,
-      type: 'triangle', f1: f1 * 1.85, f2: Math.max(48, f2 * 1.6),
-      filterType: 'lowpass', cutoff: 520, cutoffEnd: 140,
-      vol: vol * 0.34
+      ctx: c, start: t0, dur: dur * 0.42, attack: 0.003,
+      type: 'triangle', f1: f1 * 1.65, f2: Math.max(54, f2 * 1.5),
+      filterType: 'lowpass', cutoff: 420, cutoffEnd: 140,
+      vol: vol * (drive ? 0.32 : 0.24)
     });
   }
 
-  // Reusable Resonant Metallic Ring primitive (blade/arcade impact shimmer)
+  // Reusable Clean Resonant Bell/Metallic Ring primitive (capped <3.6kHz for smooth mobile clarity)
   function playMetallicRing(c, t0, partials, volScale = 1.0, decayScale = 1.0) {
     for (let i = 0; i < partials.length; i++) {
       const p = partials[i];
+      const f1 = Math.min(3500, p.f1);
+      const f2 = Math.min(3500, p.f2 ?? f1 * 0.985);
       playTone({
-        ctx: c, start: t0 + (p.dt || 0), dur: (p.d || 0.22) * decayScale, attack: 0.0015,
+        ctx: c, start: t0 + (p.dt || 0), dur: (p.d || 0.22) * decayScale, attack: 0.003,
         type: p.type || (i % 2 ? 'sine' : 'triangle'),
-        f1: p.f1, f2: p.f2 ?? p.f1 * 0.985,
+        f1, f2,
         detune: p.detune || 0,
-        vol: (p.v || 0.12) * volScale
+        vol: (p.v || 0.10) * volScale
       });
     }
   }
 
-  // Formant-Filtered Synthetic Anime Martial-Arts KIAI Vocal Synthesizer
+  // Formant-Filtered Synthetic Anime Martial-Arts KIAI Vocal Synthesizer (warm, smooth, zero buzz)
   function synthKiai(c, kind = 'light', scale = 1.0, startOffset = 0) {
     if (!c || !whiteNoiseBuf) return;
     const t0 = c.currentTime + startOffset;
-    const j = jitter(0.065);
+    const j = jitter(0.055);
     const mode = String(kind || 'light').toLowerCase();
 
-    // Presets tuned to Japanese martial-arts vowel trajectories (/i/->/a/, /o/->/a/, /a/->/e/, /a/->/u/)
     const presets = {
       light: {
-        dur: 0.125, atk: 0.008, hold: 0.04,
-        pitch: [245 * j, 305 * j, 195 * j],
-        f1: [620, 820], f2: [1650, 1280], f3: [2680, 2520],
-        breath: 0.18, vol: 0.15, chorus: false
+        dur: 0.12, atk: 0.010, hold: 0.04,
+        pitch: [240 * j, 295 * j, 195 * j],
+        f1: [600, 780], f2: [1520, 1220], f3: [2350, 2180],
+        breath: 0.09, vol: 0.12, chorus: false
       },
       heavy: {
-        dur: 0.23, atk: 0.011, hold: 0.09,
-        pitch: [195 * j, 285 * j, 158 * j],
-        f1: [520, 840], f2: [980, 1360], f3: [2520, 2720],
-        breath: 0.24, vol: 0.19, chorus: true
+        dur: 0.22, atk: 0.012, hold: 0.08,
+        pitch: [195 * j, 275 * j, 158 * j],
+        f1: [520, 800], f2: [980, 1320], f3: [2280, 2420],
+        breath: 0.12, vol: 0.15, chorus: true
       },
       special: {
-        dur: 0.36, atk: 0.014, hold: 0.18,
-        pitch: [220 * j, 355 * j, 295 * j],
-        f1: [740, 860], f2: [1320, 1620], f3: [2650, 2950],
-        breath: 0.26, vol: 0.20, chorus: true
+        dur: 0.34, atk: 0.015, hold: 0.16,
+        pitch: [215 * j, 340 * j, 280 * j],
+        f1: [700, 820], f2: [1280, 1540], f3: [2360, 2580],
+        breath: 0.13, vol: 0.16, chorus: true
       },
       ko: {
-        dur: 0.52, atk: 0.015, hold: 0.14,
-        pitch: [330 * j, 250 * j, 125 * j],
-        f1: [780, 380], f2: [1340, 760], f3: [2550, 2050],
-        breath: 0.30, vol: 0.22, chorus: true
+        dur: 0.48, atk: 0.016, hold: 0.14,
+        pitch: [310 * j, 240 * j, 128 * j],
+        f1: [740, 380], f2: [1280, 760], f3: [2250, 1850],
+        breath: 0.14, vol: 0.17, chorus: true
       }
     };
 
@@ -978,26 +1091,30 @@ const createAudioEngine = () => {
     const vol = p.vol * scale;
     if (vol < 0.002) return;
 
-    // Glottal excitation source (sawtooth + optional slightly detuned second voice for anime grit)
     const srcMix = c.createGain();
     srcMix.gain.value = 1.0;
 
+    // Warm smooth glottal source (triangle + low-passed soft sawtooth prevents buzzsaw vocal harshness)
     const osc1 = c.createOscillator();
     osc1.type = 'sawtooth';
     osc1.frequency.setValueAtTime(safeFreq(p.pitch[0]), t0);
     osc1.frequency.exponentialRampToValueAtTime(safeFreq(p.pitch[1]), t0 + dur * 0.32);
     osc1.frequency.exponentialRampToValueAtTime(safeFreq(p.pitch[2]), t0 + dur);
-    osc1.connect(srcMix);
+    const glotLp = c.createBiquadFilter();
+    glotLp.type = 'lowpass';
+    glotLp.frequency.setValueAtTime(2400, t0);
+    osc1.connect(glotLp);
+    glotLp.connect(srcMix);
     osc1.start(t0);
     osc1.stop(t0 + dur + 0.03);
 
     if (p.chorus) {
       const osc2 = c.createOscillator();
-      osc2.type = 'sawtooth';
-      osc2.detune.setValueAtTime(14, t0);
-      osc2.frequency.setValueAtTime(safeFreq(p.pitch[0] * 1.006), t0);
-      osc2.frequency.exponentialRampToValueAtTime(safeFreq(p.pitch[1] * 1.008), t0 + dur * 0.32);
-      osc2.frequency.exponentialRampToValueAtTime(safeFreq(p.pitch[2] * 0.995), t0 + dur);
+      osc2.type = 'triangle';
+      osc2.detune.setValueAtTime(10, t0);
+      osc2.frequency.setValueAtTime(safeFreq(p.pitch[0] * 1.005), t0);
+      osc2.frequency.exponentialRampToValueAtTime(safeFreq(p.pitch[1] * 1.007), t0 + dur * 0.32);
+      osc2.frequency.exponentialRampToValueAtTime(safeFreq(p.pitch[2] * 0.996), t0 + dur);
       const g2 = c.createGain();
       g2.gain.value = 0.55;
       osc2.connect(g2);
@@ -1006,14 +1123,13 @@ const createAudioEngine = () => {
       osc2.stop(t0 + dur + 0.03);
     }
 
-    // Aspirated vocal breath grit
     const breathSrc = c.createBufferSource();
-    breathSrc.buffer = whiteNoiseBuf;
-    const maxOff = Math.max(0, whiteNoiseBuf.duration - dur - 0.05);
+    breathSrc.buffer = warmNoiseBuf || whiteNoiseBuf;
+    const maxOff = Math.max(0, breathSrc.buffer.duration - dur - 0.05);
     const breathFlt = c.createBiquadFilter();
     breathFlt.type = 'bandpass';
-    breathFlt.frequency.setValueAtTime(2200, t0);
-    breathFlt.Q.setValueAtTime(1.4, t0);
+    breathFlt.frequency.setValueAtTime(1650, t0);
+    breathFlt.Q.setValueAtTime(1.6, t0);
     const breathGain = c.createGain();
     breathGain.gain.value = p.breath;
     breathSrc.connect(breathFlt);
@@ -1021,19 +1137,17 @@ const createAudioEngine = () => {
     breathGain.connect(srcMix);
     breathSrc.start(t0, Math.random() * maxOff, dur + 0.03);
 
-    // Output envelope
     const env = c.createGain();
     env.gain.setValueAtTime(0.0001, t0);
     env.gain.linearRampToValueAtTime(vol, t0 + p.atk);
-    if (p.hold > p.atk) env.gain.setValueAtTime(vol * 0.92, t0 + p.hold);
+    if (p.hold > p.atk) env.gain.setValueAtTime(vol * 0.90, t0 + p.hold);
     env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     env.connect(sfxBus);
 
-    // 3 parallel vocal-tract formant resonators (F1, F2, F3)
     const formants = [
-      { a: p.f1[0], b: p.f1[1], q: 4.8, w: 1.05 },
-      { a: p.f2[0], b: p.f2[1], q: 6.2, w: 0.78 },
-      { a: p.f3[0], b: p.f3[1], q: 7.4, w: 0.36 }
+      { a: p.f1[0], b: p.f1[1], q: 4.5, w: 1.05 },
+      { a: p.f2[0], b: p.f2[1], q: 5.8, w: 0.72 },
+      { a: p.f3[0], b: p.f3[1], q: 6.8, w: 0.26 }
     ];
     for (let i = 0; i < formants.length; i++) {
       const f = formants[i];
@@ -1051,179 +1165,150 @@ const createAudioEngine = () => {
   }
 
   // Cooldown-guarded subtle kiai layering for automatic combat impacts
-  function layerAutoShout(c, kind, scale = 0.42, startOffset = 0) {
+  function layerAutoShout(c, kind, scale = 0.38, startOffset = 0) {
     const now = c.currentTime;
-    if (now - lastAutoShoutAt < 0.11) return;
+    if (now - lastAutoShoutAt < 0.14) return;
     lastAutoShoutAt = now;
     synthKiai(c, kind, scale, startOffset);
   }
 
-  // Synthesized Arcade Stadium Crowd Cheer (formant noise swell + applause shimmer)
-  function playCrowdCheer(c, t0, dur = 1.25, vol = 0.22) {
+  // Warm Smooth Stadium Crowd Cheer (velvety formant swell, zero harsh static)
+  function playCrowdCheer(c, t0, dur = 1.2, vol = 0.16) {
     if (!c || !whiteNoiseBuf) return;
     const bands = [
-      { cf1: 480, cf2: 680, q: 1.6, v: vol * 0.85, dt: 0.0 },
-      { cf1: 1050, cf2: 1420, q: 1.9, v: vol * 0.78, dt: 0.04 },
-      { cf1: 2100, cf2: 2650, q: 2.1, v: vol * 0.52, dt: 0.08 }
+      { cf1: 460, cf2: 640, q: 1.8, v: vol * 0.85, dt: 0.0 },
+      { cf1: 980, cf2: 1280, q: 2.0, v: vol * 0.70, dt: 0.04 },
+      { cf1: 1750, cf2: 2150, q: 2.2, v: vol * 0.42, dt: 0.08 }
     ];
     for (const b of bands) {
       playNoise({
         ctx: c, start: t0 + b.dt, dur: dur - b.dt,
-        attack: Math.min(0.22, dur * 0.24), hold: dur * 0.52,
-        warm: b.cf1 < 800, filterType: 'bandpass',
+        attack: Math.min(0.22, dur * 0.26), hold: dur * 0.48,
+        warm: true, filterType: 'bandpass',
         cutoff: b.cf1, cutoffEnd: b.cf2, q: b.q, vol: b.v
       });
     }
-    // Crisp high-frequency clapping / hype roar sparkle
-    for (let i = 0; i < 6; i++) {
-      playNoise({
-        ctx: c, start: t0 + 0.06 + i * 0.11 + Math.random() * 0.03,
-        dur: 0.16, attack: 0.015, filterType: 'bandpass',
-        cutoff: 3200 + Math.random() * 1400, q: 1.4, vol: vol * 0.26
-      });
-    }
   }
 
   // -----------------------------------------------------------------------
-  // BGM SYNTHESIZER INSTRUMENTS (ARCADE ROCK + MODERN ESPORTS STUDIO POLISH)
+  // CLEAN STUDIO MOBILE ESPORTS BGM INSTRUMENTS
+  // (Silky Rhodes, warm sine sub-bass, clean filtered triangle/soft-saw plucks,
+  //  tight dry acoustic kick & crisp snare — ZERO buzzsaw distortion or static!)
   // -----------------------------------------------------------------------
-  // Warm lush Rhodes electric piano chord for slick Modern Esports Lobby
-  function bgmEPianoChord(c, dest, notes, t0, dur, vol = 0.044) {
-    const perNote = vol / Math.sqrt(notes.length);
+  // 1) Silky Warm Electric Piano / Rhodes Chord
+  function bgmEPianoChord(c, dest, notes, t0, dur, vol = 0.18) {
+    const perNote = vol / Math.sqrt(Math.max(1, notes.length));
     for (let i = 0; i < notes.length; i++) {
       const f = midiToFreq(notes[i]);
       const st = t0 + i * 0.008;
-      // Rich warm Rhodes fundamental with subtle chorus pair
       playTone({
-        ctx: c, dest, start: st, dur, attack: 0.014, hold: dur * 0.52,
+        ctx: c, dest, start: st, dur, attack: 0.012, hold: dur * 0.48,
         type: 'sine', f1: f, detune: i % 2 ? 3 : -3, vol: perNote * 1.05
       });
-      // Classic Rhodes bell tine shimmer (2nd + 3rd harmonic soft attack)
       playTone({
-        ctx: c, dest, start: st, dur: Math.min(dur * 0.65, 0.34), attack: 0.004,
-        type: 'triangle', f1: f * 2, detune: i % 2 ? -6 : 6,
-        filterType: 'lowpass', cutoff: 2600, cutoffEnd: 880,
-        vol: perNote * 0.30
+        ctx: c, dest, start: st, dur: Math.min(dur * 0.55, 0.28), attack: 0.006,
+        type: 'triangle', f1: f * 2, detune: i % 2 ? -4 : 4,
+        filterType: 'lowpass', cutoff: 2100, cutoffEnd: 780,
+        vol: perNote * 0.28
       });
-      if (i >= notes.length - 2) {
-        // Glassy high Rhodes tine ping on top chord voices
-        playTone({
-          ctx: c, dest, start: st, dur: Math.min(dur * 0.35, 0.16), attack: 0.002,
-          type: 'sine', f1: f * 3, vol: perNote * 0.11
-        });
-      }
     }
   }
 
-  // Deep Modern Mobile Esports Sub-Bass (clean sub weight + warm 2nd harmonic for phone speakers)
-  function bgmEsportsBass(c, dest, midi, t0, dur, vol = 0.072, slideFromMidi = null) {
+  // 2) Tight Warm Sine Sub-Bass (silky low-end + clean warm 2nd harmonic for phone speakers)
+  function bgmEsportsBass(c, dest, midi, t0, dur, vol = 0.28, slideFromMidi = null) {
     const fEnd = midiToFreq(midi);
     const fStart = slideFromMidi ? midiToFreq(slideFromMidi) : fEnd;
-    // Deep pure sub foundation
     playTone({
-      ctx: c, dest, start: t0, dur, attack: 0.006, hold: dur * 0.65,
-      type: 'sine', f1: fStart, f2: fEnd, vol: vol * 1.02, drive: true
+      ctx: c, dest, start: t0, dur, attack: 0.006, hold: dur * 0.62,
+      type: 'sine', f1: fStart, f2: fEnd, vol: vol * 1.05
     });
-    // Warm saturated upper-bass presence so bass reads fat on mobile phone speakers
     playTone({
-      ctx: c, dest, start: t0, dur: dur * 0.88, attack: 0.004,
+      ctx: c, dest, start: t0, dur: dur * 0.85, attack: 0.005,
       type: 'triangle', f1: fStart * 2, f2: fEnd * 2,
-      filterType: 'lowpass', cutoff: 460, cutoffEnd: 210, q: 1.4,
-      vol: vol * 0.42
+      filterType: 'lowpass', cutoff: 420, cutoffEnd: 185, q: 1.0,
+      vol: vol * 0.36
     });
   }
 
-  // Stylish glassy esports synth-bell pluck (Wild Rift / Brawl Stars lobby polish)
-  function bgmLoungePluck(c, dest, midi, t0, dur, vol = 0.030) {
+  // 3) Clean Glassy Modern Esports Pluck / Marimba Bell (Brawl Stars / Wild Rift polish)
+  function bgmLoungePluck(c, dest, midi, t0, dur, vol = 0.14) {
     const f = midiToFreq(midi);
     playTone({
-      ctx: c, dest, start: t0, dur, attack: 0.004, hold: dur * 0.28,
+      ctx: c, dest, start: t0, dur, attack: 0.005, hold: dur * 0.25,
       type: 'triangle', f1: f, detune: -3,
-      filterType: 'lowpass', cutoff: 3400, cutoffEnd: 1100, vol: vol * 0.92
+      filterType: 'lowpass', cutoff: 2600, cutoffEnd: 920, vol: vol * 0.92
     });
     playTone({
-      ctx: c, dest, start: t0, dur: dur * 0.58, attack: 0.002,
-      type: 'sine', f1: f * 2, detune: 5, vol: vol * 0.34
+      ctx: c, dest, start: t0, dur: dur * 0.52, attack: 0.004,
+      type: 'sine', f1: f * 2, detune: 4, vol: vol * 0.28
     });
   }
 
-  // Punchy Arcade Rock Slap-Bass (filter-pop bite + string slap click + solid sub octave)
-  function bgmRockBass(c, dest, midi, t0, dur, vol = 0.076, intense = false, slap = false) {
+  // 4) Clean Punchy Modern Battle Bass (warm sine sub + silky low-passed triangle pluck, ZERO fuzz!)
+  function bgmRockBass(c, dest, midi, t0, dur, vol = 0.28, intense = false, slap = false) {
     const f = midiToFreq(midi);
-    const snapF = slap ? f * 1.06 : f;
-    // Resonant slap sawtooth with aggressive filter pop
+    const snapF = slap ? f * 1.035 : f;
+    // Pure tight sine foundation
     playTone({
-      ctx: c, dest, start: t0, dur, attack: 0.002,
-      type: 'sawtooth', f1: snapF, f2: f, detune: -4,
+      ctx: c, dest, start: t0, dur, attack: 0.004, hold: dur * 0.50,
+      type: 'sine', f1: f, vol: vol * 0.92
+    });
+    // Clean warm upper-bass triangle pluck (reads fat & crisp on smartphone speakers with zero buzz)
+    playTone({
+      ctx: c, dest, start: t0, dur: dur * 0.85, attack: 0.004,
+      type: 'triangle', f1: snapF * 2, f2: f * 2, detune: -3,
       filterType: 'lowpass',
-      cutoff: slap ? 2850 : (intense ? 2100 : 1600),
-      cutoffEnd: 310,
-      q: slap ? 4.2 : (intense ? 3.5 : 3.0),
-      vol: vol * (slap ? 0.86 : 0.74),
-      drive: slap || intense
+      cutoff: slap ? 1150 : (intense ? 880 : 680),
+      cutoffEnd: 240,
+      q: slap ? 1.8 : 1.2,
+      vol: vol * (slap ? 0.50 : 0.38)
     });
-    // Mid-punch square harmonics for small speaker presence
-    playTone({
-      ctx: c, dest, start: t0, dur: dur * 0.82, attack: 0.0025,
-      type: 'square', f1: f, detune: 4,
-      filterType: 'lowpass', cutoff: slap ? 1450 : 1020, cutoffEnd: 260,
-      vol: vol * 0.30
-    });
-    // Deep sub octave body
-    playTone({
-      ctx: c, dest, start: t0, dur, attack: 0.0025,
-      type: 'sine', f1: f * 0.5, vol: vol * 0.58
-    });
-    // Crisp string thumb/pop click on slap accents
-    if (slap) {
-      playNoise({
-        ctx: c, dest, start: t0, dur: 0.015, attack: 0.001,
-        filterType: 'bandpass', cutoff: 2900, q: 1.8, vol: vol * 0.42
-      });
-    }
   }
 
-  // Driving Overdriven Arcade Rock Lead Guitar Synth
-  // (waveshaped dual sawtooth + vibrato LFO + pick-attack bite + tight guitar cab bandpass/lowpass!)
-  function bgmGuitarLead(c, dest, midi, t0, dur, vol = 0.052, intense = false, slideFromMidi = null) {
+  // 5) Clean Heroic Modern Esports Lead Voice (silky triangle + soft filtered sawtooth, ZERO distortion!)
+  function bgmGuitarLead(c, dest, midi, t0, dur, vol = 0.20, intense = false, slideFromMidi = null) {
     if (!c || !dest) return;
     const fTarget = safeFreq(midiToFreq(midi));
     const fStart = slideFromMidi ? safeFreq(midiToFreq(slideFromMidi)) : fTarget;
     const stopAt = t0 + dur + 0.035;
 
-    // Pre-distortion mix bus
-    const pre = c.createGain();
-    pre.gain.setValueAtTime(intense ? 1.55 : 1.35, t0);
+    const mix = c.createGain();
+    mix.gain.setValueAtTime(1.0, t0);
 
+    // Primary silky musical body (warm triangle)
     const osc1 = c.createOscillator();
-    osc1.type = 'sawtooth';
-    osc1.detune.setValueAtTime(-6, t0);
+    osc1.type = 'triangle';
+    osc1.detune.setValueAtTime(-4, t0);
     osc1.frequency.setValueAtTime(fStart, t0);
     if (slideFromMidi) {
-      osc1.frequency.exponentialRampToValueAtTime(fTarget, t0 + Math.min(0.032, dur * 0.25));
+      osc1.frequency.exponentialRampToValueAtTime(fTarget, t0 + Math.min(0.035, dur * 0.26));
     }
 
+    // Gentle warm harmonic sheen (soft low-level sawtooth smoothed by 2.4kHz lowpass)
     const osc2 = c.createOscillator();
     osc2.type = 'sawtooth';
-    osc2.detune.setValueAtTime(7, t0);
+    osc2.detune.setValueAtTime(5, t0);
     osc2.frequency.setValueAtTime(fStart, t0);
     if (slideFromMidi) {
-      osc2.frequency.exponentialRampToValueAtTime(fTarget, t0 + Math.min(0.032, dur * 0.25));
+      osc2.frequency.exponentialRampToValueAtTime(fTarget, t0 + Math.min(0.035, dur * 0.26));
     }
+    const g2 = c.createGain();
+    g2.gain.setValueAtTime(intense ? 0.34 : 0.26, t0);
 
-    osc1.connect(pre);
-    osc2.connect(pre);
+    osc1.connect(mix);
+    osc2.connect(g2);
+    g2.connect(mix);
 
-    // Expressive rock-guitar vibrato LFO on held notes (>= 180ms)
-    if (dur >= 0.18) {
+    // Gentle expressive vibrato on sustained hero notes (>= 200ms)
+    if (dur >= 0.20) {
       const lfo = c.createOscillator();
       lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(intense ? 6.4 : 5.6, t0);
+      lfo.frequency.setValueAtTime(5.4, t0);
       const lfoGain = c.createGain();
-      const vibDelay = Math.min(0.09, dur * 0.30);
+      const vibDelay = Math.min(0.09, dur * 0.32);
       lfoGain.gain.setValueAtTime(0.0001, t0);
       lfoGain.gain.setValueAtTime(0.0001, t0 + vibDelay);
-      lfoGain.gain.linearRampToValueAtTime(fTarget * 0.013, t0 + Math.min(dur * 0.85, vibDelay + 0.12));
+      lfoGain.gain.linearRampToValueAtTime(fTarget * 0.009, t0 + Math.min(dur * 0.85, vibDelay + 0.12));
       lfo.connect(lfoGain);
       lfoGain.connect(osc1.frequency);
       lfoGain.connect(osc2.frequency);
@@ -1231,172 +1316,571 @@ const createAudioEngine = () => {
       lfo.stop(stopAt);
     }
 
-    // Overdrive waveshaper stage (cranked arcade rock amp grit)
-    const shaper = c.createWaveShaper();
-    shaper.curve = guitarDriveCurve || softClipCurve;
-    shaper.oversample = 'none';
-
-    // Tight guitar amp speaker cabinet bandpass/mid-focus + high rolloff
-    const cabBand = c.createBiquadFilter();
-    cabBand.type = 'bandpass';
-    cabBand.frequency.setValueAtTime(intense ? 1950 : 1680, t0);
-    cabBand.Q.setValueAtTime(0.95, t0);
-
-    const cabLow = c.createBiquadFilter();
-    cabLow.type = 'lowpass';
-    cabLow.frequency.setValueAtTime(intense ? 4400 : 3750, t0);
-    cabLow.frequency.exponentialRampToValueAtTime(intense ? 2300 : 1850, t0 + dur);
-    cabLow.Q.setValueAtTime(1.2, t0);
+    // Silky warm tone-shaping lowpass (eliminates all buzzsaw harshness!)
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(intense ? 2650 : 2250, t0);
+    lp.frequency.exponentialRampToValueAtTime(intense ? 1350 : 1080, t0 + dur);
+    lp.Q.setValueAtTime(0.9, t0);
 
     const env = c.createGain();
     env.gain.setValueAtTime(0.0001, t0);
-    env.gain.linearRampToValueAtTime(vol, t0 + 0.006);
-    if (dur > 0.08) {
-      env.gain.setValueAtTime(vol * 0.88, t0 + dur * 0.62);
+    env.gain.linearRampToValueAtTime(vol, t0 + 0.008);
+    if (dur > 0.09) {
+      env.gain.setValueAtTime(vol * 0.82, t0 + dur * 0.58);
     }
     env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
 
-    pre.connect(shaper);
-    shaper.connect(cabBand);
-    cabBand.connect(cabLow);
-    cabLow.connect(env);
+    mix.connect(lp);
+    lp.connect(env);
     env.connect(dest);
 
     osc1.start(t0);
     osc2.start(t0);
     osc1.stop(stopAt);
     osc2.stop(stopAt);
-
-    // Crisp guitar pick-attack transient so every riff bites cleanly on phone speakers
-    playNoise({
-      ctx: c, dest, start: t0, dur: 0.012, attack: 0.001,
-      filterType: 'bandpass', cutoff: 3400, q: 1.6, vol: vol * 0.48
-    });
-
-    if (intense) {
-      // Screaming climax harmonic overtone shimmer (upper octave)
-      playTone({
-        ctx: c, dest, start: t0, dur: dur * 0.72, attack: 0.005,
-        type: 'sawtooth', f1: fTarget * 2, detune: 4,
-        filterType: 'bandpass', cutoff: 3600, q: 1.4,
-        vol: vol * 0.16, drive: true
-      });
-    }
   }
 
-  // Overdriven Rock Guitar Power-Chord Rhythm (open smash or tight palm-mute chug!)
-  function bgmPowerChord(c, dest, rootMidi, t0, dur, vol = 0.044, palmMuted = false) {
-    const notes = [rootMidi, rootMidi + 7, rootMidi + 12]; // Root + 5th + Octave rock power chord
+  // 6) Warm Clean Chord Comping (silky felt/electric-piano rhythm, ZERO distortion!)
+  function bgmPowerChord(c, dest, rootMidi, t0, dur, vol = 0.14, palmMuted = false) {
+    const notes = [rootMidi, rootMidi + 7, rootMidi + 12];
     const per = vol / Math.sqrt(notes.length);
     for (let i = 0; i < notes.length; i++) {
       const f = midiToFreq(notes[i]);
       playTone({
         ctx: c, dest, start: t0, dur: palmMuted ? Math.min(dur, 0.095) : dur,
-        attack: 0.003, hold: palmMuted ? 0.012 : dur * 0.42,
-        type: 'sawtooth', f1: f, detune: i % 2 ? 7 : -7,
+        attack: 0.006, hold: palmMuted ? 0.015 : dur * 0.40,
+        type: 'triangle', f1: f, detune: i % 2 ? 4 : -4,
         filterType: 'lowpass',
-        cutoff: palmMuted ? 1320 : 2850,
-        cutoffEnd: palmMuted ? 380 : 1050,
-        q: palmMuted ? 1.8 : 1.3,
-        vol: per * (palmMuted ? 0.76 : 0.85),
-        drive: true
-      });
-    }
-    // Tight chunk pick attack on power chord hits
-    playNoise({
-      ctx: c, dest, start: t0, dur: palmMuted ? 0.018 : 0.024, attack: 0.001,
-      filterType: 'bandpass', cutoff: palmMuted ? 1600 : 2600, q: 1.4,
-      vol: vol * (palmMuted ? 0.35 : 0.42)
-    });
-  }
-
-  // Punchy Synthesized Kick Drum (tight mobile-speaker punch + deep sub drop + crisp beater)
-  function bgmKick(c, dest, t0, vol = 0.10, punchy = true) {
-    playTone({
-      ctx: c, dest, start: t0, dur: punchy ? 0.155 : 0.14, attack: 0.0015,
-      type: 'sine', f1: punchy ? 190 : 138, f2: punchy ? 42 : 44, vol: vol * 1.08,
-      drive: punchy
-    });
-    // Upper-bass chest punch so kick hits hard on tiny smartphone speakers
-    playTone({
-      ctx: c, dest, start: t0, dur: 0.052, attack: 0.001,
-      type: 'triangle', f1: punchy ? 265 : 195, f2: 78, vol: vol * (punchy ? 0.42 : 0.26)
-    });
-    if (punchy) {
-      playNoise({
-        ctx: c, dest, start: t0, dur: 0.018, attack: 0.001,
-        filterType: 'bandpass', cutoff: 3100, q: 1.4, vol: vol * 0.44
+        cutoff: palmMuted ? 980 : 1850,
+        cutoffEnd: palmMuted ? 380 : 760,
+        q: 0.9,
+        vol: per * (palmMuted ? 0.72 : 0.90)
       });
     }
   }
 
-  // Crisp Cracking Arcade Rock Snare / Modern Esports Clap-Rim
-  function bgmSnare(c, dest, t0, vol = 0.074, soft = false) {
+  // 7) Clean Tight Acoustic-Feeling Kick Drum (warm punch, zero harsh click!)
+  function bgmKick(c, dest, t0, vol = 0.34, punchy = true) {
+    playTone({
+      ctx: c, dest, start: t0, dur: punchy ? 0.145 : 0.13, attack: 0.003,
+      type: 'sine', f1: punchy ? 148 : 122, f2: 46, vol: vol * 1.05
+    });
+    playTone({
+      ctx: c, dest, start: t0, dur: 0.045, attack: 0.003,
+      type: 'triangle', f1: punchy ? 205 : 165, f2: 74,
+      filterType: 'lowpass', cutoff: 520, cutoffEnd: 160,
+      vol: vol * (punchy ? 0.34 : 0.22)
+    });
+  }
+
+  // 8) Clean Tight Dry Studio Snare / Modern Esports Rim-Clap (ZERO muddy noise wash!)
+  function bgmSnare(c, dest, t0, vol = 0.22, soft = false) {
     if (soft) {
-      // Slick modern esports rimshot + crisp layered clap snap
+      // Silky modern esports wood-rim + gentle dry clap
       playTone({
-        ctx: c, dest, start: t0, dur: 0.036, attack: 0.001,
-        type: 'triangle', f1: 520, f2: 260, vol: vol * 0.62
+        ctx: c, dest, start: t0, dur: 0.036, attack: 0.003,
+        type: 'triangle', f1: 420, f2: 220, vol: vol * 0.65
       });
       playNoise({
-        ctx: c, dest, start: t0, dur: 0.075, attack: 0.001,
-        filterType: 'bandpass', cutoff: 2350, q: 1.1, vol: vol * 0.66
-      });
-      playNoise({
-        ctx: c, dest, start: t0 + 0.011, dur: 0.062, attack: 0.001,
-        filterType: 'highpass', cutoff: 3200, vol: vol * 0.48
+        ctx: c, dest, start: t0, dur: 0.055, attack: 0.003, warm: true,
+        filterType: 'bandpass', cutoff: 1650, q: 1.4, vol: vol * 0.52
       });
     } else {
-      // Heavy cracking rock snare (punchy shell crack + driven snap + sizzling snare wires)
+      // Tight dry acoustic-style studio snare (clean shell pop + short focused brush snap)
       playTone({
-        ctx: c, dest, start: t0, dur: 0.088, attack: 0.001,
-        type: 'triangle', f1: 265, f2: 122, vol: vol * 0.88, drive: true
+        ctx: c, dest, start: t0, dur: 0.075, attack: 0.003,
+        type: 'triangle', f1: 220, f2: 118, vol: vol * 0.78
       });
       playTone({
-        ctx: c, dest, start: t0, dur: 0.042, attack: 0.001,
-        type: 'sine', f1: 215, f2: 96, vol: vol * 0.50
-      });
-      // Razor transient crack
-      playNoise({
-        ctx: c, dest, start: t0, dur: 0.024, attack: 0.001,
-        filterType: 'bandpass', cutoff: 3600, q: 1.3, vol: vol * 0.72
-      });
-      // Snare wire sizzle body
-      playNoise({
-        ctx: c, dest, start: t0, dur: 0.145, attack: 0.0015,
-        filterType: 'bandpass', cutoff: 2250, q: 0.75, vol: vol * 0.80
+        ctx: c, dest, start: t0, dur: 0.042, attack: 0.003,
+        type: 'sine', f1: 185, f2: 98, vol: vol * 0.45
       });
       playNoise({
-        ctx: c, dest, start: t0, dur: 0.115, attack: 0.001,
-        filterType: 'highpass', cutoff: 4200, vol: vol * 0.56
+        ctx: c, dest, start: t0, dur: 0.082, attack: 0.003, warm: true,
+        filterType: 'bandpass', cutoff: 1750, cutoffEnd: 1150, q: 1.25, vol: vol * 0.62
       });
     }
   }
 
-  // Synthesized Crisp Hi-Hat / Crash Accent
-  function bgmHat(c, dest, t0, vol = 0.024, open = false) {
+  // 9) Delicate Crisp Closed/Open Shaker-Hat (subtle rhythmic sparkle, zero static hiss!)
+  function bgmHat(c, dest, t0, vol = 0.055, open = false) {
     playNoise({
-      ctx: c, dest, start: t0, dur: open ? 0.15 : 0.028, attack: 0.001,
-      filterType: 'highpass', cutoff: open ? 6200 : 8400, q: 0.9, vol
+      ctx: c, dest, start: t0, dur: open ? 0.075 : 0.020, attack: 0.003, warm: true,
+      filterType: 'bandpass', cutoff: open ? 2900 : 3200, q: 1.8, vol: vol * 0.85
     });
   }
 
-  function bgmCrash(c, dest, t0, vol = 0.040) {
+  // 10) Smooth Warm Cymbal Swell Accent (never piercing white noise!)
+  function bgmCrash(c, dest, t0, vol = 0.085) {
     playNoise({
-      ctx: c, dest, start: t0, dur: 0.58, attack: 0.003,
-      filterType: 'highpass', cutoff: 4600, q: 0.65, vol
+      ctx: c, dest, start: t0, dur: 0.28, attack: 0.008, warm: true,
+      filterType: 'bandpass', cutoff: 2650, cutoffEnd: 1450, q: 1.1, vol: vol * 0.75
     });
     playTone({
-      ctx: c, dest, start: t0, dur: 0.28, attack: 0.002,
-      type: 'triangle', f1: 3180, f2: 3010, vol: vol * 0.18
+      ctx: c, dest, start: t0, dur: 0.22, attack: 0.006,
+      type: 'sine', f1: 2093, f2: 1975, vol: vol * 0.16
+    });
+  }
+
+  // 11) Warm Melodic Acoustic/Esports Tom Drum for clean drum fills
+  function bgmTom(c, dest, t0, pitch = 'mid', vol = 0.22, cyber = false) {
+    const map = {
+      hi:  { f1: cyber ? 265 : 225, f2: cyber ? 120 : 110 },
+      mid: { f1: cyber ? 205 : 175, f2: cyber ? 92  : 84 },
+      low: { f1: cyber ? 152 : 132, f2: cyber ? 66  : 60 }
+    };
+    const p = map[pitch] || map.mid;
+    playTone({
+      ctx: c, dest, start: t0, dur: 0.12, attack: 0.003,
+      type: 'sine', f1: p.f1, f2: p.f2, vol: vol * 1.0
+    });
+    playTone({
+      ctx: c, dest, start: t0, dur: 0.048, attack: 0.003,
+      type: 'triangle', f1: p.f1 * 1.5, f2: p.f2 * 1.25,
+      filterType: 'lowpass', cutoff: 650, vol: vol * 0.28
+    });
+  }
+
+  // 12) Silky Warm Modern Synth Pad / Soft Hero Brass (clean harmonic warmth, zero buzz!)
+  function bgmAnimeBrass(c, dest, notes, t0, dur, vol = 0.13) {
+    const per = vol / Math.sqrt(Math.max(1, notes.length));
+    for (let i = 0; i < notes.length; i++) {
+      const f = midiToFreq(notes[i]);
+      playTone({
+        ctx: c, dest, start: t0, dur, attack: 0.016, hold: dur * 0.52,
+        type: 'triangle', f1: f, detune: i % 2 ? 4 : -4,
+        filterType: 'lowpass', cutoff: 2150, cutoffEnd: 920, q: 0.9,
+        vol: per * 0.95
+      });
+      if (i === notes.length - 1) {
+        playTone({
+          ctx: c, dest, start: t0, dur: dur * 0.82, attack: 0.018,
+          type: 'sawtooth', f1: f, detune: 4,
+          filterType: 'lowpass', cutoff: 1750, cutoffEnd: 780,
+          vol: per * 0.22
+        });
+      }
+    }
+  }
+
+  // 13) Clean Warm Cyber Synthwave Bass (smooth sine sub + filtered triangle pulse, zero fuzz)
+  function bgmCyberBass(c, dest, midi, t0, dur, vol = 0.26, accent = false) {
+    const f = midiToFreq(midi);
+    playTone({
+      ctx: c, dest, start: t0, dur, attack: 0.004, hold: dur * 0.45,
+      type: 'sine', f1: f, vol: vol * 0.92
+    });
+    playTone({
+      ctx: c, dest, start: t0, dur: dur * 0.85, attack: 0.004,
+      type: 'triangle', f1: f * 2, detune: -3,
+      filterType: 'lowpass',
+      cutoff: accent ? 1280 : 760,
+      cutoffEnd: 240,
+      q: accent ? 1.8 : 1.1,
+      vol: vol * (accent ? 0.52 : 0.36)
+    });
+  }
+
+  // 14) Silky Cyber Synthwave Neon Lead (warm triangle + sine sheen + soft filtered sawtooth)
+  function bgmCyberLead(c, dest, midi, t0, dur, vol = 0.19, intense = false, slideFromMidi = null) {
+    const fEnd = midiToFreq(midi);
+    const fStart = slideFromMidi ? midiToFreq(slideFromMidi) : fEnd;
+    playTone({
+      ctx: c, dest, start: t0, dur, attack: 0.008, hold: dur * 0.58,
+      type: 'triangle', f1: fStart, f2: fEnd, detune: -5,
+      filterType: 'lowpass', cutoff: intense ? 2600 : 2150, cutoffEnd: 1050, q: 1.0,
+      vol: vol * 0.92
+    });
+    playTone({
+      ctx: c, dest, start: t0, dur, attack: 0.010, hold: dur * 0.52,
+      type: 'sawtooth', f1: fStart, f2: fEnd, detune: 5,
+      filterType: 'lowpass', cutoff: intense ? 2100 : 1650, cutoffEnd: 820, q: 0.9,
+      vol: vol * 0.28
+    });
+    if (intense) {
+      playTone({
+        ctx: c, dest, start: t0, dur: dur * 0.65, attack: 0.006,
+        type: 'sine', f1: fEnd * 2, vol: vol * 0.20
+      });
+    }
+  }
+
+  // 15) Clean Glassy Cyber Arpeggio Pluck (pure triangle + bell sine, zero harsh square!)
+  function bgmCyberArp(c, dest, midi, t0, dur, vol = 0.095) {
+    const f = midiToFreq(midi);
+    playTone({
+      ctx: c, dest, start: t0, dur, attack: 0.004,
+      type: 'triangle', f1: f, detune: 3,
+      filterType: 'lowpass', cutoff: 2300, cutoffEnd: 780, q: 1.1,
+      vol: vol * 0.85
+    });
+    playTone({
+      ctx: c, dest, start: t0, dur: dur * 0.55, attack: 0.004,
+      type: 'sine', f1: f * 2, vol: vol * 0.26
     });
   }
 
   // -----------------------------------------------------------------------
-  // BGM PATTERNS & ADAPTIVE SEQUENCER
+  // BGM PATTERNS & ADAPTIVE SEQUENCER (3 SELECTABLE TRACKS)
+  // 'shonen' (Default) | 'cyber' | 'arcade'
   // -----------------------------------------------------------------------
-  // LOBBY: 108 BPM Slick Modern Mobile Esports Theme (Wild Rift / Brawl Stars classy groove)
-  // 4-bar minor-9th progression: Gm9 -> Ebmaj9 -> Cm9 -> Dm9 / D7#5 (64 16th-note steps)
+  const CLIMAX_SEMITONES = 2; // +2 semitones key-lift in Final-30s Climax!
+
+  // =======================================================================
+  // TRACK 1 (DEFAULT): SHONEN ANIME ROCK ('shonen')
+  // Hyped fast-driving anime battle rock (156 -> 170 BPM) + upbeat Dojo Lobby (118 BPM)
+  // =======================================================================
+  const SHONEN_LOBBY_BPM = 118;
+  const SHONEN_BATTLE_BPM = 156;
+  const SHONEN_CLIMAX_BPM = 170;
+
+  // Shonen Lobby (4-bar energetic F#m anime hero prep groove: F#m9 -> Dmaj7 -> E6 -> C#7#9)
+  const SHONEN_LOBBY_CHORDS = [
+    [54, 57, 61, 64, 68], // Bar 0: F#m9
+    [50, 54, 57, 61, 66], // Bar 1: Dmaj7
+    [52, 56, 59, 61, 64], // Bar 2: E6
+    [49, 53, 56, 59, 64]  // Bar 3: C#7#9
+  ];
+  const SHONEN_LOBBY_BASS = [
+    // Bar 0 (F#)
+    42, 0, 42, 0,  0, 0, 49, 0,  42, 0, 54, 0,  49, 0, 45, 0,
+    // Bar 1 (D)
+    38, 0, 38, 0,  0, 0, 45, 0,  38, 0, 50, 0,  45, 0, 40, 0,
+    // Bar 2 (E)
+    40, 0, 40, 0,  0, 0, 47, 0,  40, 0, 52, 0,  47, 0, 44, 0,
+    // Bar 3 (C#)
+    37, 0, 37, 0,  0, 0, 44, 0,  37, 0, 49, 0,  44, 0, 47, 49
+  ];
+  const SHONEN_LOBBY_MELODY = {
+    0:  { m: 73, d: 2.2 }, 3:  { m: 76, d: 1.8 }, 6:  { m: 78, d: 2.8 }, 10: { m: 81, d: 2.2 }, 14: { m: 78, d: 1.8 },
+    16: { m: 76, d: 2.4 }, 20: { m: 73, d: 1.8 }, 22: { m: 76, d: 2.0 }, 26: { m: 81, d: 3.0 }, 30: { m: 78, d: 1.8 },
+    32: { m: 76, d: 2.2 }, 35: { m: 78, d: 1.8 }, 38: { m: 80, d: 2.8 }, 42: { m: 83, d: 2.4 }, 46: { m: 80, d: 1.8 },
+    48: { m: 80, d: 2.0 }, 51: { m: 78, d: 1.8 }, 54: { m: 77, d: 2.2 }, 58: { m: 80, d: 2.2 }, 61: { m: 83, d: 2.6 }
+  };
+
+  function scheduleShonenLobbyStep(c, step, t0, stepDur) {
+    const s = step % 64;
+    const bar = Math.floor(s / 16);
+    const beat16 = s % 16;
+    const t = beat16 % 2 === 1 ? t0 + stepDur * 0.05 : t0;
+    const chord = SHONEN_LOBBY_CHORDS[bar];
+
+    // Silky warm electric-piano chord comping (clean breathing groove)
+    if (beat16 === 0) {
+      bgmEPianoChord(c, bgmBus, chord, t, stepDur * 5.6, 0.22);
+    } else if (beat16 === 6 || beat16 === 10) {
+      bgmEPianoChord(c, bgmBus, chord, t, stepDur * 2.6, 0.14);
+    }
+
+    // Tight warm sine+triangle groove bass
+    const bassNote = SHONEN_LOBBY_BASS[s];
+    if (bassNote) {
+      const accent = beat16 === 6 || beat16 === 10 || beat16 === 15;
+      bgmRockBass(c, bgmBus, bassNote, t, stepDur * (accent ? 1.4 : 2.1), beat16 === 0 ? 0.28 : 0.22, false, accent);
+    }
+
+    // Catchy clean glassy esports melody hook
+    const mel = SHONEN_LOBBY_MELODY[s];
+    if (mel) {
+      bgmLoungePluck(c, bgmBus, mel.m, t, stepDur * mel.d, 0.16);
+    }
+
+    // Tight dry modern esports drum pocket + clean Bar 3 melodic tom fill
+    if (beat16 === 0 || beat16 === 6 || beat16 === 8) {
+      bgmKick(c, bgmBus, t, beat16 === 0 ? 0.34 : 0.24, false);
+    }
+    if (beat16 === 4 || beat16 === 12) {
+      bgmSnare(c, bgmBus, t, 0.20, true);
+    }
+    if (bar === 3 && beat16 === 13) bgmTom(c, bgmBus, t, 'hi', 0.19);
+    if (bar === 3 && beat16 === 14) bgmTom(c, bgmBus, t, 'mid', 0.20);
+    if (bar === 3 && beat16 === 15) bgmTom(c, bgmBus, t, 'low', 0.22);
+    if (beat16 % 4 === 2) {
+      bgmHat(c, bgmBus, t, 0.050, beat16 === 14);
+    }
+  }
+
+  // Shonen Battle (8-bar F#m modern hero esports theme: F#m -> D -> E -> C#7 -> F#m -> D -> Bm -> C#7)
+  const SHONEN_ROOTS = [42, 38, 40, 37, 42, 38, 35, 37];
+  const SHONEN_MINOR = [true, false, false, false, true, false, true, false];
+  // Clean driving syncopated 8th/accent bass groove (lets melody & kick breathe cleanly!)
+  const SHONEN_BASS_OFFSETS = [
+    0, -1, 12, -1,  0, -1, 7, -1,  0, -1, 12, -1,  7, -1, 10, -1
+  ];
+  const SHONEN_CLIMAX_BASS = [
+    0, -1, 12, 0,  7, -1, 12, -1,  0, -1, 12, 7,  10, -1, 12, -1
+  ];
+
+  // Catchy Heroic Shonen Anime Opening Riff (syncopated soaring hook + high octave chorus!)
+  const SHONEN_MELODY = {
+    // Bar 0 (F#m): Instant singable hero motif
+    0:  { m: 78, d: 2.2 },
+    2:  { m: 81, d: 1.8 },
+    4:  { m: 83, d: 1.8 },
+    6:  { m: 85, d: 3.8, slide: 83 },
+    10: { m: 83, d: 1.8 },
+    12: { m: 81, d: 1.8 },
+    14: { m: 83, d: 1.9 },
+    // Bar 1 (D): Uplifting royal-road leap
+    16: { m: 81, d: 2.6 },
+    19: { m: 78, d: 1.9 },
+    21: { m: 81, d: 1.1 },
+    22: { m: 86, d: 3.8, slide: 85 },
+    26: { m: 85, d: 1.9 },
+    28: { m: 81, d: 1.9 },
+    30: { m: 83, d: 1.9 },
+    // Bar 2 (E): Triumphant soaring climb
+    32: { m: 83, d: 2.6 },
+    35: { m: 80, d: 1.9 },
+    38: { m: 83, d: 1.9 },
+    40: { m: 88, d: 3.9, slide: 86 },
+    44: { m: 86, d: 1.9 },
+    46: { m: 85, d: 1.9 },
+    // Bar 3 (C#7): Catchy turnaround into chorus
+    48: { m: 85, d: 2.2 },
+    50: { m: 83, d: 1.8 },
+    52: { m: 80, d: 1.9 },
+    54: { m: 83, d: 1.9 },
+    56: { m: 85, d: 1.8 },
+    58: { m: 88, d: 1.8 },
+    60: { m: 89, d: 3.6, slide: 88 },
+    // Bar 4 (F#m): Soaring octave chorus
+    64: { m: 90, d: 2.8, slide: 88 },
+    67: { m: 88, d: 2.1 },
+    70: { m: 85, d: 1.9 },
+    72: { m: 90, d: 3.8, slide: 88 },
+    76: { m: 88, d: 1.9 },
+    78: { m: 85, d: 1.9 },
+    // Bar 5 (D): Singable heroic chorus melody
+    80: { m: 86, d: 2.8 },
+    83: { m: 85, d: 2.1 },
+    86: { m: 81, d: 1.9 },
+    88: { m: 86, d: 2.6 },
+    91: { m: 88, d: 2.2 },
+    94: { m: 90, d: 1.9 },
+    // Bar 6 (Bm): Passionate bridge climb
+    96:  { m: 88, d: 2.6 },
+    99:  { m: 86, d: 2.1 },
+    102: { m: 83, d: 1.9 },
+    104: { m: 85, d: 1.9 },
+    106: { m: 86, d: 1.9 },
+    108: { m: 88, d: 1.9 },
+    110: { m: 90, d: 1.9 },
+    // Bar 7 (C#7): Crisp heroic turnaround
+    112: { m: 89, d: 2.6, slide: 88 },
+    115: { m: 85, d: 2.1 },
+    118: { m: 80, d: 1.8 },
+    120: { m: 85, d: 1.7 },
+    122: { m: 88, d: 1.7 },
+    124: { m: 89, d: 1.8 },
+    126: { m: 92, d: 2.0, slide: 90 }
+  };
+
+  function scheduleShonenBattleStep(c, step, t, stepDur, intense = false) {
+    const s = step % 128;
+    const bar = Math.floor(s / 16);
+    const beat16 = s % 16;
+    const shift = intense ? CLIMAX_SEMITONES : 0;
+    const root = SHONEN_ROOTS[bar] + shift;
+    const isMinor = SHONEN_MINOR[bar];
+
+    // 1) Clean Punchy Driving Bass (sine sub + warm upper triangle pluck)
+    const offsets = intense ? SHONEN_CLIMAX_BASS : SHONEN_BASS_OFFSETS;
+    const bOff = offsets[beat16];
+    if (bOff >= 0) {
+      const isAccent = bOff >= 12 || beat16 === 6 || beat16 === 14;
+      bgmRockBass(c, bgmBus, root + bOff, t, stepDur * (isAccent ? 1.35 : 1.75), intense ? 0.29 : 0.26, intense, isAccent);
+    }
+
+    // 2) Warm Clean Chord Comping (rhythmic space, zero noisy 16th-note chug clutter!)
+    if (beat16 === 0 || beat16 === 6 || (beat16 === 12 && bar % 2 === 1)) {
+      bgmPowerChord(c, bgmBus, root + 12, t, stepDur * (beat16 === 0 ? 3.0 : 2.0), intense ? 0.16 : 0.14, false);
+    }
+
+    // 3) Silky Hero Synth Pad Swell on phrase starts
+    if (beat16 === 0 && (bar === 0 || bar === 2 || bar === 4 || bar === 6)) {
+      const third = isMinor ? 3 : 4;
+      bgmAnimeBrass(c, bgmBus, [root + 24, root + 24 + third, root + 31], t, stepDur * 4.4, intense ? 0.14 : 0.11);
+    }
+
+    // 4) Clean Silky Hero Lead Melody (front-and-center, crystal clear on phone speakers!)
+    const mel = SHONEN_MELODY[s];
+    if (mel) {
+      const slideMidi = mel.slide ? mel.slide + shift : null;
+      bgmGuitarLead(c, bgmBus, mel.m + shift, t, stepDur * mel.d, intense ? 0.24 : 0.21, intense, slideMidi);
+      if (beat16 === 0 || beat16 === 6) {
+        bgmLoungePluck(c, bgmBus, mel.m + shift, t, stepDur * Math.min(mel.d, 1.8), 0.085);
+      }
+    }
+
+    // 5) Clean Dry Studio Drum Kit (punchy kick + dry crisp snare + melodic tom fills!)
+    const kickHit = beat16 === 0 || beat16 === 6 || beat16 === 8 || (beat16 === 10 && bar % 2 === 1) || (intense && beat16 === 14);
+    if (kickHit) {
+      bgmKick(c, bgmBus, t, (beat16 === 0 || beat16 === 8) ? 0.38 : 0.28, true);
+    }
+    const isFillBar = (bar === 3 || bar === 7);
+    if (!isFillBar || beat16 < 12) {
+      if (beat16 === 4 || beat16 === 12) {
+        bgmSnare(c, bgmBus, t, intense ? 0.25 : 0.22, false);
+      }
+    }
+    if (bar === 3) {
+      if (beat16 === 12) bgmSnare(c, bgmBus, t, 0.23, false);
+      if (beat16 === 13) bgmTom(c, bgmBus, t, 'hi', 0.22);
+      if (beat16 === 14) bgmTom(c, bgmBus, t, 'mid', 0.23);
+      if (beat16 === 15) bgmTom(c, bgmBus, t, 'low', 0.25);
+    } else if (bar === 7) {
+      if (beat16 === 11) bgmSnare(c, bgmBus, t, 0.22, false);
+      if (beat16 === 12) bgmTom(c, bgmBus, t, 'hi', 0.22);
+      if (beat16 === 13) bgmTom(c, bgmBus, t, 'mid', 0.23);
+      if (beat16 === 14) bgmTom(c, bgmBus, t, 'low', 0.25);
+      if (beat16 === 15) bgmSnare(c, bgmBus, t, 0.25, false);
+    }
+    if (beat16 === 0 && (bar === 0 || bar === 4)) {
+      bgmCrash(c, bgmBus, t, intense ? 0.095 : 0.080);
+    }
+    if (beat16 % 2 === 0) {
+      const open = beat16 === 14;
+      bgmHat(c, bgmBus, t, open ? 0.068 : 0.044, open);
+    }
+  }
+
+  // =======================================================================
+  // TRACK 2: HYPER CYBER SYNTHWAVE ('cyber')
+  // Smooth Neon Synthwave (138 -> 150 BPM) + Night-City Cyber Lobby (112 BPM)
+  // =======================================================================
+  const CYBER_LOBBY_BPM = 112;
+  const CYBER_BATTLE_BPM = 138;
+  const CYBER_CLIMAX_BPM = 150;
+
+  const CYBER_LOBBY_CHORDS = [
+    [57, 60, 64, 67, 71], // Bar 0: Am9
+    [53, 57, 60, 64, 67], // Bar 1: Fmaj9
+    [55, 59, 62, 64, 69], // Bar 2: G6/9
+    [52, 55, 59, 62, 67]  // Bar 3: Em9
+  ];
+  const CYBER_LOBBY_ROOTS = [45, 41, 43, 40];
+  const CYBER_LOBBY_MELODY = {
+    0:  { m: 76, d: 2.6 }, 4:  { m: 79, d: 2.2 }, 8:  { m: 81, d: 3.4 }, 14: { m: 79, d: 1.8 },
+    16: { m: 76, d: 2.4 }, 20: { m: 72, d: 2.2 }, 24: { m: 76, d: 3.6 }, 30: { m: 79, d: 1.8 },
+    32: { m: 79, d: 2.6 }, 36: { m: 83, d: 2.2 }, 40: { m: 81, d: 3.4 }, 46: { m: 79, d: 1.8 },
+    48: { m: 76, d: 2.6 }, 52: { m: 74, d: 2.2 }, 56: { m: 76, d: 3.8 }, 62: { m: 79, d: 1.8 }
+  };
+
+  function scheduleCyberLobbyStep(c, step, t, stepDur) {
+    const s = step % 64;
+    const bar = Math.floor(s / 16);
+    const beat16 = s % 16;
+    const root = CYBER_LOBBY_ROOTS[bar];
+    const chord = CYBER_LOBBY_CHORDS[bar];
+
+    if (beat16 === 0) {
+      bgmEPianoChord(c, bgmBus, chord.slice(0, 4), t, stepDur * 9.0, 0.19);
+    }
+    if (beat16 % 2 === 0) {
+      const oct = (beat16 === 6 || beat16 === 14) ? 12 : 0;
+      bgmCyberBass(c, bgmBus, root + oct, t, stepDur * 1.65, beat16 === 0 ? 0.27 : 0.21, beat16 === 0 || oct > 0);
+    }
+    const arpIdx = beat16 % 4;
+    if (beat16 % 4 === 2) {
+      bgmCyberArp(c, bgmBus, chord[arpIdx] + 12, t, stepDur * 1.4, 0.085);
+    }
+    const mel = CYBER_LOBBY_MELODY[s];
+    if (mel) {
+      bgmLoungePluck(c, bgmBus, mel.m, t, stepDur * mel.d, 0.16);
+    }
+    if (beat16 === 0 || beat16 === 8) {
+      bgmKick(c, bgmBus, t, 0.34, false);
+    }
+    if (beat16 === 4 || beat16 === 12) {
+      bgmSnare(c, bgmBus, t, 0.20, true);
+    }
+    if (bar === 3 && (beat16 === 14 || beat16 === 15)) {
+      bgmTom(c, bgmBus, t, beat16 === 14 ? 'hi' : 'low', 0.19, true);
+    }
+    if (beat16 % 4 === 2) {
+      bgmHat(c, bgmBus, t, 0.048, beat16 === 14);
+    }
+  }
+
+  // Cyber Battle (8-bar Am sleek synthwave: Am -> F -> G -> Em -> Am -> F -> Dm -> E7)
+  const CYBER_ROOTS = [45, 41, 43, 40, 45, 41, 38, 40];
+  const CYBER_MINOR = [true, false, false, true, true, false, true, false];
+  const CYBER_ARP_PATTERN = [0, 7, 12, 7, 15, 12, 7, 12];
+  const CYBER_MELODY = {
+    0:  { m: 81, d: 3.4 }, 4:  { m: 79, d: 1.9 }, 6:  { m: 76, d: 2.2 }, 8:  { m: 81, d: 2.6, slide: 79 }, 12: { m: 84, d: 2.0 }, 14: { m: 83, d: 1.9 },
+    16: { m: 81, d: 3.4 }, 20: { m: 76, d: 2.2 }, 24: { m: 84, d: 3.8, slide: 81 }, 28: { m: 83, d: 1.9 }, 30: { m: 81, d: 1.9 },
+    32: { m: 79, d: 3.2 }, 36: { m: 83, d: 2.2 }, 40: { m: 86, d: 3.8, slide: 83 }, 44: { m: 84, d: 1.9 }, 46: { m: 83, d: 1.9 },
+    48: { m: 83, d: 2.8 }, 52: { m: 79, d: 2.0 }, 54: { m: 76, d: 2.0 }, 56: { m: 79, d: 2.0 }, 58: { m: 83, d: 2.0 }, 60: { m: 88, d: 3.6, slide: 86 },
+    64: { m: 88, d: 3.4, slide: 86 }, 68: { m: 84, d: 2.0 }, 70: { m: 81, d: 2.0 }, 72: { m: 88, d: 3.8, slide: 84 }, 76: { m: 86, d: 1.9 }, 78: { m: 84, d: 1.9 },
+    80: { m: 84, d: 3.2 }, 84: { m: 81, d: 2.2 }, 88: { m: 86, d: 2.6 }, 91: { m: 88, d: 2.2 }, 94: { m: 84, d: 1.9 },
+    96: { m: 86, d: 3.2 }, 100:{ m: 81, d: 2.2 }, 104:{ m: 86, d: 2.0 }, 106:{ m: 88, d: 2.0 }, 108:{ m: 89, d: 2.0 }, 110:{ m: 88, d: 1.9 },
+    112:{ m: 88, d: 2.8, slide: 86 }, 116:{ m: 83, d: 2.0 }, 118:{ m: 80, d: 2.0 }, 120:{ m: 83, d: 1.8 }, 122:{ m: 88, d: 1.8 }, 124:{ m: 92, d: 2.0 }, 126:{ m: 88, d: 1.9 }
+  };
+
+  function scheduleCyberBattleStep(c, step, t, stepDur, intense = false) {
+    const s = step % 128;
+    const bar = Math.floor(s / 16);
+    const beat16 = s % 16;
+    const shift = intense ? CLIMAX_SEMITONES : 0;
+    const root = CYBER_ROOTS[bar] + shift;
+    const isMinor = CYBER_MINOR[bar];
+    const third = isMinor ? 3 : 4;
+
+    // 1) Clean Pumping 8th-note Synthwave Bass (syncopated lift in Climax, zero buzz!)
+    if (beat16 % 2 === 0 || (intense && (beat16 === 7 || beat16 === 15))) {
+      const bassOct = (beat16 % 4 === 2) ? 12 : 0;
+      const bassAccent = beat16 === 0 || beat16 === 6 || beat16 === 10 || beat16 === 14;
+      bgmCyberBass(c, bgmBus, root + bassOct, t, stepDur * 1.45, intense ? 0.28 : 0.25, bassAccent);
+    }
+
+    // 2) Warm Smooth Neon Pad on bar downbeats
+    if (beat16 === 0) {
+      bgmAnimeBrass(c, bgmBus, [root + 12, root + 12 + third, root + 19], t, stepDur * 6.5, intense ? 0.14 : 0.11);
+    }
+
+    // 3) Clean Glassy 8th-Note Cyber Arpeggio Sparkle
+    if (beat16 % 2 === 0) {
+      let arpOff = CYBER_ARP_PATTERN[(beat16 >> 1) % 8];
+      if (arpOff === 15 && !isMinor) arpOff = 16;
+      bgmCyberArp(c, bgmBus, root + 24 + arpOff, t, stepDur * 1.35, intense ? 0.095 : 0.075);
+    }
+
+    // 4) Silky Neon Synthwave Lead Melody
+    const mel = CYBER_MELODY[s];
+    if (mel) {
+      const slideMidi = mel.slide ? mel.slide + shift : null;
+      bgmCyberLead(c, bgmBus, mel.m + shift, t, stepDur * mel.d, intense ? 0.23 : 0.20, intense, slideMidi);
+    }
+
+    // 5) Clean Punchy Electronic Drums + Melodic Synth-Tom Fills
+    const kickHit = beat16 % 4 === 0 || (intense && beat16 === 14);
+    if (kickHit) {
+      bgmKick(c, bgmBus, t, beat16 % 4 === 0 ? 0.38 : 0.28, true);
+    }
+    if (beat16 === 4 || beat16 === 12) {
+      bgmSnare(c, bgmBus, t, intense ? 0.25 : 0.22, false);
+    }
+    if (bar === 3 && beat16 >= 13) {
+      bgmTom(c, bgmBus, t, beat16 === 13 ? 'hi' : beat16 === 14 ? 'mid' : 'low', 0.22, true);
+    } else if (bar === 7 && beat16 >= 12) {
+      const pitch = beat16 === 12 ? 'hi' : beat16 === 13 ? 'hi' : beat16 === 14 ? 'mid' : 'low';
+      bgmTom(c, bgmBus, t, pitch, 0.24, true);
+    }
+    if (beat16 === 0 && (bar === 0 || bar === 4)) {
+      bgmCrash(c, bgmBus, t, intense ? 0.090 : 0.075);
+    }
+    if (beat16 % 2 === 0) {
+      const open = beat16 === 2 || beat16 === 10 || beat16 === 14;
+      bgmHat(c, bgmBus, t, open ? 0.062 : 0.040, open);
+    }
+  }
+
+  // =======================================================================
+  // TRACK 3: CLASSIC GETAMPED ARCADE ('arcade')
+  // Clean 148 -> 162 BPM Modern Arcade Theme + 108 BPM Slick Esports Lobby
+  // =======================================================================
   const LOBBY_BPM = 108;
   const LOBBY_CHORDS = [
     [55, 58, 62, 65, 69], // Bar 0: Gm9
@@ -1406,17 +1890,12 @@ const createAudioEngine = () => {
     [50, 54, 58, 60, 65]  // Bar 3b: D7#5#9 sleek turnaround
   ];
   const LOBBY_BASS = [
-    // Bar 0 (G)
     43, 0, 0, 0,  0, 0, 43, 0,  0, 0, 46, 0,  43, 0, 41, 0,
-    // Bar 1 (Eb)
     39, 0, 0, 0,  0, 0, 39, 0,  0, 0, 43, 0,  46, 0, 43, 0,
-    // Bar 2 (C)
     36, 0, 0, 0,  0, 0, 36, 0,  0, 0, 43, 0,  39, 0, 41, 0,
-    // Bar 3 (D)
     38, 0, 0, 0,  0, 0, 38, 0,  38, 0, 45, 0,  42, 0, 45, 0
   ];
   const LOBBY_MELODY = {
-    // Spacious, classy esports synth-bell motif
     2: { m: 74, d: 2.6 }, 6: { m: 77, d: 2.2 }, 10: { m: 79, d: 3.4 },
     18: { m: 77, d: 2.2 }, 22: { m: 74, d: 2.2 }, 26: { m: 70, d: 3.8 },
     34: { m: 72, d: 2.4 }, 38: { m: 74, d: 2.2 }, 42: { m: 79, d: 3.2 }, 46: { m: 77, d: 2.0 },
@@ -1427,132 +1906,63 @@ const createAudioEngine = () => {
     const s = step % 64;
     const bar = Math.floor(s / 16);
     const beat16 = s % 16;
-    // Crisp modern micro-pocket swing (subtle 7% groove)
     const t = beat16 % 2 === 1 ? t0 + stepDur * 0.07 : t0;
 
-    // Warm Rhodes-style esports chord comping
     const chord = (bar === 3 && beat16 >= 8) ? LOBBY_CHORDS[4] : LOBBY_CHORDS[bar];
     if (beat16 === 0) {
-      bgmEPianoChord(c, bgmBus, chord, t, stepDur * 5.8, 0.052);
+      bgmEPianoChord(c, bgmBus, chord, t, stepDur * 5.8, 0.22);
     } else if (beat16 === 6) {
-      bgmEPianoChord(c, bgmBus, chord, t, stepDur * 3.2, 0.036);
+      bgmEPianoChord(c, bgmBus, chord, t, stepDur * 3.2, 0.15);
     } else if (beat16 === 8 && bar === 3) {
-      bgmEPianoChord(c, bgmBus, LOBBY_CHORDS[4], t, stepDur * 4.8, 0.048);
+      bgmEPianoChord(c, bgmBus, LOBBY_CHORDS[4], t, stepDur * 4.8, 0.20);
     } else if (beat16 === 10 && bar !== 3) {
-      bgmEPianoChord(c, bgmBus, chord, t, stepDur * 2.4, 0.030);
+      bgmEPianoChord(c, bgmBus, chord, t, stepDur * 2.4, 0.13);
     }
 
-    // Deep modern esports sub-bass
     const bassNote = LOBBY_BASS[s];
     if (bassNote) {
       const durMult = beat16 === 0 ? 4.8 : (beat16 === 6 ? 3.2 : 1.9);
       const slideFrom = (beat16 === 10 && bar === 1) ? 39 : null;
-      bgmEsportsBass(c, bgmBus, bassNote, t, stepDur * durMult, beat16 === 0 ? 0.074 : 0.062, slideFrom);
+      bgmEsportsBass(c, bgmBus, bassNote, t, stepDur * durMult, beat16 === 0 ? 0.30 : 0.24, slideFrom);
     }
 
-    // Classy spacious synth-bell top-line hook
     const mel = LOBBY_MELODY[s];
     if (mel) {
-      bgmLoungePluck(c, bgmBus, mel.m, t, stepDur * mel.d, 0.028);
+      bgmLoungePluck(c, bgmBus, mel.m, t, stepDur * mel.d, 0.15);
     }
 
-    // Modern mobile esports drum groove (punchy electronic kick + crisp rim/clap + rolling hi-hats!)
-    if (beat16 === 0 || beat16 === 6 || (beat16 === 10 && bar % 2 === 0) || (beat16 === 14 && bar === 3)) {
-      bgmKick(c, bgmBus, t, beat16 === 0 ? 0.088 : 0.064, false);
+    if (beat16 === 0 || beat16 === 6 || (beat16 === 10 && bar % 2 === 0)) {
+      bgmKick(c, bgmBus, t, beat16 === 0 ? 0.34 : 0.24, false);
     }
     if (beat16 === 4 || beat16 === 12) {
-      bgmSnare(c, bgmBus, t, 0.050, true);
+      bgmSnare(c, bgmBus, t, 0.20, true);
     }
-    // Crisp 16th-note esports hi-hat groove with signature 32nd-note trap/esports rolls!
-    if ((bar === 1 || bar === 3) && (beat16 === 14 || beat16 === 15)) {
-      bgmHat(c, bgmBus, t, 0.020, false);
-      bgmHat(c, bgmBus, t + stepDur * 0.5, 0.015, false);
-    } else if (beat16 === 14 && (bar === 0 || bar === 2)) {
-      bgmHat(c, bgmBus, t, 0.024, true);
-    } else if (beat16 % 2 === 0) {
-      bgmHat(c, bgmBus, t, beat16 % 4 === 0 ? 0.021 : 0.014, false);
-    } else if (beat16 === 3 || beat16 === 7 || beat16 === 11) {
-      bgmHat(c, bgmBus, t, 0.011, false);
+    if (beat16 % 4 === 2) {
+      bgmHat(c, bgmBus, t, 0.050, beat16 === 14 && (bar === 0 || bar === 2));
     }
   }
 
-  // BATTLE: 148 BPM High-Energy GetAmped Arcade Rock -> 162 BPM (+2 semitones) Climax!
   const BATTLE_BPM = 148;
-  const CLIMAX_BPM = 162; // +14 BPM
-  const CLIMAX_SEMITONES = 2; // +2 semitones (Em -> F#m)
+  const CLIMAX_BPM = 162;
 
   const BATTLE_ROOTS = [40, 36, 38, 35, 40, 36, 45, 47]; // Em, C, D, Bm, Em, C, Am, B7
   const BATTLE_MINOR = [true, false, false, true, true, false, true, false];
-  // Driving slap-bass groove (12 = octave pop!)
   const BATTLE_BASS_OFFSETS = [
-    0, -1, 12, -1,  0, 0, 12, -1,  0, -1, 12, 0,  7, -1, 10, 12
+    0, -1, 12, -1,  0, -1, 12, -1,  0, -1, 12, -1,  7, -1, 10, -1
   ];
   const CLIMAX_BASS_OFFSETS = [
-    0, 12, 0, 12,  0, 0, 12, 7,  0, 12, 0, 12,  7, 10, 12, 14
+    0, -1, 12, 0,  0, -1, 12, 7,  0, -1, 12, -1,  7, 10, 12, -1
   ];
 
-  // Heroic GetAmped-style Arcade Rock Lead Guitar Melody Hooks (syncopated phrasing, bends & sustained holds!)
   const BATTLE_MELODY = {
-    // Bar 0 (Em): Instant singable heroic rock guitar hook
-    0:  { m: 76, d: 2.8 },
-    3:  { m: 79, d: 1.9 },
-    5:  { m: 81, d: 1.1 },
-    6:  { m: 83, d: 3.9, slide: 81 }, // Soaring B5 bend hold + vibrato!
-    10: { m: 81, d: 1.9 },
-    12: { m: 79, d: 1.9 },
-    14: { m: 81, d: 1.9 },
-    // Bar 1 (C): Heroic call-and-response leap
-    16: { m: 79, d: 2.8 },
-    19: { m: 76, d: 2.2 },
-    22: { m: 79, d: 1.9 },
-    24: { m: 84, d: 3.9, slide: 83 }, // Bright C6 rock anthem hold!
-    28: { m: 83, d: 1.9 },
-    30: { m: 79, d: 1.9 },
-    // Bar 2 (D): Triumphant climbing riff
-    32: { m: 81, d: 2.8 },
-    35: { m: 78, d: 2.2 },
-    38: { m: 81, d: 1.9 },
-    40: { m: 86, d: 3.9, slide: 84 }, // Soaring D6 climb!
-    44: { m: 84, d: 1.9 },
-    46: { m: 83, d: 1.9 },
-    // Bar 3 (Bm -> B7): Fiery shred turnaround into chorus
-    48: { m: 83, d: 2.8 },
-    51: { m: 81, d: 1.1 },
-    52: { m: 79, d: 1.9 },
-    54: { m: 78, d: 1.9 },
-    56: { m: 79, d: 1.9 },
-    58: { m: 81, d: 1.9 },
-    60: { m: 83, d: 3.9, slide: 81 },
-    // Bar 4 (Em): High-octane octave chorus blast!
-    64: { m: 88, d: 2.8, slide: 86 },
-    67: { m: 86, d: 2.2 },
-    70: { m: 83, d: 1.9 },
-    72: { m: 88, d: 3.9, slide: 86 },
-    76: { m: 86, d: 1.9 },
-    78: { m: 83, d: 1.9 },
-    // Bar 5 (C): Syncopated arcade rock hook
-    80: { m: 84, d: 2.8 },
-    83: { m: 83, d: 2.2 },
-    86: { m: 79, d: 1.9 },
-    88: { m: 84, d: 2.8 },
-    91: { m: 86, d: 2.2 },
-    94: { m: 88, d: 1.9 },
-    // Bar 6 (Am): Dramatic heroic ascent
-    96:  { m: 88, d: 2.8 },
-    99:  { m: 84, d: 2.2 },
-    102: { m: 81, d: 1.9 },
-    104: { m: 84, d: 1.9 },
-    106: { m: 86, d: 1.9 },
-    108: { m: 88, d: 1.9 },
-    110: { m: 86, d: 1.9 },
-    // Bar 7 (B7): Electric harmonic-minor shred turnaround!
-    112: { m: 87, d: 2.8, slide: 86 },
-    115: { m: 83, d: 2.2 },
-    118: { m: 78, d: 1.9 },
-    120: { m: 83, d: 1.7 },
-    122: { m: 87, d: 1.7 },
-    124: { m: 90, d: 1.9 },
-    126: { m: 87, d: 1.9 }
+    0:  { m: 76, d: 2.8 }, 3:  { m: 79, d: 1.9 }, 5:  { m: 81, d: 1.1 }, 6:  { m: 83, d: 3.9, slide: 81 }, 10: { m: 81, d: 1.9 }, 12: { m: 79, d: 1.9 }, 14: { m: 81, d: 1.9 },
+    16: { m: 79, d: 2.8 }, 19: { m: 76, d: 2.2 }, 22: { m: 79, d: 1.9 }, 24: { m: 84, d: 3.9, slide: 83 }, 28: { m: 83, d: 1.9 }, 30: { m: 79, d: 1.9 },
+    32: { m: 81, d: 2.8 }, 35: { m: 78, d: 2.2 }, 38: { m: 81, d: 1.9 }, 40: { m: 86, d: 3.9, slide: 84 }, 44: { m: 84, d: 1.9 }, 46: { m: 83, d: 1.9 },
+    48: { m: 83, d: 2.8 }, 51: { m: 81, d: 1.1 }, 52: { m: 79, d: 1.9 }, 54: { m: 78, d: 1.9 }, 56: { m: 79, d: 1.9 }, 58: { m: 81, d: 1.9 }, 60: { m: 83, d: 3.9, slide: 81 },
+    64: { m: 88, d: 2.8, slide: 86 }, 67: { m: 86, d: 2.2 }, 70: { m: 83, d: 1.9 }, 72: { m: 88, d: 3.9, slide: 86 }, 76: { m: 86, d: 1.9 }, 78: { m: 83, d: 1.9 },
+    80: { m: 84, d: 2.8 }, 83: { m: 83, d: 2.2 }, 86: { m: 79, d: 1.9 }, 88: { m: 84, d: 2.8 }, 91: { m: 86, d: 2.2 }, 94: { m: 88, d: 1.9 },
+    96: { m: 88, d: 2.8 }, 99: { m: 84, d: 2.2 }, 102:{ m: 81, d: 1.9 }, 104:{ m: 84, d: 1.9 }, 106:{ m: 86, d: 1.9 }, 108:{ m: 88, d: 1.9 }, 110:{ m: 86, d: 1.9 },
+    112:{ m: 87, d: 2.8, slide: 86 }, 115:{ m: 83, d: 2.2 }, 118:{ m: 78, d: 1.9 }, 120:{ m: 83, d: 1.7 }, 122:{ m: 87, d: 1.7 }, 124:{ m: 90, d: 1.9 }, 126:{ m: 87, d: 1.9 }
   };
 
   function scheduleBattleStep(c, step, t, stepDur, intense = false) {
@@ -1563,89 +1973,57 @@ const createAudioEngine = () => {
     const root = BATTLE_ROOTS[bar] + shift;
     const isMinor = BATTLE_MINOR[bar];
 
-    // 1) Driving Punchy Slap-Bass (snappy octave pops on offbeats + relentless 16ths in Climax!)
     const offsets = intense ? CLIMAX_BASS_OFFSETS : BATTLE_BASS_OFFSETS;
     const bOff = offsets[beat16];
     if (bOff >= 0) {
-      const isSlapPop = bOff >= 12 || beat16 === 6 || beat16 === 14;
-      const noteDur = intense ? stepDur * 0.95 : stepDur * (isSlapPop ? 1.1 : 1.5);
-      bgmRockBass(c, bgmBus, root + bOff, t, noteDur, intense ? 0.078 : 0.072, intense, isSlapPop);
+      const isAccent = bOff >= 12 || beat16 === 6 || beat16 === 14;
+      bgmRockBass(c, bgmBus, root + bOff, t, stepDur * (isAccent ? 1.35 : 1.75), intense ? 0.29 : 0.26, intense, isAccent);
     }
 
-    // 2) Overdriven Arcade Rock Power-Chord Rhythm Guitar (open crashes + palm-muted chugs!)
-    const openChordHit = beat16 === 0 || beat16 === 6 || (beat16 === 12 && bar % 2 === 1);
-    const palmChugHit = beat16 === 2 || beat16 === 3 || beat16 === 8 || beat16 === 10 || (intense && (beat16 === 14 || beat16 === 15));
-    if (openChordHit) {
-      bgmPowerChord(
-        c, bgmBus, root + 12, t,
-        stepDur * (beat16 === 0 ? 3.1 : 1.9),
-        intense ? 0.048 : 0.042,
-        false
-      );
-    } else if (palmChugHit) {
-      bgmPowerChord(
-        c, bgmBus, root + 12, t,
-        stepDur * 0.85,
-        intense ? 0.032 : 0.026,
-        true
-      );
+    if (beat16 === 0 || beat16 === 6 || (beat16 === 12 && bar % 2 === 1)) {
+      bgmPowerChord(c, bgmBus, root + 12, t, stepDur * (beat16 === 0 ? 3.0 : 2.0), intense ? 0.16 : 0.14, false);
     }
 
-    // 3) Overdriven Arcade Rock Lead Guitar Melody (+2 semitones & climax harmony in Final 30s!)
     const mel = BATTLE_MELODY[s];
     if (mel) {
       const slideMidi = mel.slide ? mel.slide + shift : null;
-      bgmGuitarLead(
-        c, bgmBus, mel.m + shift, t,
-        stepDur * mel.d,
-        intense ? 0.056 : 0.050,
-        intense,
-        slideMidi
-      );
+      bgmGuitarLead(c, bgmBus, mel.m + shift, t, stepDur * mel.d, intense ? 0.24 : 0.21, intense, slideMidi);
     } else if (intense && (beat16 === 11 || beat16 === 15) && bar % 2 === 1) {
-      // Extra climax off-beat arcade synth spark
-      bgmLoungePluck(c, bgmBus, root + 36 + (isMinor ? 3 : 4), t, stepDur * 1.0, 0.022);
+      bgmLoungePluck(c, bgmBus, root + 36 + (isMinor ? 3 : 4), t, stepDur * 1.1, 0.085);
     }
 
-    // 4) Punchy Arcade Rock Drum Kit (heavy double-kick + cracking snare + fills!)
-    const kickHit = beat16 === 0 || beat16 === 3 || beat16 === 6 || beat16 === 8 || beat16 === 10 || (intense && (beat16 === 14 || (bar % 2 === 1 && beat16 === 11)));
+    const kickHit = beat16 === 0 || beat16 === 6 || beat16 === 8 || (beat16 === 10 && bar % 2 === 1) || (intense && beat16 === 14);
     if (kickHit) {
-      bgmKick(c, bgmBus, t, beat16 === 0 || beat16 === 8 ? 0.105 : 0.078, true);
+      bgmKick(c, bgmBus, t, beat16 === 0 || beat16 === 8 ? 0.38 : 0.28, true);
     }
     if (beat16 === 4 || beat16 === 12) {
-      bgmSnare(c, bgmBus, t, intense ? 0.082 : 0.076, false);
+      bgmSnare(c, bgmBus, t, intense ? 0.25 : 0.22, false);
     }
-    // Energetic rock drum fills at end of Bar 3 & Bar 7
-    if ((bar === 3 && beat16 >= 13) || (bar === 7 && (beat16 === 11 || beat16 >= 13))) {
-      bgmSnare(c, bgmBus, t, 0.066, false);
+    if (bar === 3 && beat16 >= 13) {
+      bgmTom(c, bgmBus, t, beat16 === 13 ? 'hi' : beat16 === 14 ? 'mid' : 'low', 0.22);
+    } else if (bar === 7 && (beat16 === 11 || beat16 >= 13)) {
+      if (beat16 === 11) bgmSnare(c, bgmBus, t, 0.22, false);
+      else bgmTom(c, bgmBus, t, beat16 === 13 ? 'hi' : beat16 === 14 ? 'mid' : 'low', 0.24);
     }
-    // Crash cymbals on Bar 0 & Bar 4 (plus Bar 2/6 in Climax)
-    if (beat16 === 0 && (bar === 0 || bar === 4 || (intense && (bar === 2 || bar === 6)))) {
-      bgmCrash(c, bgmBus, t, intense ? 0.044 : 0.036);
+    if (beat16 === 0 && (bar === 0 || bar === 4)) {
+      bgmCrash(c, bgmBus, t, intense ? 0.095 : 0.080);
     }
-    // Hi-hats: driving 8ths normally, relentless 16ths in Climax!
-    if (intense) {
-      const open = beat16 === 14 || (beat16 === 6 && bar % 2 === 1);
-      bgmHat(c, bgmBus, t, open ? 0.030 : (beat16 % 2 === 0 ? 0.022 : 0.014), open);
-    } else if (beat16 % 2 === 0) {
-      const open = (beat16 === 0 && bar % 4 === 0) || beat16 === 14;
-      bgmHat(c, bgmBus, t, open ? 0.028 : 0.019, open);
+    if (beat16 % 2 === 0) {
+      const open = beat16 === 14;
+      bgmHat(c, bgmBus, t, open ? 0.065 : 0.042, open);
     }
   }
 
   function playClimaxShiftStinger() {
     if (!ctx || !bgmEnabled || !bgmBus || bgmVolume <= 0.001) return;
     const t = ctx.currentTime;
-    // Quick exhilarating key-change synth sweep so the player feels Final-30s Climax ignite
-    playNoise({
-      ctx, dest: bgmBus, start: t, dur: 0.24, attack: 0.02,
-      filterType: 'bandpass', cutoff: 900, cutoffEnd: 4800, q: 2.0, vol: 0.055
-    });
-    const notes = [66, 69, 73, 78]; // F#m7 ascending flash
+    // Clean silky ascending harp/synth shimmer into Final-30s Climax (zero harsh noise!)
+    const notes = [66, 69, 73, 78, 81];
     for (let i = 0; i < notes.length; i++) {
       playTone({
-        ctx, dest: bgmBus, start: t + i * 0.032, dur: 0.16, attack: 0.003,
-        type: 'triangle', f1: midiToFreq(notes[i]), vol: 0.035
+        ctx, dest: bgmBus, start: t + i * 0.036, dur: 0.20, attack: 0.005,
+        type: 'triangle', f1: midiToFreq(notes[i]),
+        filterType: 'lowpass', cutoff: 2600, vol: 0.16
       });
     }
   }
@@ -1663,6 +2041,34 @@ const createAudioEngine = () => {
     }
   }
 
+  function getTrackStepDuration(battleMode, intense) {
+    if (currentBgmTrack === 'shonen') {
+      const bpm = !battleMode ? SHONEN_LOBBY_BPM : (intense ? SHONEN_CLIMAX_BPM : SHONEN_BATTLE_BPM);
+      return 60 / bpm / 4;
+    }
+    if (currentBgmTrack === 'cyber') {
+      const bpm = !battleMode ? CYBER_LOBBY_BPM : (intense ? CYBER_CLIMAX_BPM : CYBER_BATTLE_BPM);
+      return 60 / bpm / 4;
+    }
+    const bpm = !battleMode ? LOBBY_BPM : (intense ? CLIMAX_BPM : BATTLE_BPM);
+    return 60 / bpm / 4;
+  }
+
+  function scheduleTrackStep(c, battleMode, step, t, stepDur, intense) {
+    if (currentBgmTrack === 'shonen') {
+      if (battleMode) scheduleShonenBattleStep(c, step, t, stepDur, intense);
+      else scheduleShonenLobbyStep(c, step, t, stepDur);
+      return;
+    }
+    if (currentBgmTrack === 'cyber') {
+      if (battleMode) scheduleCyberBattleStep(c, step, t, stepDur, intense);
+      else scheduleCyberLobbyStep(c, step, t, stepDur);
+      return;
+    }
+    if (battleMode) scheduleBattleStep(c, step, t, stepDur, intense);
+    else scheduleLobbyStep(c, step, t, stepDur);
+  }
+
   function startBgmLoop(mode) {
     stopBgmScheduler(false);
     if (!bgmEnabled || !isLoopingMode(mode)) return;
@@ -1674,8 +2080,9 @@ const createAudioEngine = () => {
     if (bgmBus) {
       bgmBus.gain.cancelScheduledValues(now);
       bgmBus.gain.setValueAtTime(Math.max(0.0001, bgmBus.gain.value), now);
-      bgmBus.gain.linearRampToValueAtTime(bgmVolume, now + 0.14);
+      bgmBus.gain.linearRampToValueAtTime(bgmVolume, now + 0.16);
     }
+    syncBgmModeGain(true);
     if (bgmDuckGain) {
       bgmDuckGain.gain.cancelScheduledValues(now);
       bgmDuckGain.gain.setValueAtTime(1.0, now);
@@ -1694,18 +2101,10 @@ const createAudioEngine = () => {
         bgmNextNoteTime = ctx.currentTime + 0.04;
       }
       while (bgmNextNoteTime < ctx.currentTime + SCHEDULE_AHEAD_S) {
-        if (!battleMode) {
-          const stepDur = 60 / LOBBY_BPM / 4;
-          scheduleLobbyStep(ctx, bgmStep, bgmNextNoteTime, stepDur);
-          bgmNextNoteTime += stepDur;
-        } else {
-          // Seamless live BPM & key shift for Final-30s Climax (148 -> 162 BPM, +2 semitones)
-          const intense = currentBgmMode === 'climax' || bgmIntense;
-          const bpm = intense ? CLIMAX_BPM : BATTLE_BPM;
-          const stepDur = 60 / bpm / 4;
-          scheduleBattleStep(ctx, bgmStep, bgmNextNoteTime, stepDur, intense);
-          bgmNextNoteTime += stepDur;
-        }
+        const intense = battleMode && (currentBgmMode === 'climax' || bgmIntense);
+        const stepDur = getTrackStepDuration(battleMode, intense);
+        scheduleTrackStep(ctx, battleMode, bgmStep, bgmNextNoteTime, stepDur, intense);
+        bgmNextNoteTime += stepDur;
         bgmStep++;
       }
     };
@@ -1714,34 +2113,36 @@ const createAudioEngine = () => {
     bgmTimer = setInterval(tick, LOOKAHEAD_MS);
   }
 
-  // Triumphant arcade victory fanfare (shared synthesizer for BGM victory jingle & SFX victory())
+  // Clean Triumphant Mobile Esports Victory Fanfare (warm brass/bell harmony, zero buzz!)
   function playVictoryFanfare(dest, scale = 1.0) {
     const c = ensureContext();
     if (!c || !dest) return;
     const now = c.currentTime;
-    // Avoid phase-cancelling double trigger if both setBgmMode('victory') and victory() fire on the same frame
     if (now - lastVictoryAt < 0.12) return;
     lastVictoryAt = now;
+
+    // Compensate cleanly when routed through bgmBus (which has bgmModeGain=0.26) vs sfxBus
+    const busScale = dest === bgmBus ? scale * 2.2 : scale * 0.72;
 
     if (dest === bgmBus) {
       bgmBus.gain.cancelScheduledValues(now);
       bgmBus.gain.setValueAtTime(bgmVolume, now);
+      syncBgmModeGain(true);
       if (bgmDuckGain) {
         bgmDuckGain.gain.cancelScheduledValues(now);
         bgmDuckGain.gain.setValueAtTime(1.0, now);
       }
     }
 
-    // Crisp arcade snare roll pickup + punchy kicks
+    // Tight clean drum pickup + warm kicks
     for (let i = 0; i < 4; i++) {
-      bgmSnare(c, dest, now + i * 0.055, (0.048 + i * 0.016) * scale, false);
+      bgmSnare(c, dest, now + i * 0.055, (0.065 + i * 0.018) * busScale, false);
     }
-    bgmKick(c, dest, now + 0.22, 0.145 * scale, true);
-    bgmKick(c, dest, now + 0.78, 0.155 * scale, true);
-    bgmKick(c, dest, now + 0.96, 0.145 * scale, true);
-    bgmKick(c, dest, now + 1.16, 0.19 * scale, true);
+    bgmKick(c, dest, now + 0.22, 0.18 * busScale, true);
+    bgmKick(c, dest, now + 0.78, 0.19 * busScale, true);
+    bgmKick(c, dest, now + 0.96, 0.18 * busScale, true);
+    bgmKick(c, dest, now + 1.16, 0.22 * busScale, true);
 
-    // Warm triumphant bass foundation (C3 -> F2 -> G2 -> C2/C3)
     const bassLine = [
       { m: 48, t: 0.22, d: 0.50 },
       { m: 41, t: 0.78, d: 0.18 },
@@ -1749,10 +2150,10 @@ const createAudioEngine = () => {
       { m: 36, t: 1.16, d: 1.05 }
     ];
     for (const b of bassLine) {
-      bgmRockBass(c, dest, b.m, now + b.t, b.d, 0.072 * scale, false);
+      bgmEsportsBass(c, dest, b.m, now + b.t, b.d, 0.13 * busScale);
     }
 
-    // Heroic melody notes: G4 -> C5 -> E5 -> G5 -> F5 -> G5 -> C6!
+    // Silky heroic melody: G4 -> C5 -> E5 -> G5 -> F5 -> G5 -> C6
     const lead = [
       { m: 67, t: 0.22, d: 0.14 },
       { m: 72, t: 0.36, d: 0.14 },
@@ -1765,20 +2166,20 @@ const createAudioEngine = () => {
     for (const n of lead) {
       const f = midiToFreq(n.m);
       playTone({
-        ctx: c, dest, start: now + n.t, dur: n.d, attack: 0.008, hold: n.d * 0.65,
-        type: 'sawtooth', f1: f, detune: -5,
-        filterType: 'lowpass', cutoff: 4000, cutoffEnd: 1650,
-        vol: 0.078 * scale
+        ctx: c, dest, start: now + n.t, dur: n.d, attack: 0.008, hold: n.d * 0.62,
+        type: 'triangle', f1: f, detune: -4,
+        filterType: 'lowpass', cutoff: 2600, cutoffEnd: 1200,
+        vol: 0.12 * busScale
       });
       playTone({
-        ctx: c, dest, start: now + n.t, dur: n.d, attack: 0.008, hold: n.d * 0.65,
-        type: 'square', f1: f, detune: 5,
-        filterType: 'lowpass', cutoff: 2900, cutoffEnd: 1250,
-        vol: 0.056 * scale
+        ctx: c, dest, start: now + n.t, dur: n.d, attack: 0.010, hold: n.d * 0.55,
+        type: 'sawtooth', f1: f, detune: 4,
+        filterType: 'lowpass', cutoff: 2000, cutoffEnd: 950,
+        vol: 0.040 * busScale
       });
     }
 
-    // Triumphant brass chord progression: C -> F -> G -> Cmaj9!
+    // Warm triumphant chord progression: C -> F -> G -> Cmaj9
     const chords = [
       { notes: [48, 60, 64, 67], t: 0.22, d: 0.52 },
       { notes: [53, 60, 65, 69], t: 0.78, d: 0.18 },
@@ -1786,26 +2187,18 @@ const createAudioEngine = () => {
       { notes: [48, 60, 64, 67, 71, 74], t: 1.16, d: 1.10 }
     ];
     for (const ch of chords) {
-      const v = (0.090 * scale) / Math.sqrt(ch.notes.length);
-      for (let i = 0; i < ch.notes.length; i++) {
-        playTone({
-          ctx: c, dest, start: now + ch.t, dur: ch.d, attack: 0.014, hold: ch.d * 0.62,
-          type: 'sawtooth', f1: midiToFreq(ch.notes[i]), detune: i % 2 ? 5 : -5,
-          filterType: 'lowpass', cutoff: 2800, cutoffEnd: 1050,
-          vol: v
-        });
-      }
+      bgmEPianoChord(c, dest, ch.notes, now + ch.t, ch.d, 0.14 * busScale);
     }
 
-    // Celebratory sparkling bell arpeggio & crash shimmer on final chord
-    const sparkle = [72, 76, 79, 83, 84, 88, 91, 96];
+    // Sparkling crystalline bell arpeggio on final chord
+    const sparkle = [72, 76, 79, 83, 84, 88, 91];
     for (let i = 0; i < sparkle.length; i++) {
       playTone({
-        ctx: c, dest, start: now + 1.18 + i * 0.052, dur: 0.50, attack: 0.004,
-        type: 'sine', f1: midiToFreq(sparkle[i]), vol: 0.050 * scale
+        ctx: c, dest, start: now + 1.18 + i * 0.052, dur: 0.46, attack: 0.005,
+        type: 'sine', f1: midiToFreq(sparkle[i]), vol: 0.068 * busScale
       });
     }
-    bgmCrash(c, dest, now + 1.16, 0.068 * scale);
+    bgmCrash(c, dest, now + 1.16, 0.075 * busScale);
   }
 
   // -----------------------------------------------------------------------
@@ -1839,7 +2232,17 @@ const createAudioEngine = () => {
     get enabled() { return sfxEnabled; },
     get bgm() { return bgmEnabled; },
     get bgmMode() { return currentBgmMode; },
+    get bgmTrack() { return currentBgmTrack; },
+    set bgmTrack(track) { this.setBgmTrack(track); },
     get bgmIntense() { return bgmIntense || currentBgmMode === 'climax'; },
+
+    // Real Mobile Haptics Engine controls (also exported standalone as `haptics`)
+    haptics: hapticsEngine,
+    get hapticsEnabled() { return hapticsEnabled; },
+    set hapticsEnabled(val) { setHapticsEnabledInternal(val); },
+    setHapticsEnabled(bool) { return setHapticsEnabledInternal(bool); },
+    toggleHaptics() { return setHapticsEnabledInternal(!hapticsEnabled); },
+    vibrate(pattern) { return vibrate(pattern); },
 
     unlock,
 
@@ -1885,6 +2288,28 @@ const createAudioEngine = () => {
       return { bgm: bgmVolume, sfx: sfxVolume };
     },
 
+    setBgmTrack(track) {
+      const normalized = String(track || 'shonen').trim().toLowerCase();
+      const next = VALID_BGM_TRACKS.includes(normalized) ? normalized : 'shonen';
+      const changed = currentBgmTrack !== next;
+      currentBgmTrack = next;
+      writeStoredValue(BGM_TRACK_STORAGE_KEY, next);
+      // If a looping BGM is currently playing, snap beat cleanly on track switch
+      if (changed && bgmTimer !== null && bgmEnabled && isLoopingMode(currentBgmMode) && ctx && ctx.state === 'running') {
+        bgmStep = 0;
+        bgmNextNoteTime = ctx.currentTime + 0.04;
+      }
+      return currentBgmTrack;
+    },
+
+    getBgmTrack() {
+      return currentBgmTrack;
+    },
+
+    getBgmTracks() {
+      return VALID_BGM_TRACKS.slice();
+    },
+
     setBgmIntensity(intense) {
       const next = !!intense;
       const wasIntense = bgmIntense || currentBgmMode === 'climax';
@@ -1896,6 +2321,7 @@ const createAudioEngine = () => {
       } else if (!next && currentBgmMode === 'climax') {
         currentBgmMode = 'battle';
       }
+      syncBgmModeGain(false);
       return bgmIntense;
     },
 
@@ -1910,12 +2336,14 @@ const createAudioEngine = () => {
 
       if (valid === 'none') {
         stopBgmScheduler(true);
+        syncBgmModeGain(false);
         return;
       }
 
       if (valid === 'victory') {
         bgmIntense = false;
         stopBgmScheduler(false);
+        syncBgmModeGain(true);
         if (bgmEnabled) {
           const c = ensureContext();
           if (c && bgmBus) playVictoryFanfare(bgmBus, 0.92);
@@ -1930,6 +2358,8 @@ const createAudioEngine = () => {
       } else if (valid === 'battle' && prev === 'climax') {
         bgmIntense = false;
       }
+
+      syncBgmModeGain(false);
 
       // Seamless transition between 'battle' <-> 'climax' without restarting the beat grid!
       if (isBattleFamily(prev) && isBattleFamily(valid) && bgmTimer !== null && bgmEnabled) {
@@ -1960,54 +2390,55 @@ const createAudioEngine = () => {
     },
 
     // =====================================================================
-    // STUDIO-LAYERED + PRE-RENDERED PCM FOLEY COMBAT SFX
+    // STUDIO-LAYERED + PRE-RENDERED PCM FOLEY COMBAT SFX (CLEAN & WARM!)
     // =====================================================================
     hitLight() {
       const c = sfxReady(); if (!c) return;
-      const t = c.currentTime, j = jitter(0.06);
-      // 1) Zero-latency pre-rendered martial-arts WHACK / SLAP sample (playbackRate 0.92..1.08)
-      playSampleBuf(c, lightHitBuf, { start: t, vol: 0.78, rate: 1.0, rateJitter: 0.08 });
-      // 2) Subtle tight arcade chest-snap accent for extra combo clarity on phone speakers
-      playTone({ ctx: c, start: t, dur: 0.055, attack: 0.001, type: 'triangle', f1: 265 * j, f2: 78, vol: 0.14 });
-      vibrate(14);
+      const t = c.currentTime, j = jitter(0.05);
+      // 1) Warm, tight woody/thuddy pre-rendered martial-arts punch
+      playSampleBuf(c, lightHitBuf, { start: t, vol: 0.76, rate: 1.0, rateJitter: 0.06 });
+      // 2) Punchy 95-175Hz body thump accent
+      playTone({ ctx: c, start: t, dur: 0.065, attack: 0.003, type: 'sine', f1: 168 * j, f2: 88, vol: 0.16 });
+      hapticsEngine.hitLight();
     },
 
     hitHeavy() {
       const c = sfxReady(); if (!c) return;
-      const t = c.currentTime, j = jitter(0.05);
-      // 1) Zero-latency pre-rendered KRAK-BOOM heavy smash sample (playbackRate 0.92..1.08)
-      playSampleBuf(c, heavyHitBuf, { start: t, vol: 0.94, rate: 1.0, rateJitter: 0.08 });
-      // 2) Crisp high-energy anime impact ring overtone + subtle kiai effort
+      const t = c.currentTime, j = jitter(0.04);
+      // 1) Deep, clean studio impact slam sample
+      playSampleBuf(c, heavyHitBuf, { start: t, vol: 0.88, rate: 1.0, rateJitter: 0.06 });
+      // 2) Warm tight body punch + subtle clean impact accent (zero screech)
+      playTone({ ctx: c, start: t, dur: 0.09, attack: 0.003, type: 'sine', f1: 145 * j, f2: 64, vol: 0.22 });
       playMetallicRing(c, t, [
-        { f1: 960 * j, f2: 880 * j, d: 0.13, v: 0.095, type: 'triangle' },
-        { f1: 1640 * j, f2: 1480 * j, d: 0.10, v: 0.075, type: 'sine' }
+        { f1: 720 * j, f2: 660 * j, d: 0.11, v: 0.065, type: 'triangle' },
+        { f1: 1180 * j, f2: 1080 * j, d: 0.09, v: 0.048, type: 'sine' }
       ]);
-      layerAutoShout(c, 'light', 0.36, 0.005);
-      vibrate(38);
+      layerAutoShout(c, 'light', 0.30, 0.006);
+      hapticsEngine.hitHeavy();
     },
 
     guard() {
       const c = sfxReady(); if (!c) return;
       const t = c.currentTime, j = jitter(0.04);
-      // 1) Damped, lower-pitched pre-rendered steel/shield block sample (distinct from bright parry!)
+      // 1) Damped, warm steel/shield block sample
       playSampleBuf(c, blockClangBuf, {
-        start: t, vol: 0.62, rate: 0.82, rateJitter: 0.08,
-        filterType: 'lowpass', cutoff: 2100, cutoffEnd: 780, q: 1.1, dur: 0.14
+        start: t, vol: 0.58, rate: 0.84, rateJitter: 0.06,
+        filterType: 'lowpass', cutoff: 1850, cutoffEnd: 720, q: 1.0, dur: 0.13
       });
       // 2) Solid damped guard-stance body knock
-      play808Thump(c, t, { f1: 185 * j, f2: 58, dur: 0.095, vol: 0.24, drive: false });
+      play808Thump(c, t, { f1: 168 * j, f2: 62, dur: 0.095, vol: 0.22, drive: false });
       vibrate(12);
     },
 
     justGuard() {
       const c = sfxReady(); if (!c) return;
       const t = c.currentTime;
-      // 1) Full-brightness pre-rendered steel/energy CLANG-TING parry sample (playbackRate ~1.00..1.14)
-      playSampleBuf(c, blockClangBuf, { start: t, vol: 0.92, rate: 1.06, rateJitter: 0.07 });
-      // 2) Crisp counter punch + heroic rising counter-sparkle chime
-      play808Thump(c, t, { f1: 215, f2: 68, dur: 0.11, vol: 0.22, drive: false });
-      playTone({ ctx: c, start: t + 0.028, dur: 0.26, attack: 0.002, type: 'sine', f1: 2093, f2: 2637, vol: 0.15 });
-      playTone({ ctx: c, start: t + 0.036, dur: 0.22, attack: 0.002, type: 'triangle', f1: 3136, f2: 3520, vol: 0.085 });
+      // 1) Clean resonant bell-steel parry sample
+      playSampleBuf(c, blockClangBuf, { start: t, vol: 0.82, rate: 1.06, rateJitter: 0.05 });
+      // 2) Crisp counter punch + pleasant rising chime (capped <3kHz)
+      play808Thump(c, t, { f1: 195, f2: 72, dur: 0.11, vol: 0.20, drive: false });
+      playTone({ ctx: c, start: t + 0.028, dur: 0.24, attack: 0.004, type: 'sine', f1: 1568, f2: 2093, vol: 0.13 });
+      playTone({ ctx: c, start: t + 0.038, dur: 0.20, attack: 0.004, type: 'triangle', f1: 2349, f2: 2637, vol: 0.075 });
       vibrate([15, 18, 30]);
     },
 
@@ -2015,26 +2446,24 @@ const createAudioEngine = () => {
       const c = sfxReady(); if (!c) return;
       const t = c.currentTime;
       duckBgm(0.55, 0.16, 0.30);
-      // 1) Heavy pre-rendered smash + pitched-down shattering clang
-      playSampleBuf(c, heavyHitBuf, { start: t, vol: 0.85, rate: 0.86, rateJitter: 0.06 });
+      playSampleBuf(c, heavyHitBuf, { start: t, vol: 0.80, rate: 0.88, rateJitter: 0.05 });
       playSampleBuf(c, blockClangBuf, {
-        start: t, vol: 0.52, rate: 0.72, rateJitter: 0.05,
-        filterType: 'bandpass', cutoff: 1450, cutoffEnd: 460, q: 1.2
+        start: t, vol: 0.48, rate: 0.74, rateJitter: 0.04,
+        filterType: 'bandpass', cutoff: 1300, cutoffEnd: 480, q: 1.1
       });
-      // 2) Deep shield-shatter drop + cascading glassy barrier shatter shards
       playTone({
-        ctx: c, start: t, dur: 0.36, attack: 0.002, type: 'sawtooth',
-        f1: 255, f2: 34, filterType: 'lowpass', cutoff: 1550, cutoffEnd: 150, q: 2.2, vol: 0.24
+        ctx: c, start: t, dur: 0.32, attack: 0.004, type: 'triangle',
+        f1: 235, f2: 48, filterType: 'lowpass', cutoff: 1200, cutoffEnd: 160, q: 1.5, vol: 0.22
       });
-      const shards = [2450, 3180, 4120, 5240, 2890, 4680, 5780];
+      const shards = [1680, 2120, 2560, 2940, 1980, 2720];
       for (let i = 0; i < shards.length; i++) {
         playTone({
-          ctx: c, start: t + i * 0.020, dur: 0.15 + Math.random() * 0.08, attack: 0.001,
+          ctx: c, start: t + i * 0.022, dur: 0.14 + Math.random() * 0.06, attack: 0.003,
           type: i % 2 ? 'sine' : 'triangle',
-          f1: shards[i] * jitter(0.06), f2: shards[i] * 0.85, vol: 0.13
+          f1: shards[i] * jitter(0.05), f2: shards[i] * 0.88, vol: 0.095
         });
       }
-      playNoise({ ctx: c, start: t, dur: 0.26, attack: 0.002, filterType: 'highpass', cutoff: 2200, vol: 0.24 });
+      playNoise({ ctx: c, start: t, dur: 0.20, attack: 0.004, warm: true, filterType: 'bandpass', cutoff: 1750, cutoffEnd: 780, q: 1.3, vol: 0.16 });
       vibrate([32, 16, 46]);
     },
 
@@ -2220,20 +2649,18 @@ const createAudioEngine = () => {
       if (id === 'frost') {
         // 5) FROST: crystalline ice freeze snap + arctic gale + shattering crystal chime cascade
         play808Thump(c, t, { f1: 130, f2: 38, dur: 0.24, vol: 0.28, drive: false });
-        // Sub-zero freezing wind rush
-        playNoise({ ctx: c, start: t, dur: 0.42, attack: 0.012, filterType: 'bandpass', cutoff: 3200, cutoffEnd: 950, q: 2.6, vol: 0.24 });
-        playNoise({ ctx: c, start: t, dur: 0.16, attack: 0.002, filterType: 'highpass', cutoff: 4200, vol: 0.22 });
-        // Shimmering crystalline ice chimes & brittle shatter
-        const crystals = [2093, 2637, 3136, 3951, 4699, 5588, 3520];
+        playNoise({ ctx: c, start: t, dur: 0.38, attack: 0.012, warm: true, filterType: 'bandpass', cutoff: 2300, cutoffEnd: 780, q: 2.2, vol: 0.20 });
+        // Shimmering crystalline ice chimes (capped <=3.2kHz, zero screech)
+        const crystals = [1318, 1568, 1975, 2349, 2637, 3136, 2093];
         for (let i = 0; i < crystals.length; i++) {
           playTone({
-            ctx: c, start: t + i * 0.026, dur: 0.24 + Math.random() * 0.12, attack: 0.0015,
+            ctx: c, start: t + i * 0.026, dur: 0.22 + Math.random() * 0.10, attack: 0.004,
             type: i % 2 === 0 ? 'sine' : 'triangle',
-            f1: crystals[i] * jitter(0.03), f2: crystals[i] * 0.96, vol: 0.125
+            f1: crystals[i] * jitter(0.03), f2: crystals[i] * 0.96, vol: 0.095
           });
         }
-        playTone({ ctx: c, start: t + 0.04, dur: 0.32, attack: 0.006, type: 'sine', f1: 1568, f2: 1046.5, vol: 0.14 });
-        layerAutoShout(c, 'light', 0.42, 0.01);
+        playTone({ ctx: c, start: t + 0.04, dur: 0.30, attack: 0.006, type: 'sine', f1: 1318, f2: 880, vol: 0.12 });
+        layerAutoShout(c, 'light', 0.38, 0.01);
         vibrate([16, 12, 26]);
         return;
       }
@@ -2319,13 +2746,24 @@ const createAudioEngine = () => {
         return;
       }
 
+      // Optional dispatch for signature pop-culture skills/items passed via special(id)
+      if (id === 'chidori')    { this.playChidori(); return; }
+      if (id === 'rasengan')   { this.playRasengan(); return; }
+      if (id === 'bunshin')    { this.playBunshin(); return; }
+      if (id === 'repulsor')   { this.playRepulsor(); return; }
+      if (id === 'batarang')   { this.playBatarang(); return; }
+      if (id === 'heatvision' || id === 'heat_vision') { this.playHeatVision(); return; }
+      if (id === 'rocket')     { this.playRocketLaunch(); return; }
+      if (id === 'shield')     { this.playShieldClang(); return; }
+      if (id === 'thunder' || id === 'thunderbolt') { this.playThunderBolt(); return; }
+
       // Default arcade special surge (Super Smash / dash special / fallback)
       play808Thump(c, t, { f1: 150, f2: 40, dur: 0.28, vol: 0.34, drive: true });
       playTone({ ctx: c, start: t, dur: 0.30, attack: 0.005, type: 'sawtooth', f1: 290, f2: 960, filterType: 'lowpass', cutoff: 1250, cutoffEnd: 3800, q: 2.1, vol: 0.21 });
       playTone({ ctx: c, start: t + 0.02, dur: 0.26, attack: 0.005, type: 'triangle', f1: 440, f2: 1320, vol: 0.15 });
       playNoise({ ctx: c, start: t, dur: 0.26, attack: 0.004, filterType: 'bandpass', cutoff: 750, cutoffEnd: 2600, q: 1.4, vol: 0.21 });
       layerAutoShout(c, 'heavy', 0.45, 0.01);
-      vibrate(30);
+      hapticsEngine.skill();
     },
 
     explosion() {
@@ -2354,7 +2792,7 @@ const createAudioEngine = () => {
       playTone({ ctx: c, start: t, dur: 0.09, attack: 0.003, type: 'triangle', f1: 659.25, vol: 0.11 });
       playTone({ ctx: c, start: t + 0.075, dur: 0.21, attack: 0.003, type: 'sine', f1: 1975.5, vol: 0.21 });
       playTone({ ctx: c, start: t + 0.075, dur: 0.16, attack: 0.003, type: 'triangle', f1: 987.77, vol: 0.12 });
-      vibrate(15);
+      hapticsEngine.pickup();
     },
 
     ko() {
@@ -2366,7 +2804,7 @@ const createAudioEngine = () => {
       // 2) Descending arcade power-down sweep + dramatic anime defeat cry
       playTone({ ctx: c, start: t + 0.04, dur: 0.54, attack: 0.005, type: 'sawtooth', f1: 480, f2: 54, filterType: 'lowpass', cutoff: 2100, cutoffEnd: 220, vol: 0.18 });
       synthKiai(c, 'ko', 0.65, 0.025);
-      vibrate([44, 24, 60]);
+      hapticsEngine.ko();
     },
 
     slowMoKO() {
@@ -2606,19 +3044,15 @@ const createAudioEngine = () => {
     bottleShatter() {
       const c = sfxReady(); if (!c) return;
       const t = c.currentTime;
-      // Solid bottle impact thud
-      play808Thump(c, t, { f1: 195, f2: 54, dur: 0.11, vol: 0.27, drive: false });
-      // Crunch burst
-      playNoise({ ctx: c, start: t, dur: 0.16, attack: 0.001, filterType: 'highpass', cutoff: 2400, vol: 0.28 });
-      playNoise({ ctx: c, start: t + 0.02, dur: 0.12, attack: 0.002, filterType: 'bandpass', cutoff: 4800, q: 1.5, vol: 0.22 });
-      // High-frequency crystalline glass shards & tinkles
-      const shards = [2780, 3490, 4320, 5180, 6120, 3920, 5650, 4740];
+      play808Thump(c, t, { f1: 180, f2: 58, dur: 0.11, vol: 0.24, drive: false });
+      playNoise({ ctx: c, start: t, dur: 0.13, attack: 0.003, warm: true, filterType: 'bandpass', cutoff: 2200, cutoffEnd: 980, q: 1.4, vol: 0.18 });
+      const shards = [1760, 2180, 2560, 2940, 3280, 2340];
       for (let i = 0; i < shards.length; i++) {
-        const dt = i < 3 ? i * 0.012 : 0.04 + (i - 3) * 0.032 + Math.random() * 0.015;
+        const dt = i < 3 ? i * 0.014 : 0.042 + (i - 3) * 0.032;
         playTone({
-          ctx: c, start: t + dt, dur: 0.085 + Math.random() * 0.09, attack: 0.001,
+          ctx: c, start: t + dt, dur: 0.095 + Math.random() * 0.06, attack: 0.003,
           type: i % 2 === 0 ? 'sine' : 'triangle',
-          f1: shards[i] * jitter(0.06), f2: shards[i] * 0.92, vol: i < 3 ? 0.13 : 0.085
+          f1: shards[i] * jitter(0.05), f2: shards[i] * 0.92, vol: i < 3 ? 0.10 : 0.07
         });
       }
       vibrate([22, 12, 18]);
@@ -2627,25 +3061,23 @@ const createAudioEngine = () => {
     uiClick() {
       const c = sfxReady(); if (!c) return;
       const t = c.currentTime;
-      // Subtle crisp tactile UI tap
-      playTone({ ctx: c, start: t, dur: 0.032, attack: 0.001, type: 'sine', f1: 920, f2: 430, vol: 0.10 });
-      playNoise({ ctx: c, start: t, dur: 0.014, attack: 0.001, filterType: 'highpass', cutoff: 3400, vol: 0.06 });
+      // Ultra-clean Nintendo Switch / iOS soft tactile pop (zero static noise!)
+      playTone({ ctx: c, start: t, dur: 0.022, attack: 0.003, type: 'sine', f1: 680, f2: 320, vol: 0.09 });
+      playTone({ ctx: c, start: t, dur: 0.014, attack: 0.003, type: 'triangle', f1: 1240, f2: 880, vol: 0.035 });
     },
 
     uiBuy() {
       const c = sfxReady(); if (!c) return;
       const t = c.currentTime;
-      // Rewarding coin register ka-ching! (B5 -> E6)
-      playTone({ ctx: c, start: t, dur: 0.13, attack: 0.002, type: 'triangle', f1: 987.77, vol: 0.17 });
-      playTone({ ctx: c, start: t, dur: 0.11, attack: 0.002, type: 'sine', f1: 1975.5, vol: 0.12 });
-      playTone({ ctx: c, start: t + 0.068, dur: 0.34, attack: 0.002, type: 'sine', f1: 1318.5, vol: 0.21 });
-      playTone({ ctx: c, start: t + 0.068, dur: 0.28, attack: 0.002, type: 'triangle', f1: 2637.0, vol: 0.11 });
-      // Sparkle chord glissando (E6, G#6, B6, E7)
+      playTone({ ctx: c, start: t, dur: 0.13, attack: 0.003, type: 'triangle', f1: 987.77, vol: 0.15 });
+      playTone({ ctx: c, start: t, dur: 0.11, attack: 0.003, type: 'sine', f1: 1975.5, vol: 0.10 });
+      playTone({ ctx: c, start: t + 0.068, dur: 0.32, attack: 0.003, type: 'sine', f1: 1318.5, vol: 0.18 });
+      playTone({ ctx: c, start: t + 0.068, dur: 0.26, attack: 0.003, type: 'triangle', f1: 2637.0, vol: 0.085 });
       const spark = [1318.5, 1661.2, 1975.5, 2637.0];
       for (let i = 0; i < spark.length; i++) {
         playTone({
-          ctx: c, start: t + 0.11 + i * 0.036, dur: 0.26, attack: 0.003,
-          type: 'sine', f1: spark[i], vol: 0.095
+          ctx: c, start: t + 0.11 + i * 0.036, dur: 0.24, attack: 0.004,
+          type: 'sine', f1: spark[i], vol: 0.08
         });
       }
       vibrate([14, 18, 22]);
@@ -2654,24 +3086,452 @@ const createAudioEngine = () => {
     uiError() {
       const c = sfxReady(); if (!c) return;
       const t = c.currentTime;
-      // Soft low double-buzz
-      playTone({ ctx: c, start: t, dur: 0.085, attack: 0.004, type: 'sawtooth', f1: 195, f2: 160, filterType: 'lowpass', cutoff: 580, vol: 0.14 });
-      playTone({ ctx: c, start: t + 0.105, dur: 0.12, attack: 0.004, type: 'sawtooth', f1: 155, f2: 118, filterType: 'lowpass', cutoff: 520, vol: 0.16 });
+      playTone({ ctx: c, start: t, dur: 0.085, attack: 0.005, type: 'triangle', f1: 195, f2: 160, filterType: 'lowpass', cutoff: 540, vol: 0.14 });
+      playTone({ ctx: c, start: t + 0.105, dur: 0.12, attack: 0.005, type: 'triangle', f1: 155, f2: 118, filterType: 'lowpass', cutoff: 480, vol: 0.15 });
       vibrate([18, 22, 18]);
     },
 
     victory() {
       const c = sfxReady(); if (!c) return;
-      playVictoryFanfare(sfxBus, 1.35);
+      playVictoryFanfare(sfxBus, 1.0);
       vibrate([20, 30, 20, 30, 45]);
     },
 
     footstep() {
       const c = sfxReady(); if (!c) return;
-      const t = c.currentTime, j = jitter(0.10);
-      // Very subtle soft step tick
-      playTone({ ctx: c, start: t, dur: 0.03, attack: 0.002, type: 'sine', f1: 128 * j, f2: 52, vol: 0.048 });
-      playNoise({ ctx: c, start: t, dur: 0.022, attack: 0.002, filterType: 'bandpass', cutoff: 950 * j, q: 1.5, vol: 0.032 });
+      const t = c.currentTime, j = jitter(0.08);
+      playTone({ ctx: c, start: t, dur: 0.028, attack: 0.003, type: 'sine', f1: 125 * j, f2: 56, vol: 0.042 });
+      playNoise({ ctx: c, start: t, dur: 0.020, attack: 0.003, warm: true, filterType: 'bandpass', cutoff: 820 * j, q: 1.5, vol: 0.024 });
+    },
+
+    // =====================================================================
+    // ULTRA-CLEAN TACTILE BUTTON PRESS POP (iPhone / Nintendo Switch feel!)
+    // =====================================================================
+    playBtnPress(kind = 'tap') {
+      hapticsEngine.tap();
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.025);
+      const k = String(kind || 'tap').toLowerCase();
+
+      const presets = {
+        tap:     { rate: 1.00, dur: 0.018, f1: 520, f2: 240, vol: 0.10 },
+        attack:  { rate: 1.08, dur: 0.016, f1: 580, f2: 270, vol: 0.095 },
+        light:   { rate: 1.08, dur: 0.016, f1: 580, f2: 270, vol: 0.095 },
+        heavy:   { rate: 0.88, dur: 0.022, f1: 390, f2: 175, vol: 0.115 },
+        smash:   { rate: 0.88, dur: 0.022, f1: 390, f2: 175, vol: 0.115 },
+        skill:   { rate: 1.14, dur: 0.020, f1: 660, f2: 330, vol: 0.105, chime: 1180 },
+        special: { rate: 1.14, dur: 0.020, f1: 660, f2: 330, vol: 0.105, chime: 1180 },
+        guard:   { rate: 0.92, dur: 0.019, f1: 360, f2: 185, vol: 0.10 },
+        block:   { rate: 0.92, dur: 0.019, f1: 360, f2: 185, vol: 0.10 },
+        jump:    { rate: 1.12, dur: 0.017, f1: 600, f2: 340, vol: 0.09 },
+        dash:    { rate: 1.12, dur: 0.017, f1: 600, f2: 340, vol: 0.09 }
+      };
+      const p = presets[k] || presets.tap;
+
+      // 1) Pure velvety pre-rendered tactile pop sample (zero static hiss!)
+      if (btnClickBuf) {
+        playSampleBuf(c, btnClickBuf, {
+          start: t, vol: p.vol * 1.15, rate: p.rate, rateJitter: 0.03, dur: p.dur
+        });
+      }
+      // 2) Clean warm sine/triangle micro-pop body
+      playTone({
+        ctx: c, start: t, dur: p.dur, attack: 0.003,
+        type: 'sine', f1: p.f1 * j, f2: p.f2 * j, vol: p.vol * 0.75
+      });
+      if (p.chime) {
+        playTone({
+          ctx: c, start: t + 0.003, dur: 0.020, attack: 0.003,
+          type: 'sine', f1: p.chime * j, f2: p.chime * 1.12 * j, vol: p.vol * 0.35
+        });
+      }
+    },
+
+    // =====================================================================
+    // SIGNATURE POP-CULTURE SKILL & ITEM SFX (CLEAN, WARM, DE-HARSHED!)
+    // =====================================================================
+    playChidori() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.035);
+      duckBgm(0.50, 0.28, 0.36);
+
+      // 1) Smooth musical electric "bird-chirp" arcs (strictly capped <3.2kHz — zero piercing screech!)
+      const chirps = [
+        { dt: 0.000, f1: 1580, f2: 2680, d: 0.055 },
+        { dt: 0.034, f1: 2350, f2: 1480, d: 0.048 },
+        { dt: 0.068, f1: 1760, f2: 2960, d: 0.058 },
+        { dt: 0.106, f1: 2640, f2: 1620, d: 0.052 },
+        { dt: 0.144, f1: 1920, f2: 3120, d: 0.060 },
+        { dt: 0.186, f1: 2820, f2: 1740, d: 0.056 },
+        { dt: 0.232, f1: 2050, f2: 3080, d: 0.064 }
+      ];
+      for (let i = 0; i < chirps.length; i++) {
+        const ch = chirps[i];
+        playTone({
+          ctx: c, start: t + ch.dt, dur: ch.d, attack: 0.004,
+          type: i % 2 === 0 ? 'sine' : 'triangle',
+          f1: ch.f1 * j, f2: ch.f2 * j, vol: 0.105
+        });
+      }
+
+      // 2) Clean warm electric surge hum (filtered triangle + low-passed sawtooth, zero buzzsaw static)
+      playTone({
+        ctx: c, start: t, dur: 0.38, attack: 0.008, hold: 0.20,
+        type: 'sawtooth', f1: 150 * j, f2: 220 * j,
+        filterType: 'bandpass', cutoff: 1250, cutoffEnd: 2300, q: 1.8, vol: 0.16
+      });
+      playTone({
+        ctx: c, start: t + 0.03, dur: 0.34, attack: 0.008,
+        type: 'triangle', f1: 300 * j, f2: 440 * j,
+        filterType: 'lowpass', cutoff: 2100, cutoffEnd: 980, vol: 0.14
+      });
+
+      // 3) Focused clean electric spark pops + warm lightning dash surge
+      for (let i = 0; i < 4; i++) {
+        playNoise({
+          ctx: c, start: t + i * 0.075, dur: 0.036, attack: 0.003, warm: true,
+          filterType: 'bandpass', cutoff: 1850 + i * 240, q: 2.0, vol: 0.14
+        });
+      }
+      if (whooshBuf) {
+        playSampleBuf(c, whooshBuf, { start: t + 0.05, vol: 0.50, rate: 1.12, rateJitter: 0.04 });
+      }
+      play808Thump(c, t + 0.04, { f1: 168, f2: 44, dur: 0.26, vol: 0.34, drive: false });
+      layerAutoShout(c, 'special', 0.44, 0.02);
+      hapticsEngine.skill();
+    },
+
+    playRasengan() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.035);
+      duckBgm(0.46, 0.32, 0.40);
+
+      // 1) Silky swirling harmonic wind-turbine spiral (bandpass <=2.4kHz, zero screech!)
+      playNoise({
+        ctx: c, start: t, dur: 0.30, attack: 0.018, warm: true,
+        filterType: 'bandpass', cutoff: 380, cutoffEnd: 2150, q: 2.8, vol: 0.24
+      });
+      const spiralFreqs = [
+        { f1: 220, f2: 960,  type: 'triangle', v: 0.15 },
+        { f1: 330, f2: 1440, type: 'sine',     v: 0.13 },
+        { f1: 440, f2: 1920, type: 'sine',     v: 0.10 }
+      ];
+      for (let i = 0; i < spiralFreqs.length; i++) {
+        const sp = spiralFreqs[i];
+        playTone({
+          ctx: c, start: t + i * 0.012, dur: 0.26, attack: 0.014,
+          type: sp.type, f1: sp.f1 * j, f2: sp.f2 * j,
+          filterType: 'lowpass', cutoff: 2600, cutoffEnd: 1850, vol: sp.v
+        });
+      }
+      for (let i = 0; i < 4; i++) {
+        playTone({
+          ctx: c, start: t + i * 0.052, dur: 0.055, attack: 0.005,
+          type: 'sine', f1: (480 + i * 165) * j, f2: (680 + i * 210) * j, vol: 0.085
+        });
+      }
+
+      // 2) Clean compressed chakra sphere detonation (t + 0.24s)
+      const boom = t + 0.24;
+      if (heavyHitBuf) {
+        playSampleBuf(c, heavyHitBuf, { start: boom, vol: 0.84, rate: 0.94, rateJitter: 0.04 });
+      }
+      play808Thump(c, boom, { f1: 158, f2: 36, dur: 0.40, vol: 0.40, drive: false });
+      playNoise({
+        ctx: c, start: boom, dur: 0.32, attack: 0.006, warm: true,
+        filterType: 'bandpass', cutoff: 1750, cutoffEnd: 320, q: 1.4, vol: 0.24
+      });
+      playMetallicRing(c, boom, [
+        { f1: 1046, f2: 1318, d: 0.26, v: 0.10, type: 'sine' },
+        { f1: 1975, f2: 2217, d: 0.20, v: 0.065, type: 'triangle' }
+      ]);
+      layerAutoShout(c, 'special', 0.46, 0.18);
+      hapticsEngine.skill();
+    },
+
+    playBunshin() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.035);
+
+      // 1) Classic soft shinobi smoke-bomb *POOF!* (warm & velvety)
+      playNoise({
+        ctx: c, start: t, dur: 0.19, attack: 0.004, warm: true,
+        filterType: 'bandpass', cutoff: 680 * j, cutoffEnd: 185, q: 1.1, vol: 0.30
+      });
+      playTone({
+        ctx: c, start: t, dur: 0.11, attack: 0.003,
+        type: 'sine', f1: 215 * j, f2: 64, vol: 0.26
+      });
+
+      // 2) Clean woody ninja hand-seal clack (hyoshigi)
+      playTone({ ctx: c, start: t + 0.008, dur: 0.032, attack: 0.003, type: 'triangle', f1: 1080 * j, f2: 920 * j, vol: 0.12 });
+      playTone({ ctx: c, start: t + 0.012, dur: 0.028, attack: 0.003, type: 'sine', f1: 1620 * j, f2: 1460 * j, vol: 0.08 });
+
+      // 3) Silky mystical double chime echo (A5 -> E6, soft harmonic echo)
+      const echoes = [
+        { dt: 0.042, v: 0.145 },
+        { dt: 0.155, v: 0.085 }
+      ];
+      for (let i = 0; i < echoes.length; i++) {
+        const e = echoes[i];
+        playTone({ ctx: c, start: t + e.dt, dur: 0.16, attack: 0.004, type: 'sine', f1: 880.0, vol: e.v });
+        playTone({ ctx: c, start: t + e.dt, dur: 0.12, attack: 0.004, type: 'triangle', f1: 1760.0, vol: e.v * 0.36 });
+        playTone({ ctx: c, start: t + e.dt + 0.055, dur: 0.22, attack: 0.004, type: 'sine', f1: 1318.5, vol: e.v * 1.05 });
+        playTone({ ctx: c, start: t + e.dt + 0.055, dur: 0.16, attack: 0.004, type: 'triangle', f1: 2637.0, vol: e.v * 0.30 });
+      }
+      hapticsEngine.skill();
+    },
+
+    playRepulsor() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.03);
+      duckBgm(0.52, 0.22, 0.32);
+
+      // 1) Smooth rising turbine capacitor charge whine (capped <2.8kHz, silky & clean!)
+      playTone({
+        ctx: c, start: t, dur: 0.18, attack: 0.010,
+        type: 'sine', f1: 320 * j, f2: 1860 * j, vol: 0.19
+      });
+      playTone({
+        ctx: c, start: t, dur: 0.18, attack: 0.010,
+        type: 'triangle', f1: 640 * j, f2: 2680 * j,
+        filterType: 'lowpass', cutoff: 2900, vol: 0.10
+      });
+      playNoise({
+        ctx: c, start: t, dur: 0.16, attack: 0.016, warm: true,
+        filterType: 'bandpass', cutoff: 820, cutoffEnd: 2400, q: 2.6, vol: 0.09
+      });
+
+      // 2) Clean punchy plasma discharge (t + 0.165s)
+      const fire = t + 0.165;
+      play808Thump(c, fire, { f1: 182, f2: 40, dur: 0.30, vol: 0.40, drive: false });
+      playTone({
+        ctx: c, start: fire, dur: 0.28, attack: 0.004,
+        type: 'sawtooth', f1: 1320 * j, f2: 96,
+        filterType: 'lowpass', cutoff: 2600, cutoffEnd: 280, q: 2.0, vol: 0.22
+      });
+      playTone({
+        ctx: c, start: fire, dur: 0.22, attack: 0.004,
+        type: 'triangle', f1: 660 * j, f2: 120,
+        filterType: 'lowpass', cutoff: 1900, cutoffEnd: 320, vol: 0.16
+      });
+      playNoise({
+        ctx: c, start: fire, dur: 0.22, attack: 0.004, warm: true,
+        filterType: 'bandpass', cutoff: 1850, cutoffEnd: 360, q: 1.3, vol: 0.22
+      });
+      playMetallicRing(c, fire, [
+        { f1: 1318, f2: 1046, d: 0.18, v: 0.09, type: 'sine' },
+        { f1: 2217, f2: 1864, d: 0.14, v: 0.055, type: 'triangle' }
+      ]);
+      hapticsEngine.skill();
+    },
+
+    playBatarang() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.035);
+
+      // 1) Velvety triple metallic boomerang whoosh pulses (smooth, never hissy!)
+      const spins = [0.00, 0.085, 0.170];
+      for (let i = 0; i < spins.length; i++) {
+        const st = t + spins[i];
+        const mul = 1.0 + i * 0.08;
+        if (whooshBuf) {
+          playSampleBuf(c, whooshBuf, {
+            start: st, vol: 0.38, rate: 1.16 * mul, rateJitter: 0.04, dur: 0.092
+          });
+        }
+        playNoise({
+          ctx: c, start: st, dur: 0.080, attack: 0.005, warm: true,
+          filterType: 'bandpass', cutoff: 1950 * mul, cutoffEnd: 680 * mul, q: 2.0, vol: 0.15
+        });
+        playMetallicRing(c, st, [
+          { f1: 1480 * mul * j, f2: 1020 * mul * j, d: 0.085, v: 0.10, type: 'sine' },
+          { f1: 2320 * mul * j, f2: 1740 * mul * j, d: 0.070, v: 0.065, type: 'triangle' }
+        ]);
+      }
+
+      // 2) Clean mechanical grapple cable zip + pleasant steel hook *CLINK!* (t + 0.23s)
+      const zip = t + 0.23;
+      playTone({
+        ctx: c, start: zip, dur: 0.14, attack: 0.005,
+        type: 'triangle', f1: 740 * j, f2: 2450 * j,
+        filterType: 'lowpass', cutoff: 2900, vol: 0.14
+      });
+      playNoise({
+        ctx: c, start: zip, dur: 0.11, attack: 0.005, warm: true,
+        filterType: 'bandpass', cutoff: 1850, cutoffEnd: 2800, q: 1.8, vol: 0.11
+      });
+      playMetallicRing(c, zip + 0.11, [
+        { f1: 2093, f2: 2040, d: 0.16, v: 0.12, type: 'sine' },
+        { f1: 2960, f2: 2880, d: 0.12, v: 0.075, type: 'triangle' }
+      ]);
+      hapticsEngine.skill();
+    },
+
+    playHeatVision() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.03);
+      duckBgm(0.48, 0.32, 0.36);
+
+      // 1) Clean warm crimson beam onset
+      play808Thump(c, t, { f1: 148, f2: 56, dur: 0.22, vol: 0.28, drive: false });
+
+      // 2) Smooth warm twin crimson laser beam hum (filtered triangle + gentle sawtooth, ZERO static hiss!)
+      const beamVoices = [
+        { f1: 175 * j, f2: 158 * j, type: 'triangle', det: -8, v: 0.18 },
+        { f1: 180 * j, f2: 162 * j, type: 'triangle', det: 8,  v: 0.18 },
+        { f1: 350 * j, f2: 316 * j, type: 'sawtooth', det: -6, v: 0.11 },
+        { f1: 525 * j, f2: 474 * j, type: 'sine',     det: 6,  v: 0.09 }
+      ];
+      for (let i = 0; i < beamVoices.length; i++) {
+        const bv = beamVoices[i];
+        playTone({
+          ctx: c, start: t, dur: 0.44, attack: 0.008, hold: 0.26,
+          type: bv.type, f1: bv.f1, f2: bv.f2, detune: bv.det,
+          filterType: 'lowpass', cutoff: 1950, cutoffEnd: 1200, q: 1.4, vol: bv.v
+        });
+      }
+      playTone({
+        ctx: c, start: t, dur: 0.40, attack: 0.012, hold: 0.22,
+        type: 'sine', f1: 105, f2: 74, vol: 0.20
+      });
+
+      // 3) Smooth warm thermal scorch shimmer (clean bandpass <=2.5kHz)
+      playNoise({
+        ctx: c, start: t, dur: 0.42, attack: 0.012, hold: 0.24, warm: true,
+        filterType: 'bandpass', cutoff: 1950, cutoffEnd: 1350, q: 1.5, vol: 0.17
+      });
+      for (let i = 0; i < 4; i++) {
+        playNoise({
+          ctx: c, start: t + 0.05 + i * 0.085, dur: 0.036, attack: 0.004, warm: true,
+          filterType: 'bandpass', cutoff: 2050 + (i % 2) * 420, q: 2.2, vol: 0.11
+        });
+      }
+      hapticsEngine.skill();
+    },
+
+    playRocketLaunch() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.035);
+
+      // 1) Clean launcher tube *THOOMP!*
+      play808Thump(c, t, { f1: 172 * j, f2: 48, dur: 0.19, vol: 0.34, drive: false });
+
+      // 2) Velvety roaring rocket thruster whoosh (warm low/bandpass, zero shrill static!)
+      playNoise({
+        ctx: c, start: t + 0.015, dur: 0.42, attack: 0.020, hold: 0.15, warm: true,
+        filterType: 'bandpass', cutoff: 320, cutoffEnd: 1650, q: 1.1, vol: 0.30
+      });
+      playTone({
+        ctx: c, start: t + 0.02, dur: 0.34, attack: 0.016,
+        type: 'triangle', f1: 280 * j, f2: 780 * j,
+        filterType: 'lowpass', cutoff: 1850, vol: 0.14
+      });
+      playTone({
+        ctx: c, start: t + 0.04, dur: 0.32, attack: 0.020,
+        type: 'sine', f1: 560 * j, f2: 1180 * j, vol: 0.095
+      });
+      hapticsEngine.skill();
+    },
+
+    playRocketBoom() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.035);
+      duckBgm(0.40, 0.28, 0.44);
+
+      // 1) Clean deep warhead detonation + warm sub-bass shockwave
+      if (heavyHitBuf) {
+        playSampleBuf(c, heavyHitBuf, { start: t, vol: 0.88, rate: 0.76, rateJitter: 0.05 });
+      }
+      play808Thump(c, t, { f1: 142 * j, f2: 28, dur: 0.56, vol: 0.44, drive: false });
+      playTone({
+        ctx: c, start: t, dur: 0.42, attack: 0.005,
+        type: 'triangle', f1: 148 * j, f2: 34,
+        filterType: 'lowpass', cutoff: 820, cutoffEnd: 100, q: 1.4, vol: 0.22
+      });
+
+      // 2) Warm cinema fireball rumble (lowpass <=1.2kHz, zero high-freq crackle static!)
+      playNoise({
+        ctx: c, start: t, dur: 0.62, attack: 0.008, hold: 0.16, warm: true,
+        filterType: 'lowpass', cutoff: 1180, cutoffEnd: 105, vol: 0.34
+      });
+      playMetallicRing(c, t + 0.02, [
+        { f1: 460, f2: 390, d: 0.26, v: 0.09, type: 'triangle' },
+        { f1: 920, f2: 780, d: 0.18, v: 0.06, type: 'sine' }
+      ]);
+      for (let i = 0; i < 4; i++) {
+        playNoise({
+          ctx: c, start: t + 0.09 + i * 0.075,
+          dur: 0.048, attack: 0.004, warm: true, filterType: 'bandpass',
+          cutoff: 950 + i * 320, q: 1.8, vol: 0.11
+        });
+      }
+      hapticsEngine.hitHeavy();
+    },
+
+    playShieldClang() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.03);
+
+      // 1) Warm pre-rendered shield knock + clean metallic transient
+      if (blockClangBuf) {
+        playSampleBuf(c, blockClangBuf, { start: t, vol: 0.80, rate: 1.06, rateJitter: 0.04 });
+      }
+      play808Thump(c, t, { f1: 192 * j, f2: 68, dur: 0.12, vol: 0.24, drive: false });
+
+      // 2) Pure crystalline vibranium disc harmonic bell resonance (warm, strictly <2.6kHz!)
+      playMetallicRing(c, t, [
+        { f1: 587.3 * j,  f2: 584.0 * j,  d: 0.46, v: 0.18, type: 'sine' },
+        { f1: 880.0 * j,  f2: 876.0 * j,  d: 0.40, v: 0.15, type: 'triangle' },
+        { f1: 1174.7 * j, f2: 1168.0 * j, d: 0.36, v: 0.13, type: 'sine', detune: 4 },
+        { f1: 1760.0 * j, f2: 1748.0 * j, d: 0.30, v: 0.095, type: 'sine', detune: -5 },
+        { f1: 2349.3 * j, f2: 2332.0 * j, d: 0.24, v: 0.065, type: 'triangle' }
+      ]);
+
+      // 3) Clean ricochet Doppler glide
+      playTone({
+        ctx: c, start: t + 0.025, dur: 0.18, attack: 0.005,
+        type: 'sine', f1: 1960 * j, f2: 1180 * j, vol: 0.085
+      });
+      hapticsEngine.hitHeavy();
+    },
+
+    playThunderBolt() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.035);
+      duckBgm(0.42, 0.32, 0.48);
+
+      // 1) Crisp clean lightning crack snap (focused bandpass <=2.4kHz, zero shrill white static!)
+      playNoise({
+        ctx: c, start: t, dur: 0.085, attack: 0.003, warm: true,
+        filterType: 'bandpass', cutoff: 2350, cutoffEnd: 520, q: 1.5, vol: 0.28
+      });
+      playTone({
+        ctx: c, start: t, dur: 0.10, attack: 0.003,
+        type: 'triangle', f1: 2150 * j, f2: 180,
+        filterType: 'lowpass', cutoff: 2600, cutoffEnd: 520, vol: 0.20
+      });
+      // Secondary lightning fork pop
+      playNoise({
+        ctx: c, start: t + 0.048, dur: 0.070, attack: 0.003, warm: true,
+        filterType: 'bandpass', cutoff: 1950, cutoffEnd: 460, q: 1.6, vol: 0.22
+      });
+
+      // 2) Deep warm rolling thunder sub-boom
+      const roll = t + 0.03;
+      if (heavyHitBuf) {
+        playSampleBuf(c, heavyHitBuf, { start: roll, vol: 0.82, rate: 0.74, rateJitter: 0.04 });
+      }
+      play808Thump(c, roll, { f1: 132 * j, f2: 28, dur: 0.68, vol: 0.42, drive: false });
+      playNoise({
+        ctx: c, start: roll, dur: 0.82, attack: 0.012, hold: 0.20, warm: true,
+        filterType: 'lowpass', cutoff: 820, cutoffEnd: 82, vol: 0.34
+      });
+      playNoise({
+        ctx: c, start: t + 0.28, dur: 0.58, attack: 0.09, hold: 0.16, warm: true,
+        filterType: 'lowpass', cutoff: 480, cutoffEnd: 78, vol: 0.24
+      });
+      hapticsEngine.hitHeavy();
     }
   };
 
@@ -2679,4 +3539,6 @@ const createAudioEngine = () => {
 };
 
 export const AudioEngine = createAudioEngine();
+export const sfx = AudioEngine;
+export const haptics = AudioEngine.haptics;
 export default AudioEngine;

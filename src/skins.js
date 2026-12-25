@@ -5,13 +5,13 @@
 // =========================================================================
 
 /**
- * 12 distinct anime-inspired homage skins.
+ * 20 distinct anime & pop-culture-inspired homage skins (ALL UNLOCKED BY DEFAULT).
  * Matches `main.js` / `scene3d.js` palette schema (`id, name, main, sub, trim, skin, hair`)
- * plus rich shop & 3D visual metadata (`headGearOverride, capeColor, auraColor,
- * price, currency, rarity, desc, iconTag, starter`).
+ * plus rich shop & 3D visual metadata (`headGearOverride, attachment, capeColor, auraColor,
+ * chestEmblem, eyeGlow, price, currency, rarity, desc, iconTag, starter, unlocked`).
  */
 export const ANIME_SKINS = [
-  // ── STARTER FREE SKINS (4) ──────────────────────────────────────────────
+  // ── CLASSIC FIGHTER SKINS (4) ───────────────────────────────────────────
   {
     id: 'crimson',
     name: 'Crimson Striker',
@@ -21,6 +21,7 @@ export const ANIME_SKINS = [
     skin: '#fdd5b1',
     hair: '#1e1b2e',
     headGearOverride: null,
+    attachment: null,
     capeColor: null,
     auraColor: null,
     price: 0,
@@ -28,7 +29,9 @@ export const ANIME_SKINS = [
     rarity: 'Common',
     desc: 'Gi bela diri merah klasik dengan sabuk emas dan rambut gelap runcing.',
     iconTag: '🔥',
-    starter: true
+    collection: 'classic',
+    starter: true,
+    unlocked: true
   },
   {
     id: 'cobalt',
@@ -39,6 +42,7 @@ export const ANIME_SKINS = [
     skin: '#f5cfa8',
     hair: '#1e1b4b',
     headGearOverride: null,
+    attachment: null,
     capeColor: null,
     auraColor: null,
     price: 0,
@@ -46,7 +50,9 @@ export const ANIME_SKINS = [
     rarity: 'Common',
     desc: 'Jaket tempur biru elektrik dengan aksen garis sian berkilau.',
     iconTag: '⚡',
-    starter: true
+    collection: 'classic',
+    starter: true,
+    unlocked: true
   },
   {
     id: 'emerald',
@@ -57,6 +63,7 @@ export const ANIME_SKINS = [
     skin: '#fed7aa',
     hair: '#14532d',
     headGearOverride: null,
+    attachment: null,
     capeColor: null,
     auraColor: null,
     price: 0,
@@ -64,7 +71,9 @@ export const ANIME_SKINS = [
     rarity: 'Common',
     desc: 'Setelan ninja angin giok dengan aksen hijau limau lincah.',
     iconTag: '🌪️',
-    starter: true
+    collection: 'classic',
+    starter: true,
+    unlocked: true
   },
   {
     id: 'amber',
@@ -75,6 +84,7 @@ export const ANIME_SKINS = [
     skin: '#f6c89f',
     hair: '#451a03',
     headGearOverride: null,
+    attachment: null,
     capeColor: null,
     auraColor: null,
     price: 0,
@@ -82,7 +92,9 @@ export const ANIME_SKINS = [
     rarity: 'Common',
     desc: 'Zirah ksatria keemasan tangguh berbalut trim kuning cerah.',
     iconTag: '🛡️',
-    starter: true
+    collection: 'classic',
+    starter: true,
+    unlocked: true
   },
 
   // ── ANIME HOMAGE COLLECTION (8) ─────────────────────────────────────────
@@ -95,14 +107,17 @@ export const ANIME_SKINS = [
     hair: '#facc15',
     skin: '#fdd5b1',
     headGearOverride: 'shinobi',
+    attachment: 'shinobi',
     capeColor: null,
     auraColor: null,
-    price: 250,
+    price: 0,
     currency: 'coins',
     rarity: 'Epic',
     desc: 'Rambut emas runcing, ikat kepala pelat besi shinobi & jumpsuit oranye-hitam!',
     iconTag: '🌀',
-    starter: false
+    collection: 'anime',
+    starter: true,
+    unlocked: true
   },
   {
     id: 'pirate',
@@ -113,14 +128,17 @@ export const ANIME_SKINS = [
     hair: '#111827',
     skin: '#f6c89f',
     headGearOverride: 'strawhat',
+    attachment: 'strawhat',
     capeColor: null,
     auraColor: null,
-    price: 300,
+    price: 0,
     currency: 'coins',
     rarity: 'Epic',
     desc: 'Topi jerami emas lebar berpita merah ikonik, rompi merah & sabuk kuning!',
     iconTag: '👒',
-    starter: false
+    collection: 'anime',
+    starter: true,
+    unlocked: true
   },
   {
     id: 'saiyan',
@@ -131,14 +149,17 @@ export const ANIME_SKINS = [
     hair: '#fde047',
     skin: '#f5cfa8',
     headGearOverride: 'superspikes',
+    attachment: 'superspikes',
     capeColor: null,
     auraColor: '#fde047',
-    price: 350,
+    price: 0,
     currency: 'coins',
     rarity: 'Legendary',
     desc: 'Rambut super runcing keemasan menyala, aura ki emas, gi oranye & sabuk biru!',
     iconTag: '💥',
-    starter: false
+    collection: 'anime',
+    starter: true,
+    unlocked: true
   },
   {
     id: 'onepunch',
@@ -149,14 +170,17 @@ export const ANIME_SKINS = [
     hair: '#fdd5b1',
     skin: '#fdd5b1',
     headGearOverride: 'bald',
+    attachment: 'bald',
     capeColor: '#f8fafc',
     auraColor: null,
-    price: 350,
+    price: 0,
     currency: 'coins',
     rarity: 'Legendary',
     desc: 'Kepala botak chibi berkilau, kostum pahlawan kuning, sarung merah & jubah putih berkibar!',
     iconTag: '🥊',
-    starter: false
+    collection: 'anime',
+    starter: true,
+    unlocked: true
   },
   {
     id: 'reaper',
@@ -167,14 +191,17 @@ export const ANIME_SKINS = [
     hair: '#f97316',
     skin: '#fde2c4',
     headGearOverride: 'spiky',
+    attachment: 'spiky',
     capeColor: null,
     auraColor: null,
-    price: 300,
+    price: 0,
     currency: 'coins',
     rarity: 'Epic',
     desc: 'Rambut runcing oranye menyala dengan haori hitam-putih & selempang merah!',
     iconTag: '⚔️',
-    starter: false
+    collection: 'anime',
+    starter: true,
+    unlocked: true
   },
   {
     id: 'slayer',
@@ -185,14 +212,17 @@ export const ANIME_SKINS = [
     hair: '#7f1d1d',
     skin: '#fdd5b1',
     headGearOverride: 'headband',
+    attachment: 'headband',
     capeColor: null,
     auraColor: null,
-    price: 300,
+    price: 0,
     currency: 'coins',
     rarity: 'Epic',
     desc: 'Haori petarung zamrud-hitam dengan rambut merah tua & ikat kepala tempur!',
     iconTag: '🌊',
-    starter: false
+    collection: 'anime',
+    starter: true,
+    unlocked: true
   },
   {
     id: 'sakura',
@@ -203,14 +233,17 @@ export const ANIME_SKINS = [
     hair: '#f9a8d4',
     skin: '#fde2c4',
     headGearOverride: null,
+    attachment: null,
     capeColor: null,
     auraColor: null,
-    price: 350,
+    price: 0,
     currency: 'coins',
     rarity: 'Epic',
     desc: 'Kostum petarung kelopak sakura merah muda dengan trim emas lembut!',
     iconTag: '🌸',
-    starter: false
+    collection: 'anime',
+    starter: true,
+    unlocked: true
   },
   {
     id: 'goldking',
@@ -221,19 +254,220 @@ export const ANIME_SKINS = [
     hair: '#fef08a',
     skin: '#f5cfa8',
     headGearOverride: null,
+    attachment: null,
     capeColor: '#f59e0b',
     auraColor: '#fde047',
-    price: 30,
-    currency: 'gems',
+    price: 0,
+    currency: 'coins',
     rarity: 'Legendary',
     desc: 'Zirah juara emas eksklusif berhiaskan jubah raja & aura keemasan menyala!',
     iconTag: '👑',
-    starter: false
+    collection: 'anime',
+    starter: true,
+    unlocked: true
+  },
+
+  // ── POP-CULTURE HERO & ANIME EXPANSION (8 NEW SKINS) ────────────────────
+  {
+    id: 'ironmech',
+    name: 'Iron Reactor',
+    main: '#b91c1c',
+    sub: '#991b1b',
+    trim: '#facc15',
+    skin: '#facc15',
+    hair: '#b91c1c',
+    headGearOverride: 'reactor',
+    attachment: 'reactor',
+    capeColor: null,
+    auraColor: '#22d3ee',
+    chestEmblem: { type: 'reactor', color: '#22d3ee', ringColor: '#e0f2fe' },
+    eyeGlow: '#38bdf8',
+    metallic: true,
+    price: 0,
+    currency: 'coins',
+    rarity: 'Legendary',
+    desc: 'Zirah merah metalik, topeng emas, inti reaktor dada sian menyala & thruster jet!',
+    iconTag: '🤖',
+    collection: 'hero',
+    starter: true,
+    unlocked: true
+  },
+  {
+    id: 'nightbat',
+    name: 'Dark Vigilante',
+    main: '#18181b',
+    sub: '#09090b',
+    trim: '#eab308',
+    skin: '#f5cfa8',
+    hair: '#09090b',
+    headGearOverride: 'batcowl',
+    attachment: 'batcowl',
+    capeColor: '#111827',
+    auraColor: null,
+    chestEmblem: { type: 'bat', color: '#eab308', bgColor: '#09090b' },
+    eyeGlow: '#f8fafc',
+    price: 0,
+    currency: 'coins',
+    rarity: 'Legendary',
+    desc: 'Zirah obsidian gelap, topeng telinga kelelawar, sabuk emas & jubah malam dramatis!',
+    iconTag: '🦇',
+    collection: 'hero',
+    starter: true,
+    unlocked: true
+  },
+  {
+    id: 'solarknight',
+    name: 'Solar Paragon',
+    main: '#1d4ed8',
+    sub: '#dc2626',
+    trim: '#facc15',
+    skin: '#fdd5b1',
+    hair: '#0f172a',
+    headGearOverride: 'solarcrest',
+    attachment: 'solarcrest',
+    capeColor: '#dc2626',
+    auraColor: '#fbbf24',
+    chestEmblem: { type: 'diamond', color: '#facc15', borderColor: '#dc2626' },
+    eyeGlow: '#ef4444',
+    price: 0,
+    currency: 'coins',
+    rarity: 'Legendary',
+    desc: 'Setelan biru royal, sepatu & jubah merah berkibar, lambang berlian emas & mata menyala!',
+    iconTag: '☀️',
+    collection: 'hero',
+    starter: true,
+    unlocked: true
+  },
+  {
+    id: 'spiderred',
+    name: 'Web Acrobat',
+    main: '#ef4444',
+    sub: '#1e3a8a',
+    trim: '#f8fafc',
+    skin: '#ef4444',
+    hair: '#dc2626',
+    headGearOverride: 'weblens',
+    attachment: 'weblens',
+    capeColor: null,
+    auraColor: null,
+    chestEmblem: { type: 'web', color: '#0f172a', accentColor: '#f8fafc' },
+    eyeGlow: '#ffffff',
+    price: 0,
+    currency: 'coins',
+    rarity: 'Epic',
+    desc: 'Kostum taktis merah-biru akrobatik, lensa topeng putih tajam & pola jaring atletis!',
+    iconTag: '🕸️',
+    collection: 'hero',
+    starter: true,
+    unlocked: true
+  },
+  {
+    id: 'lightningclan',
+    name: 'Storm Prodigy',
+    main: '#1e1b4b',
+    sub: '#312e81',
+    trim: '#22d3ee',
+    skin: '#fde2c4',
+    hair: '#0f172a',
+    headGearOverride: 'stormaura',
+    attachment: 'stormaura',
+    capeColor: '#1e1b4b',
+    auraColor: '#22d3ee',
+    chestEmblem: { type: 'bolt', color: '#22d3ee' },
+    eyeGlow: '#ef4444',
+    price: 0,
+    currency: 'coins',
+    rarity: 'Legendary',
+    desc: 'Jubah indigo malam, rambut gelap runcing & kerah aura petir sian menyala!',
+    iconTag: '⚡',
+    collection: 'anime',
+    starter: true,
+    unlocked: true
+  },
+  {
+    id: 'cursedeyes',
+    name: 'Limitless Sorcerer',
+    main: '#0f172a',
+    sub: '#1e293b',
+    trim: '#a855f7',
+    skin: '#fef2e4',
+    hair: '#f8fafc',
+    headGearOverride: 'blindfold',
+    attachment: 'blindfold',
+    capeColor: null,
+    auraColor: '#818cf8',
+    chestEmblem: { type: 'infinity', color: '#38bdf8', secondaryColor: '#a855f7' },
+    eyeGlow: '#38bdf8',
+    price: 0,
+    currency: 'coins',
+    rarity: 'Legendary',
+    desc: 'Seragam gelap ramping, rambut putih salju runcing, penutup mata hitam & aura tak terbatas!',
+    iconTag: '♾️',
+    collection: 'anime',
+    starter: true,
+    unlocked: true
+  },
+  {
+    id: 'surveyblade',
+    name: 'Titan Scout',
+    main: '#15803d',
+    sub: '#a16207',
+    trim: '#e2e8f0',
+    skin: '#f6c89f',
+    hair: '#292524',
+    headGearOverride: 'scoutcloak',
+    attachment: 'scoutcloak',
+    capeColor: '#15803d',
+    auraColor: null,
+    chestEmblem: { type: 'wings_crest', color: '#f8fafc', secondaryColor: '#38bdf8' },
+    price: 0,
+    currency: 'coins',
+    rarity: 'Epic',
+    desc: 'Jubah pengintai zamrud bertudung, jaket kulit cokelat muda & tali harness ganda!',
+    iconTag: '🗡️',
+    collection: 'anime',
+    starter: true,
+    unlocked: true
+  },
+  {
+    id: 'cyberpunk',
+    name: 'Neon Runner',
+    main: '#facc15',
+    sub: '#111827',
+    trim: '#06b6d4',
+    skin: '#f5cfa8',
+    hair: '#1e293b',
+    headGearOverride: 'cybervisor',
+    attachment: 'cybervisor',
+    capeColor: null,
+    auraColor: '#06b6d4',
+    chestEmblem: { type: 'cyber', color: '#06b6d4', accentColor: '#facc15' },
+    eyeGlow: '#22d3ee',
+    price: 0,
+    currency: 'coins',
+    rarity: 'Epic',
+    desc: 'Jaket siber kuning elektrik, setelan tekno hitam matte & kacamata visor sian menyala!',
+    iconTag: '🕶️',
+    collection: 'pop',
+    starter: true,
+    unlocked: true
   }
 ];
 
 /**
- * Lookup map of all anime skins keyed by `id`.
+ * All 20 skin IDs in display order.
+ */
+export const ALL_SKIN_IDS = Object.freeze(ANIME_SKINS.map((s) => s.id));
+
+/**
+ * Returns all unlocked skins (all 20 skins are unlocked by default).
+ */
+export function getUnlockedSkins() {
+  return ANIME_SKINS.filter((s) => s.unlocked !== false);
+}
+
+/**
+ * Lookup map of all anime & pop-culture skins keyed by `id`.
  */
 export const ANIME_SKIN_MAP = Object.freeze(
   ANIME_SKINS.reduce((acc, skin) => {
@@ -587,7 +821,467 @@ function buildSpikyHeadgear(THREE, headGroup, body, pal, hairMat, toon) {
 }
 
 /**
- * Builds a flowing shoulder-mounted 3D Hero Cape attached to `body` (e.g., Caped Baldy, Golden Champion).
+ * Builds metallic armored crimson helm + gold faceplate + glowing cyan arc reactor chest core & back thrusters (`reactor` — Iron Reactor).
+ */
+function buildReactorHeadgear(THREE, headGroup, body, pal, glossy) {
+  const g = new THREE.Group();
+  g.name = 'anime_iron_reactor';
+
+  const crimsonArmor = glossy(pal.main || '#b91c1c', 0.85, 0.22);
+  const goldPlate = glossy(pal.trim || '#facc15', 0.82, 0.24);
+  const cyanGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.85, 2.2) });
+
+  // Metallic crimson helmet crown & jaw guard
+  const helmDome = new THREE.Mesh(
+    new THREE.SphereGeometry(10.6, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    crimsonArmor
+  );
+  helmDome.position.set(0, 1.4, -0.2);
+  helmDome.castShadow = true;
+  g.add(helmDome);
+
+  const browRidge = new THREE.Mesh(new THREE.BoxGeometry(19.6, 4.4, 18.6), crimsonArmor);
+  browRidge.position.set(0, 5.4, 0);
+  browRidge.castShadow = true;
+  g.add(browRidge);
+
+  // Gold sculpted faceplate & brow vents
+  const faceplate = new THREE.Mesh(new THREE.BoxGeometry(14.2, 11.4, 1.8), goldPlate);
+  faceplate.position.set(0, 0.4, 8.9);
+  faceplate.castShadow = true;
+  g.add(faceplate);
+
+  // Glowing cyan armored visor eye slits
+  for (const side of [-1, 1]) {
+    const eyeSlit = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.45, 0.8), cyanGlow);
+    eyeSlit.position.set(side * 3.4, 2.2, 9.85);
+    eyeSlit.rotation.z = side * 0.10;
+    g.add(eyeSlit);
+  }
+  headGroup.add(g);
+
+  // Glowing cyan chest arc reactor + dual back thruster pods on torso
+  if (body) {
+    const chestGroup = new THREE.Group();
+    chestGroup.name = 'anime_reactor_chest';
+    const reactorRing = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.72, 10, 20), goldPlate);
+    reactorRing.position.set(0, 3.2, 7.6);
+    chestGroup.add(reactorRing);
+
+    const reactorCore = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 2.7, 1.1, 18), cyanGlow);
+    reactorCore.rotation.x = Math.PI / 2;
+    reactorCore.position.set(0, 3.2, 7.6);
+    chestGroup.add(reactorCore);
+
+    // Back thruster pods
+    for (const side of [-1, 1]) {
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.6, 5.8, 12), crimsonArmor);
+      pod.position.set(side * 4.4, 3.0, -7.2);
+      pod.rotation.x = 0.25;
+      chestGroup.add(pod);
+
+      const jet = new THREE.Mesh(new THREE.ConeGeometry(1.7, 4.5, 10), cyanGlow);
+      jet.position.set(side * 4.4, -1.6, -8.4);
+      jet.rotation.x = Math.PI + 0.25;
+      chestGroup.add(jet);
+    }
+    body.add(chestGroup);
+  }
+  return null;
+}
+
+/**
+ * Builds obsidian bat-cowl ears + glowing white eye slits + golden utility belt & bat chest emblem (`batcowl` — Dark Vigilante).
+ */
+function buildBatCowlHeadgear(THREE, headGroup, body, pal, toon, glossy) {
+  const g = new THREE.Group();
+  g.name = 'anime_bat_cowl';
+
+  const cowlMat = toon(pal.sub || '#09090b');
+  const goldMat = glossy(pal.trim || '#eab308', 0.72, 0.28);
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+
+  // Matte obsidian cowl top & brow cowl
+  const cowlCap = new THREE.Mesh(new THREE.BoxGeometry(19.4, 7.4, 18.6), cowlMat);
+  cowlCap.position.set(0, 5.4, -0.2);
+  cowlCap.castShadow = true;
+  g.add(cowlCap);
+
+  // Twin tall pointed vigilante cowl ears
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(2.8, 12.2, 5), cowlMat);
+    ear.position.set(side * 7.2, 13.8, -0.4);
+    ear.rotation.z = side * -0.08;
+    ear.castShadow = true;
+    g.add(ear);
+
+    // Narrow glowing white tactical eye slits
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.3, 0.7), eyeMat);
+    eye.position.set(side * 3.6, 2.4, 9.4);
+    eye.rotation.z = side * -0.14;
+    g.add(eye);
+  }
+  headGroup.add(g);
+
+  // Golden utility belt + emblem crest on torso
+  if (body) {
+    const torsoGroup = new THREE.Group();
+    torsoGroup.name = 'anime_bat_gear';
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(17.8, 2.8, 13.8), goldMat);
+    belt.position.set(0, -6.2, 0);
+    torsoGroup.add(belt);
+
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.2, 1.4), goldMat);
+    buckle.position.set(0, -6.2, 7.2);
+    torsoGroup.add(buckle);
+
+    // Oval gold & obsidian bat emblem on chest
+    const oval = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 3.8, 0.8, 16), goldMat);
+    oval.rotation.x = Math.PI / 2;
+    oval.scale.set(1.25, 0.72, 1);
+    oval.position.set(0, 3.2, 7.3);
+    torsoGroup.add(oval);
+
+    const wingBar = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.8, 1.0), cowlMat);
+    wingBar.position.set(0, 3.2, 7.55);
+    torsoGroup.add(wingBar);
+
+    body.add(torsoGroup);
+  }
+  return null;
+}
+
+/**
+ * Builds slicked heroic hair with iconic forelock curl + crimson solar eyes + golden diamond chest crest (`solarcrest` — Solar Paragon).
+ */
+function buildSolarCrestHeadgear(THREE, headGroup, body, pal, hairMat, toon, glossy) {
+  ensureHairTop(THREE, headGroup, hairMat, 5.4, 7.4);
+
+  const g = new THREE.Group();
+  g.name = 'anime_solar_paragon';
+
+  // Sculpted hero forelock curl on brow
+  const curl = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.85, 8, 14, Math.PI * 1.35), hairMat);
+  curl.position.set(-1.2, 5.2, 9.0);
+  curl.rotation.z = 0.65;
+  g.add(curl);
+
+  // Glowing crimson solar eye gleam
+  const eyeGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.25, 0.25) });
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(1.15, 10, 8), eyeGlow);
+    eye.position.set(side * 3.5, 1.9, 9.2);
+    eye.scale.set(1.25, 0.65, 0.5);
+    g.add(eye);
+  }
+  headGroup.add(g);
+
+  // Golden diamond chest crest with crimson border + crimson belt
+  if (body) {
+    const crestGroup = new THREE.Group();
+    crestGroup.name = 'anime_solar_crest';
+
+    const borderMat = toon(pal.sub || '#dc2626');
+    const goldMat = glossy(pal.trim || '#facc15', 0.7, 0.25);
+
+    const outerDiamond = new THREE.Mesh(new THREE.BoxGeometry(6.4, 6.4, 0.9), borderMat);
+    outerDiamond.rotation.z = Math.PI / 4;
+    outerDiamond.position.set(0, 3.2, 7.25);
+    crestGroup.add(outerDiamond);
+
+    const innerDiamond = new THREE.Mesh(new THREE.BoxGeometry(4.8, 4.8, 1.05), goldMat);
+    innerDiamond.rotation.z = Math.PI / 4;
+    innerDiamond.position.set(0, 3.2, 7.4);
+    crestGroup.add(innerDiamond);
+
+    const sBar = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.15, 1.2), borderMat);
+    sBar.rotation.z = -0.35;
+    sBar.position.set(0, 3.2, 7.55);
+    crestGroup.add(sBar);
+
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(17.4, 2.4, 13.4), goldMat);
+    belt.position.set(0, -6.2, 0);
+    crestGroup.add(belt);
+
+    body.add(crestGroup);
+  }
+  return null;
+}
+
+/**
+ * Builds vibrant red full tactical mask + angular white web-acrobat lenses + spider-web chest emblem (`weblens` — Web Acrobat).
+ */
+function buildWebLensHeadgear(THREE, headGroup, body, pal, toon) {
+  const g = new THREE.Group();
+  g.name = 'anime_web_acrobat';
+
+  const maskRed = toon(pal.main || '#ef4444');
+  const darkRim = toon('#0f172a');
+  const lensWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+  // Sleek full red mask hood dome
+  const hood = new THREE.Mesh(
+    new THREE.SphereGeometry(10.3, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    maskRed
+  );
+  hood.position.set(0, 2.2, -0.1);
+  hood.castShadow = true;
+  g.add(hood);
+
+  // Subtle dark web grid crown lines
+  for (const rz of [-0.55, 0, 0.55]) {
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(10.35, 0.22, 6, 18, Math.PI), darkRim);
+    arc.position.set(0, 2.2, -0.1);
+    arc.rotation.y = rz;
+    g.add(arc);
+  }
+
+  // Bold angular white mask eye lenses framed in black
+  for (const side of [-1, 1]) {
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(5.8, 3.6, 0.9), darkRim);
+    rim.position.set(side * 3.8, 2.2, 9.15);
+    rim.rotation.z = side * 0.24;
+    g.add(rim);
+
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(4.5, 2.35, 1.05), lensWhite);
+    lens.position.set(side * 3.8, 2.2, 9.28);
+    lens.rotation.z = side * 0.24;
+    g.add(lens);
+  }
+  headGroup.add(g);
+
+  // Tactical web emblem on chest
+  if (body) {
+    const chest = new THREE.Group();
+    chest.name = 'anime_web_emblem';
+    const core = new THREE.Mesh(new THREE.SphereGeometry(2.1, 10, 8), darkRim);
+    core.scale.set(0.85, 1.25, 0.45);
+    core.position.set(0, 3.2, 7.45);
+    chest.add(core);
+    for (const ang of [-0.65, 0.65, -0.25, 0.25]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.55, 0.55), darkRim);
+      leg.position.set(0, 3.2, 7.4);
+      leg.rotation.z = ang;
+      chest.add(leg);
+    }
+    body.add(chest);
+  }
+  return null;
+}
+
+/**
+ * Builds spiky dark storm-clan hair + midnight indigo high collar with glowing cyan lightning arcs (`stormaura` — Storm Prodigy).
+ */
+function buildStormAuraHeadgear(THREE, headGroup, body, pal, hairMat, toon) {
+  ensureHairTop(THREE, headGroup, hairMat, 5.0, 7.2);
+
+  const g = new THREE.Group();
+  g.name = 'anime_storm_prodigy';
+
+  // Swept-back dark anime ducktail spikes
+  const backSpikes = [
+    { pos: [0, 12.2, -4.5],    rot: [-0.68, 0, 0],     r: 4.2, h: 11.4 },
+    { pos: [-5.6, 11.4, -3.6], rot: [-0.54, 0, 0.36],  r: 3.6, h: 10.2 },
+    { pos: [5.6, 11.4, -3.6],  rot: [-0.54, 0, -0.36], r: 3.6, h: 10.2 },
+    { pos: [-7.8, 7.6, -4.8],  rot: [-0.72, 0, 0.76],  r: 3.0, h: 8.6 },
+    { pos: [7.8, 7.6, -4.8],   rot: [-0.72, 0, -0.76], r: 3.0, h: 8.6 }
+  ];
+  for (const s of backSpikes) {
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(s.r, s.h, 7), hairMat);
+    spike.position.set(s.pos[0], s.pos[1], s.pos[2]);
+    spike.rotation.set(s.rot[0], s.rot[1], s.rot[2]);
+    spike.castShadow = true;
+    g.add(spike);
+  }
+  // Sharp framing bangs on both cheeks
+  for (const side of [-1, 1]) {
+    const bang = new THREE.Mesh(new THREE.ConeGeometry(2.1, 7.2, 6), hairMat);
+    bang.position.set(side * 7.8, 2.2, 6.2);
+    bang.rotation.set(0.20, 0, side * -2.86);
+    g.add(bang);
+  }
+  headGroup.add(g);
+
+  // High midnight indigo collar + crackling cyan lightning halo ring
+  if (body) {
+    const collarGroup = new THREE.Group();
+    collarGroup.name = 'anime_storm_collar';
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(9.2, 9.8, 4.6, 14), toon(pal.main || '#1e1b4b'));
+    collar.position.set(0, 9.4, 0);
+    collarGroup.add(collar);
+
+    const boltMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.85, 2.2) });
+    const collarRing = new THREE.Mesh(new THREE.TorusGeometry(9.6, 0.48, 8, 24), boltMat);
+    collarRing.rotation.x = Math.PI / 2;
+    collarRing.position.set(0, 11.4, 0);
+    collarGroup.add(collarRing);
+
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      const spark = new THREE.Mesh(new THREE.ConeGeometry(1.1, 6.4, 4), boltMat);
+      spark.position.set(Math.cos(a) * 10.2, 11.6, Math.sin(a) * 10.2);
+      spark.rotation.set(Math.sin(a) * 0.45, 0, -Math.cos(a) * 0.45);
+      collarGroup.add(spark);
+    }
+    body.add(collarGroup);
+  }
+  return null;
+}
+
+/**
+ * Builds towering snow-white spiky hair + matte black blindfold + high dark sorcerer collar (`blindfold` — Limitless Sorcerer).
+ */
+function buildBlindfoldHeadgear(THREE, headGroup, body, pal, hairMat, toon) {
+  const g = new THREE.Group();
+  g.name = 'anime_limitless_blindfold';
+
+  const whiteHairMat = toon(pal.hair || '#f8fafc');
+  const blindfoldMat = toon('#09090b');
+
+  // Matte black blindfold band wrapping tightly around eyes
+  const blindfold = new THREE.Mesh(new THREE.BoxGeometry(19.4, 5.2, 18.6), blindfoldMat);
+  blindfold.position.set(0, 2.4, 0.2);
+  blindfold.castShadow = true;
+  g.add(blindfold);
+
+  // Towering spiky snow-white anime hair rising above the blindfold
+  const hairCap = new THREE.Mesh(new THREE.BoxGeometry(18.6, 4.8, 17.6), whiteHairMat);
+  hairCap.position.set(0, 7.2, -0.4);
+  hairCap.castShadow = true;
+  g.add(hairCap);
+
+  const spikes = [
+    { pos: [0, 14.8, 0.4],     rot: [-0.12, 0, 0],     r: 4.2, h: 12.6 },
+    { pos: [-5.2, 13.8, 0.6],  rot: [-0.14, 0, 0.28],  r: 3.7, h: 11.4 },
+    { pos: [5.2, 13.8, 0.6],   rot: [-0.14, 0, -0.28], r: 3.7, h: 11.4 },
+    { pos: [-8.2, 10.8, -0.4], rot: [-0.10, 0, 0.62],  r: 3.1, h: 9.2 },
+    { pos: [8.2, 10.8, -0.4],  rot: [-0.10, 0, -0.62], r: 3.1, h: 9.2 },
+    { pos: [-4.0, 12.4, -5.2], rot: [-0.46, 0, 0.22],  r: 3.5, h: 10.2 },
+    { pos: [4.0, 12.4, -5.2],  rot: [-0.46, 0, -0.22], r: 3.5, h: 10.2 },
+    { pos: [0, 12.0, -6.4],    rot: [-0.58, 0, 0],     r: 3.8, h: 10.4 }
+  ];
+  for (const s of spikes) {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(s.r, s.h, 7), whiteHairMat);
+    m.position.set(s.pos[0], s.pos[1], s.pos[2]);
+    m.rotation.set(s.rot[0], s.rot[1], s.rot[2]);
+    m.castShadow = true;
+    g.add(m);
+  }
+  headGroup.add(g);
+
+  // Sleek dark high collar + violet-cyan infinity ring accent
+  if (body) {
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(8.8, 9.5, 4.4, 14), toon(pal.main || '#0f172a'));
+    collar.position.set(0, 9.2, 0);
+    collar.name = 'anime_sorcerer_collar';
+    body.add(collar);
+  }
+  return null;
+}
+
+/**
+ * Builds emerald scout hood drape + cropped tan jacket dual-strap harness (`scoutcloak` — Titan Scout).
+ */
+function buildScoutCloakHeadgear(THREE, headGroup, body, pal, hairMat, toon) {
+  ensureHairTop(THREE, headGroup, hairMat, 5.0, 7.2);
+
+  const g = new THREE.Group();
+  g.name = 'anime_titan_scout';
+
+  const hoodMat = toon(pal.main || '#15803d');
+  // Draped emerald scout hood framing top & back of head
+  const hoodBack = new THREE.Mesh(new THREE.BoxGeometry(20.2, 12.2, 11.4), hoodMat);
+  hoodBack.position.set(0, 4.4, -4.4);
+  hoodBack.castShadow = true;
+  g.add(hoodBack);
+
+  const hoodTop = new THREE.Mesh(new THREE.BoxGeometry(20.4, 3.6, 18.4), hoodMat);
+  hoodTop.position.set(0, 9.6, -0.6);
+  hoodTop.castShadow = true;
+  g.add(hoodTop);
+  headGroup.add(g);
+
+  // Dual-strap silver-white harness crossed over tan cropped scout jacket
+  if (body) {
+    const harness = new THREE.Group();
+    harness.name = 'anime_scout_harness';
+    const strapMat = toon(pal.trim || '#e2e8f0');
+    const leatherMat = toon(pal.sub || '#a16207');
+
+    // Cropped tan jacket waist band
+    const jacket = new THREE.Mesh(new THREE.BoxGeometry(17.6, 8.6, 13.4), leatherMat);
+    jacket.position.set(0, 2.4, 0);
+    harness.add(jacket);
+
+    // Crossed harness straps on front & waist belt
+    for (const side of [-1, 1]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(2.1, 14.2, 1.0), strapMat);
+      strap.position.set(side * 3.8, 1.8, 7.05);
+      strap.rotation.z = side * 0.16;
+      harness.add(strap);
+    }
+    const waistStrap = new THREE.Mesh(new THREE.BoxGeometry(18.0, 2.2, 13.8), strapMat);
+    waistStrap.position.set(0, -5.6, 0);
+    harness.add(waistStrap);
+
+    body.add(harness);
+  }
+  return null;
+}
+
+/**
+ * Builds electric-yellow cyber runner hair + glowing cyan wrap-around visor goggles + popped neon collar (`cybervisor` — Neon Runner).
+ */
+function buildCyberVisorHeadgear(THREE, headGroup, body, pal, hairMat, toon, glossy) {
+  ensureHairTop(THREE, headGroup, hairMat, 4.8, 7.2);
+
+  const g = new THREE.Group();
+  g.name = 'anime_cyber_visor';
+
+  // Swept cyber hair crest
+  for (const sx of [-3.6, 0, 3.6]) {
+    const tuft = new THREE.Mesh(new THREE.ConeGeometry(3.4, 8.6, 6), hairMat);
+    tuft.position.set(sx, 11.4, 0.8);
+    tuft.rotation.set(-0.28, 0, sx * -0.09);
+    tuft.castShadow = true;
+    g.add(tuft);
+  }
+
+  // Wrap-around glowing cyan visor goggles + matte black tech frame
+  const frameMat = glossy('#0f172a', 0.65, 0.25);
+  const neonCyan = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 1.9, 2.2) });
+
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(19.6, 4.6, 11.4), frameMat);
+  frame.position.set(0, 2.2, 4.6);
+  g.add(frame);
+
+  const visorLens = new THREE.Mesh(new THREE.BoxGeometry(16.8, 3.2, 1.4), neonCyan);
+  visorLens.position.set(0, 2.2, 9.8);
+  g.add(visorLens);
+  headGroup.add(g);
+
+  // High popped electric-yellow cyber collar with cyan glow strip
+  if (body) {
+    const jacketGroup = new THREE.Group();
+    jacketGroup.name = 'anime_cyber_collar';
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(9.4, 10.2, 5.2, 14), toon(pal.main || '#facc15'));
+    collar.position.set(0, 9.2, -0.4);
+    jacketGroup.add(collar);
+
+    const glowRim = new THREE.Mesh(new THREE.TorusGeometry(9.6, 0.45, 8, 22), neonCyan);
+    glowRim.rotation.x = Math.PI / 2;
+    glowRim.position.set(0, 11.6, -0.4);
+    jacketGroup.add(glowRim);
+
+    body.add(jacketGroup);
+  }
+  return null;
+}
+
+/**
+ * Builds a flowing shoulder-mounted 3D Hero Cape attached to `body` (e.g., Caped Baldy, Golden Champion, Dark Vigilante, Solar Paragon, Storm Prodigy, Titan Scout).
  */
 function buildHeroCape(THREE, body, pal, toon, glossy) {
   if (!body || !pal || !pal.capeColor) return null;
@@ -628,8 +1322,12 @@ function buildHeroCape(THREE, body, pal, toon, glossy) {
   lowerDrape.castShadow = true;
   capeGroup.add(lowerDrape);
 
-  // Optional decorative trim bar at bottom hem (for Golden Champion royal cape)
-  if (pal.trim && pal.trim.toLowerCase() !== pal.capeColor.toLowerCase() && pal.id !== 'onepunch') {
+  // Optional decorative trim bar at bottom hem (for royal / storm capes)
+  if (
+    pal.trim &&
+    pal.trim.toLowerCase() !== pal.capeColor.toLowerCase() &&
+    (pal.id === 'goldking' || pal.id === 'lightningclan')
+  ) {
     const hemTrim = new THREE.Mesh(new THREE.BoxGeometry(21.6, 2.0, 1.3), glossy(pal.trim, 0.5, 0.25));
     hemTrim.position.set(0, -21.8, -6.1);
     hemTrim.rotation.x = 0.30;
@@ -641,7 +1339,7 @@ function buildHeroCape(THREE, body, pal, toon, glossy) {
 }
 
 /**
- * Builds a persistent translucent anime energy aura around `body` (e.g., Turtle Master Gi, Golden Champion).
+ * Builds a persistent translucent anime energy aura around `body` (e.g., Turtle Master Gi, Golden Champion, Limitless Sorcerer, Storm Prodigy).
  */
 function buildEnergyAura(THREE, body, auraColor) {
   if (!body || !auraColor) return null;
@@ -704,8 +1402,10 @@ function buildEnergyAura(THREE, body, auraColor) {
  * Builds the 3D headgear, hair, optional flowing cape, and optional energy aura
  * for a chibi fighter rig in `scene3d.js`.
  *
- * Supports anime overrides (`'shinobi'`, `'strawhat'`, `'superspikes'`, `'bald'`, `'spiky'`)
- * as well as all default combat style headgears (`'headband'`, `'visor'`, `'helmet'`, `'scarf'`).
+ * Supports anime & hero overrides (`'shinobi'`, `'strawhat'`, `'superspikes'`, `'bald'`, `'spiky'`,
+ * `'reactor'`, `'batcowl'`, `'solarcrest'`, `'weblens'`, `'stormaura'`, `'blindfold'`,
+ * `'scoutcloak'`, `'cybervisor'`) as well as all default combat style headgears
+ * (`'headband'`, `'visor'`, `'helmet'`, `'scarf'`).
  *
  * @param {object} THREE - Three.js namespace
  * @param {object} headGroup - Fighter head THREE.Group (contains `headBox`)
@@ -719,7 +1419,7 @@ function buildEnergyAura(THREE, body, auraColor) {
  */
 export function buildAnimeHeadgear(THREE, headGroup, body, styleHeadGear, pal, hairMat, toon, glossy) {
   const safePal = pal || {};
-  const effectiveGear = safePal.headGearOverride || styleHeadGear || 'headband';
+  const effectiveGear = safePal.headGearOverride || safePal.attachment || styleHeadGear || 'headband';
 
   let ribbon = null;
 
@@ -733,6 +1433,22 @@ export function buildAnimeHeadgear(THREE, headGroup, body, styleHeadGear, pal, h
     ribbon = buildBaldHeadgear(THREE, headGroup, safePal, glossy);
   } else if (effectiveGear === 'spiky') {
     ribbon = buildSpikyHeadgear(THREE, headGroup, body, safePal, hairMat, toon);
+  } else if (effectiveGear === 'reactor') {
+    ribbon = buildReactorHeadgear(THREE, headGroup, body, safePal, glossy);
+  } else if (effectiveGear === 'batcowl') {
+    ribbon = buildBatCowlHeadgear(THREE, headGroup, body, safePal, toon, glossy);
+  } else if (effectiveGear === 'solarcrest') {
+    ribbon = buildSolarCrestHeadgear(THREE, headGroup, body, safePal, hairMat, toon, glossy);
+  } else if (effectiveGear === 'weblens') {
+    ribbon = buildWebLensHeadgear(THREE, headGroup, body, safePal, toon);
+  } else if (effectiveGear === 'stormaura') {
+    ribbon = buildStormAuraHeadgear(THREE, headGroup, body, safePal, hairMat, toon);
+  } else if (effectiveGear === 'blindfold') {
+    ribbon = buildBlindfoldHeadgear(THREE, headGroup, body, safePal, hairMat, toon);
+  } else if (effectiveGear === 'scoutcloak') {
+    ribbon = buildScoutCloakHeadgear(THREE, headGroup, body, safePal, hairMat, toon);
+  } else if (effectiveGear === 'cybervisor') {
+    ribbon = buildCyberVisorHeadgear(THREE, headGroup, body, safePal, hairMat, toon, glossy);
   } else if (effectiveGear === 'headband') {
     ensureHairTop(THREE, headGroup, hairMat);
     const isSlayer = safePal.id === 'slayer';

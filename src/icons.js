@@ -11,6 +11,31 @@ const UI_SVG = (body) =>
   `<svg viewBox="0 0 24 24" width="1em" height="1em" class="ui-ico" style="display:inline-block;vertical-align:-0.16em;flex-shrink:0" fill="none" aria-hidden="true">${body}</svg>`;
 
 export const LOGO_ART_URL = '/art/logo.webp';
+export const DASHBOARD_BG_URL = '/art/dashboard_bg.webp';
+export const WAITING_BG_URL = '/art/waiting_bg.webp';
+
+export const SKIN_ART_URLS = Object.freeze({
+  crimson: '/art/skins/crimson.webp',
+  cobalt: '/art/skins/cobalt.webp',
+  emerald: '/art/skins/emerald.webp',
+  amber: '/art/skins/amber.webp',
+  shinobi: '/art/skins/shinobi.webp',
+  pirate: '/art/skins/pirate.webp',
+  saiyan: '/art/skins/saiyan.webp',
+  onepunch: '/art/skins/onepunch.webp',
+  reaper: '/art/skins/reaper.webp',
+  slayer: '/art/skins/slayer.webp',
+  sakura: '/art/skins/sakura.webp',
+  goldking: '/art/skins/goldking.webp',
+  ironmech: '/art/skins/ironmech.webp',
+  nightbat: '/art/skins/nightbat.webp',
+  solarknight: '/art/skins/solarknight.webp',
+  spiderred: '/art/skins/spiderred.webp',
+  lightningclan: '/art/skins/lightningclan.webp',
+  cursedeyes: '/art/skins/cursedeyes.webp',
+  surveyblade: '/art/skins/surveyblade.webp',
+  cyberpunk: '/art/skins/cyberpunk.webp',
+});
 
 export const SKILL_ICON_URLS = Object.freeze({
   blaze: '/art/icons/skill_blaze.webp',
@@ -21,6 +46,12 @@ export const SKILL_ICON_URLS = Object.freeze({
   giant: '/art/icons/skill_giant.webp',
   shadow: '/art/icons/skill_shadow.webp',
   dragon: '/art/icons/skill_dragon.webp',
+  chidori: '/art/icons/skill_chidori.webp',
+  rasengan: '/art/icons/skill_rasengan.webp',
+  bunshin: '/art/icons/skill_bunshin.webp',
+  repulsor: '/art/icons/skill_repulsor.webp',
+  batarang: '/art/icons/skill_batarang.webp',
+  heatvision: '/art/icons/skill_heatvision.webp',
 });
 
 export const ARENA_ART_URLS = Object.freeze({
@@ -45,10 +76,13 @@ export const COMBAT_ICONS = Object.freeze({
   hammer: COMBAT_ART('hammer'),
   pistol: COMBAT_ART('pistol'),
   bomb: COMBAT_ART('bomb'),
+  rocket: COMBAT_ART('rocket'),
+  mjolnir: COMBAT_ART('mjolnir'),
   counter: COMBAT_ART('punch', 'tac-art-counter'),
   smash: COMBAT_ART('smash'),
   jump: COMBAT_ART('jump'),
-  shield: COMBAT_ART('roll'),
+  roll: COMBAT_ART('roll'),
+  shield: COMBAT_ART('shield'),
   skill_blaze: COMBAT_ART('skill_blaze'),
   skill_katana: COMBAT_ART('skill_katana'),
   skill_cannon: COMBAT_ART('skill_cannon'),
@@ -57,6 +91,12 @@ export const COMBAT_ICONS = Object.freeze({
   skill_giant: COMBAT_ART('skill_giant'),
   skill_shadow: COMBAT_ART('skill_shadow'),
   skill_dragon: COMBAT_ART('skill_dragon'),
+  skill_chidori: COMBAT_ART('skill_chidori'),
+  skill_rasengan: COMBAT_ART('skill_rasengan'),
+  skill_bunshin: COMBAT_ART('skill_bunshin'),
+  skill_repulsor: COMBAT_ART('skill_repulsor'),
+  skill_batarang: COMBAT_ART('skill_batarang'),
+  skill_heatvision: COMBAT_ART('skill_heatvision'),
 });
 
 /**
@@ -270,6 +310,68 @@ export const UI_ICONS = Object.freeze({
       '<circle cx="17.8" cy="12.9" r="1.05" fill="currentColor"/>',
     ].join('')
   ),
+
+  /** Studio microphone for live room voice call */
+  mic: UI_SVG(
+    [
+      '<rect x="8.8" y="3.2" width="6.4" height="10.4" rx="3.2" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.85"/>',
+      '<path d="M5.6 11.4a6.4 6.4 0 0 0 12.8 0M12 17.8v3M8.8 20.8h6.4" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>',
+    ].join('')
+  ),
+
+  /** Muted studio microphone with crisp diagonal slash */
+  micOff: UI_SVG(
+    [
+      '<path d="M9 6.2a3 3 0 0 1 6 0v4.4M14.7 13.6a3 3 0 0 1-5.7-1.3V9.6" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/>',
+      '<path d="M5.6 11.4a6.4 6.4 0 0 0 10.3 5M18.4 11.4a6.3 6.3 0 0 1-.5 2.4M12 17.8v3M8.8 20.8h6.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+      '<path d="M3.6 3.6l16.8 16.8" stroke="#f87171" stroke-width="2.1" stroke-linecap="round"/>',
+    ].join('')
+  ),
+
+  /** Soundwave voice note badge */
+  voiceNote: UI_SVG(
+    [
+      '<path d="M4 10.2v3.6M7.2 7.4v9.2M10.4 4.6v14.8M13.6 7.8v8.4M16.8 5.8v12.4M20 9.6v4.8" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>',
+    ].join('')
+  ),
+
+  /** Crisp media play triangle */
+  play: UI_SVG(
+    '<path d="M7.2 5.2L19.4 12 7.2 18.8V5.2z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>'
+  ),
+
+  /** Crisp media pause bars */
+  pause: UI_SVG(
+    '<rect x="6.2" y="4.8" width="4" height="14.4" rx="1.4" fill="currentColor"/><rect x="13.8" y="4.8" width="4" height="14.4" rx="1.4" fill="currentColor"/>'
+  ),
+
+  /** Mobile haptic vibration phone with pulse waves */
+  vibrate: UI_SVG(
+    [
+      '<rect x="7.8" y="3.8" width="8.4" height="16.4" rx="2" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8"/>',
+      '<path d="M10.8 17.2h2.4M4.8 7.6l-1.6 2.2 1.6 2.2-1.6 2.2 1.6 2.2M19.2 7.6l1.6 2.2-1.6 2.2 1.6 2.2-1.6 2.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    ].join('')
+  ),
+
+  /** Beamed eighth music note for BGM track selector */
+  music: UI_SVG(
+    [
+      '<path d="M9.5 17.4V6.2l10.2-2.2v11.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<path d="M9.5 9.8l10.2-2.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+      '<circle cx="6.8" cy="17.8" r="2.7" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.75"/>',
+      '<circle cx="17" cy="15.6" r="2.7" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.75"/>',
+    ].join('')
+  ),
+
+  /** Precision audio / quick gear sliders */
+  sliders: UI_SVG(
+    [
+      '<path d="M4 6.5h16M4 12h16M4 17.5h16" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/>',
+      '<circle cx="9" cy="6.5" r="2.2" fill="#0f172a" stroke="currentColor" stroke-width="1.85"/>',
+      '<circle cx="15.5" cy="12" r="2.2" fill="#0f172a" stroke="currentColor" stroke-width="1.85"/>',
+      '<circle cx="10.5" cy="17.5" r="2.2" fill="#0f172a" stroke="currentColor" stroke-width="1.85"/>',
+    ].join('')
+  ),
 });
 
 const WEAPON_ICON_MAP = Object.freeze({
@@ -292,6 +394,16 @@ const WEAPON_ICON_MAP = Object.freeze({
   blaster: COMBAT_ICONS.pistol,
   gun: COMBAT_ICONS.pistol,
   bomb: COMBAT_ICONS.bomb,
+  rocket: COMBAT_ICONS.rocket,
+  bazooka: COMBAT_ICONS.rocket,
+  launcher: COMBAT_ICONS.rocket,
+  rocketLauncher: COMBAT_ICONS.rocket,
+  shield: COMBAT_ICONS.shield,
+  captainShield: COMBAT_ICONS.shield,
+  vibraniumShield: COMBAT_ICONS.shield,
+  mjolnir: COMBAT_ICONS.mjolnir,
+  thorHammer: COMBAT_ICONS.mjolnir,
+  thunderHammer: COMBAT_ICONS.mjolnir,
 });
 
 const SKILL_ICON_MAP = Object.freeze({
@@ -311,6 +423,18 @@ const SKILL_ICON_MAP = Object.freeze({
   skill_shadow: COMBAT_ICONS.skill_shadow,
   dragon: COMBAT_ICONS.skill_dragon,
   skill_dragon: COMBAT_ICONS.skill_dragon,
+  chidori: COMBAT_ICONS.skill_chidori,
+  skill_chidori: COMBAT_ICONS.skill_chidori,
+  rasengan: COMBAT_ICONS.skill_rasengan,
+  skill_rasengan: COMBAT_ICONS.skill_rasengan,
+  bunshin: COMBAT_ICONS.skill_bunshin,
+  skill_bunshin: COMBAT_ICONS.skill_bunshin,
+  repulsor: COMBAT_ICONS.skill_repulsor,
+  skill_repulsor: COMBAT_ICONS.skill_repulsor,
+  batarang: COMBAT_ICONS.skill_batarang,
+  skill_batarang: COMBAT_ICONS.skill_batarang,
+  heatvision: COMBAT_ICONS.skill_heatvision,
+  skill_heatvision: COMBAT_ICONS.skill_heatvision,
 });
 
 /**
@@ -347,7 +471,8 @@ export function getPunchIconSvg(state = {}) {
 
 /**
  * Convenience helper returning the painted skill icon markup for an accessory ID.
- * Handles all 8 accessories: blaze, katana, cannon, wings, frost, giant, shadow, dragon.
+ * Handles all 14 accessories: blaze, katana, cannon, wings, frost, giant, shadow, dragon,
+ * chidori, rasengan, bunshin, repulsor, batarang, heatvision.
  *
  * @param {string} accessoryId
  * @returns {string}
@@ -382,3 +507,15 @@ export function getArenaArtUrl(stageId) {
   const raw = String(stageId || 'colosseum').trim().toLowerCase();
   return ARENA_ART_URLS[raw] || ARENA_ART_URLS.colosseum;
 }
+
+/**
+ * Returns the painted WebP hero portrait URL for a fighter skin ID (all 20 skins).
+ *
+ * @param {string} skinId
+ * @returns {string}
+ */
+export function getSkinArtUrl(skinId) {
+  const raw = String(skinId || 'crimson').trim().toLowerCase().replace(/^skin_/, '');
+  return SKIN_ART_URLS[raw] || SKIN_ART_URLS.crimson;
+}
+

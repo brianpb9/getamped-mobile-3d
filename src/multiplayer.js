@@ -101,6 +101,10 @@ export class MultiplayerClient {
     return this.room.players.find((p) => p.id === this.playerId) || null;
   }
 
+  get voicePeers() {
+    return Array.isArray(this.room?.voicePeers) ? this.room.voicePeers : [];
+  }
+
   get pingQuality() {
     if (!this.connected) return 'offline';
     if (this.pingMs <= 0) return 'good';
@@ -419,6 +423,30 @@ export class MultiplayerClient {
         this._emit('match_start', msg);
         return;
 
+      case 'voice_peer_joined':
+      case 'voice_peer_left':
+        if (msg.room) {
+          this.room = msg.room;
+        } else if (this.room && Array.isArray(msg.voicePeers)) {
+          this.room = { ...this.room, voicePeers: msg.voicePeers };
+        }
+        this._emit(msg.type, msg);
+        return;
+
+      case 'voice_state':
+        if (this.room && Array.isArray(msg.voicePeers)) {
+          this.room = { ...this.room, voicePeers: msg.voicePeers };
+        }
+        this._emit('voice_state', msg);
+        return;
+
+      case 'voice_note':
+      case 'rtc_offer':
+      case 'rtc_answer':
+      case 'rtc_ice':
+        this._emit(msg.type, msg);
+        return;
+
       default:
         this._emit(msg.type, msg);
     }
@@ -601,6 +629,79 @@ export class MultiplayerClient {
     const clean = String(text ?? '').trim();
     if (!clean) return false;
     return this._sendRaw({ type: 'chat', text: clean }, true);
+  }
+
+  // -------------------------------------------------------------------------
+  // ROOM VOICE NOTES & WEBRTC VOICE CALL SIGNALING
+  // -------------------------------------------------------------------------
+
+  /**
+   * Send a room voice note (supports either `(audio, mimeType, durationMs)` or `({ audio, mimeType, durationMs })`).
+   * @param {string | { audio: string, mimeType?: string, durationMs?: number }} audioOrOpts
+   * @param {string} [mimeType]
+   * @param {number} [durationMs]
+   */
+  sendVoiceNote(audioOrOpts, mimeType, durationMs) {
+    let audio = audioOrOpts;
+    let mime = mimeType;
+    let dur = durationMs;
+    if (audioOrOpts && typeof audioOrOpts === 'object') {
+      audio = audioOrOpts.audio;
+      mime = audioOrOpts.mimeType;
+      dur = audioOrOpts.durationMs;
+    }
+    if (typeof audio !== 'string' || !audio.trim()) return false;
+    const numDur = Number(dur);
+    if (!Number.isFinite(numDur)) return false;
+    return this._sendRaw(
+      {
+        type: 'voice_note',
+        audio: audio.trim(),
+        mimeType: typeof mime === 'string' && mime.trim() ? mime.trim().slice(0, 64) : 'audio/webm',
+        durationMs: Math.round(numDur),
+      },
+      false
+    );
+  }
+
+  joinVoiceCall(opts = {}) {
+    const payload = { type: 'voice_join' };
+    if (opts && typeof opts === 'object') {
+      if (opts.muted !== undefined) payload.muted = Boolean(opts.muted);
+      if (opts.speaking !== undefined) payload.speaking = Boolean(opts.speaking);
+    }
+    return this._sendRaw(payload, false);
+  }
+
+  leaveVoiceCall() {
+    return this._sendRaw({ type: 'voice_leave' }, false);
+  }
+
+  setVoiceState(state = {}) {
+    if (!state || typeof state !== 'object') return false;
+    const payload = { type: 'voice_state' };
+    if (state.muted !== undefined) payload.muted = Boolean(state.muted);
+    if (state.speaking !== undefined) payload.speaking = Boolean(state.speaking);
+    return this._sendRaw(payload, false);
+  }
+
+  /**
+   * Send a targeted WebRTC signaling message ('rtc_offer' | 'rtc_answer' | 'rtc_ice') to a peer in the same room.
+   * @param {'rtc_offer' | 'rtc_answer' | 'rtc_ice'} type
+   * @param {string} targetId
+   * @param {any} payload
+   */
+  sendRtcSignal(type, targetId, payload) {
+    if (type !== 'rtc_offer' && type !== 'rtc_answer' && type !== 'rtc_ice') return false;
+    if (typeof targetId !== 'string' || !targetId.trim()) return false;
+    return this._sendRaw(
+      {
+        type,
+        targetId: targetId.trim(),
+        payload: payload ?? null,
+      },
+      false
+    );
   }
 
   startMatch(fillBots = true) {

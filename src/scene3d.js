@@ -68,8 +68,8 @@ export class Scene3D {
     this.scene.add(this.sunLight.target);
 
     // Cool/Golden Rim Backlight for crisp anime cel-shaded silhouette pop
-    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.96);
-    this.rimLight.position.set(-220, 260, -280);
+    this.rimLight = new THREE.DirectionalLight(0x93e5ff, 1.22);
+    this.rimLight.position.set(-220, 275, -260);
     this.scene.add(this.rimLight);
 
     this.accentPoint = new THREE.PointLight(0xff7b00, 0, 560);
@@ -78,16 +78,17 @@ export class Scene3D {
 
     // Shared Cel-Shaded Anime Ink Outline Material (BackSide shell) & Pure White 2-Frame Hit-Flash Silhouette Material
     this.outlineMat = new THREE.MeshBasicMaterial({
-      color: 0x0f172a,
+      color: 0x0b1120,
       side: THREE.BackSide
     });
     this._hitFlashMat = new THREE.MeshBasicMaterial({
       color: 0xffffff
     });
 
-    // Texture Loader & Cache for Painted Panoramic Arena Horizon Backdrops
+    // Texture Loader & Caches for Painted Arena Backdrops + Floating 3D Pickup Icon Badges
     this._textureLoader = new THREE.TextureLoader();
     this._backdropCache = new Map();
+    this._itemIconCache = new Map();
 
     this.stageGroup = new THREE.Group();
     this.envGroup = new THREE.Group();
@@ -96,6 +97,7 @@ export class Scene3D {
     this.scene.add(this.envGroup, this.stageGroup, this.entitiesGroup, this.vfxGroup);
 
     this.fighterMeshes = new Map();
+    this.cloneMeshes = new Map();
     this.itemMeshes = new Map();
     this.projMeshes = new Map();
     this.ringMeshes = [];
@@ -270,9 +272,10 @@ export class Scene3D {
     this.dramaZoom.timer = 0;
   }
 
-  _addOutline(mesh, scale = 1.06) {
+  _addOutline(mesh, scale = 1.055) {
     const out = new THREE.Mesh(mesh.geometry, this.outlineMat);
-    out.scale.setScalar(scale);
+    const refined = 1 + (scale - 1) * 0.78;
+    out.scale.setScalar(refined);
     out.castShadow = false;
     out.receiveShadow = false;
     mesh.add(out);
@@ -432,11 +435,36 @@ export class Scene3D {
     return tex;
   }
 
+  _getItemIconTexture(iconKey) {
+    const key = String(iconKey || 'bottle').trim().toLowerCase();
+    const mapped = key === 'emptybottle' ? 'bottle_throw' : (key === 'iceorb' ? 'bomb' : key);
+    if (this._itemIconCache.has(mapped)) return this._itemIconCache.get(mapped);
+    const tex = this._textureLoader.load(`/art/icons/${mapped}.webp`);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    this._itemIconCache.set(mapped, tex);
+    return tex;
+  }
+
+  clearCloneMeshes() {
+    for (const [k, rig] of this.cloneMeshes.entries()) {
+      this.entitiesGroup.remove(rig.root);
+      if (rig._disposables) {
+        for (const d of rig._disposables) {
+          try { d.dispose?.(); } catch (_) {}
+        }
+      }
+      this.cloneMeshes.delete(k);
+    }
+  }
+
   buildStage(stage) {
     if (this.currentStageId === stage.id) return;
     this.currentStageId = stage.id;
     this._clearGroup(this.stageGroup);
     this._clearGroup(this.envGroup);
+    this.clearCloneMeshes();
     this.torchFlames = [];
     this.clouds = [];
     this.animatedProps = [];
@@ -1365,11 +1393,525 @@ export class Scene3D {
         maxLife: 0.65
       });
       this.spawnShockwaveDome(x, y + 10, z, color || '#f59e0b', 112);
+    } else if (kind === 'chidori') {
+      // STORM CHIDORI: Crackling cyan-white electric aura + jagged forward lightning forks!
+      this.spawnElectricBurst(x, y + 24, z, color || '#38bdf8', 1.25);
+      for (let i = 0; i < 4; i++) {
+        const spread = (i - 1.5) * 0.28;
+        const ang = facing + spread;
+        const dist = 65 + i * 24;
+        this.spawnLightningArc(
+          x + fx * 12, y + 24, z + fz * 12,
+          x + Math.sin(ang) * dist, y + 16 + (i % 2) * 18, z + Math.cos(ang) * dist,
+          i % 2 === 0 ? '#38bdf8' : '#e0f2fe',
+          0.32
+        );
+      }
+      this.spawnShockwaveDome(x + fx * 16, y + 22, z + fz * 16, '#38bdf8', 88);
+    } else if (kind === 'rasengan') {
+      // SPIRAL SPHERE DETONATION: Multi-ring spiraling cyan chakra vortex explosion!
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.85, 2.35, 2.8),
+        transparent: true,
+        opacity: 0.94,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.18, 1.75, 2.45),
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.65, 2.2, 2.75),
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+
+      const innerSphere = new THREE.Mesh(this._vfxGeo.dome, coreMat);
+      innerSphere.scale.setScalar(14);
+      const outerSphere = new THREE.Mesh(this._vfxGeo.dome, outerMat);
+      outerSphere.scale.setScalar(22);
+      g.add(innerSphere, outerSphere);
+
+      const rings = [];
+      for (let i = 0; i < 4; i++) {
+        const rm = new THREE.Mesh(this._vfxGeo.eqRing, ringMat);
+        rm.rotation.set(i * 0.62, i * 0.85, i * 0.48);
+        rm.scale.setScalar(16 + i * 6);
+        g.add(rm);
+        rings.push(rm);
+      }
+
+      this.vfxGroup.add(g);
+      this.dynamicVfx.push({
+        kind: 'rasenganVortex',
+        group: g,
+        innerSphere,
+        outerSphere,
+        rings,
+        maxRadius: 108,
+        mats: [coreMat, outerMat, ringMat],
+        life: 0.56,
+        maxLife: 0.56
+      });
+      this.spawnImpactStarburst(x, y + 6, z, '#67e8f9', 1.55);
+      this.spawnShockwaveDome(x, y, z, '#06b6d4', 108);
+    } else if (kind === 'bunshin') {
+      // SHADOW CLONES: Dramatic ninja smoke-poof burst with amber chakra seal!
+      this.spawnSmokeBurst(x, y + 20, z, color || '#fef08a', 1.25);
+    } else if (kind === 'repulsor') {
+      // ARC REPULSOR: Bright cyan-white piercing 3D plasma Uni-Beam + hover jet ring!
+      const g = new THREE.Group();
+      g.position.set(x + fx * 18, y + 26, z + fz * 18);
+      g.rotation.y = facing;
+
+      const beamLen = 320;
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(1.85, 2.55, 2.9),
+        transparent: true,
+        opacity: 0.98,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.28, 1.85, 2.75),
+        transparent: true,
+        opacity: 0.62,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.4, 0.75, 0.3),
+        transparent: true,
+        opacity: 0.86,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+
+      const beamCore = new THREE.Mesh(this._vfxGeo.beamCore, coreMat);
+      beamCore.scale.set(0.88, 0.88, beamLen);
+      beamCore.position.z = beamLen * 0.5;
+
+      const beamOuter = new THREE.Mesh(this._vfxGeo.beamOuter, outerMat);
+      beamOuter.scale.set(0.92, 0.92, beamLen);
+      beamOuter.position.z = beamLen * 0.5;
+
+      const muzzleOrb = new THREE.Mesh(this._vfxGeo.dome, coreMat);
+      muzzleOrb.scale.setScalar(18);
+
+      const rings = [];
+      for (let i = 0; i < 6; i++) {
+        const r = new THREE.Mesh(this._vfxGeo.beamRing, ringMat);
+        r.position.z = 18 + i * 52;
+        g.add(r);
+        rings.push(r);
+      }
+
+      g.add(beamCore, beamOuter, muzzleOrb);
+      this.vfxGroup.add(g);
+      this.dynamicVfx.push({
+        kind: 'dragon',
+        group: g,
+        beamCore,
+        beamOuter,
+        muzzleOrb,
+        rings,
+        mats: [coreMat, outerMat, ringMat],
+        life: 0.56,
+        maxLife: 0.56
+      });
+      this._spawnDustRing(x, Math.max(2, y + 2), z, 68, '#38bdf8', 0.72, 0.38);
+      this.spawnImpactStarburst(x + fx * 22, y + 26, z + fz * 22, '#38bdf8', 1.3);
+    } else if (kind === 'batarang') {
+      // NIGHT WINGARANG: Sharp golden-indigo slash starburst on fan throw!
+      this.spawnImpactStarburst(x + fx * 20, y + 26, z + fz * 20, '#fbbf24', 1.1);
+      this._spawnDustRing(x, Math.max(2, y + 2), z, 54, '#6366f1', 0.52, 0.28);
+    } else if (kind === 'heatvision') {
+      // SOLAR HEAT VISION: Twin sweeping crimson 3D eye-laser beams!
+      const g = new THREE.Group();
+      g.position.set(x, y + 38, z);
+      const startYaw = facing - 0.425;
+      g.rotation.y = startYaw;
+
+      const beamLen = 330;
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.9, 1.85, 0.85),
+        transparent: true,
+        opacity: 0.98,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.6, 0.22, 0.35),
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+
+      const beams = [];
+      for (const s of [-1, 1]) {
+        const inner = new THREE.Mesh(this._vfxGeo.beamCore, coreMat);
+        inner.scale.set(0.32, 0.32, beamLen);
+        inner.position.set(s * 3.8, 0, beamLen * 0.5 + 8);
+
+        const outer = new THREE.Mesh(this._vfxGeo.beamOuter, outerMat);
+        outer.scale.set(0.46, 0.46, beamLen);
+        outer.position.set(s * 3.8, 0, beamLen * 0.5 + 8);
+
+        const eyeOrb = new THREE.Mesh(this._vfxGeo.dome, coreMat);
+        eyeOrb.scale.setScalar(4.8);
+        eyeOrb.position.set(s * 3.8, 0, 10);
+
+        g.add(inner, outer, eyeOrb);
+        beams.push(inner, outer);
+      }
+
+      const tipFlare = new THREE.Mesh(this._vfxGeo.dome, outerMat);
+      tipFlare.scale.setScalar(16);
+      tipFlare.position.set(0, 0, beamLen);
+      g.add(tipFlare);
+
+      this.vfxGroup.add(g);
+      this.dynamicVfx.push({
+        kind: 'heatvision',
+        group: g,
+        beams,
+        tipFlare,
+        startYaw,
+        sweepArc: 0.85,
+        mats: [coreMat, outerMat],
+        life: 0.62,
+        maxLife: 0.62
+      });
+      this.spawnImpactStarburst(x + fx * 18, y + 38, z + fz * 18, '#f43f5e', 1.15);
     } else {
       // Fallback shockwave dome + starburst for blaze/katana/wings specials
       this.spawnShockwaveDome(x, y + 20, z, color || '#fde047', 92);
       this.spawnImpactStarburst(x, y + 24, z, color || '#fde047', 1.25);
     }
+  }
+
+  // Jagged 3D Lightning Arc Bolt between two world points (Chidori / Mjolnir / Electric Stun)
+  spawnLightningArc(x1, y1, z1, x2, y2, z2, color = '#38bdf8', duration = 0.24) {
+    if (this.dynamicVfx.length > 108) return;
+    const g = new THREE.Group();
+    const baseCol = new THREE.Color(color).multiplyScalar(1.9);
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: baseCol,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const p1 = new THREE.Vector3(x1, y1, z1);
+    const p2 = new THREE.Vector3(x2, y2, z2);
+    const segs = 6;
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const pt = new THREE.Vector3().lerpVectors(p1, p2, t);
+      if (i > 0 && i < segs) {
+        const jag = 13 * Math.sin(t * Math.PI);
+        pt.x += (Math.random() - 0.5) * jag * 2;
+        pt.y += (Math.random() - 0.5) * jag * 1.6;
+        pt.z += (Math.random() - 0.5) * jag * 2;
+      }
+      pts.push(pt);
+    }
+
+    const up = new THREE.Vector3(0, 1, 0);
+    const geos = [];
+    for (let i = 0; i < segs; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const delta = new THREE.Vector3().subVectors(b, a);
+      const len = Math.max(0.5, delta.length());
+      const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+      const dir = delta.clone().normalize();
+
+      const outerGeo = new THREE.CylinderGeometry(1.75, 1.75, len, 5);
+      const coreGeo = new THREE.CylinderGeometry(0.72, 0.72, len, 5);
+      geos.push(outerGeo, coreGeo);
+
+      const outerM = new THREE.Mesh(outerGeo, outerMat);
+      outerM.position.copy(mid);
+      outerM.quaternion.setFromUnitVectors(up, dir);
+
+      const coreM = new THREE.Mesh(coreGeo, coreMat);
+      coreM.position.copy(mid);
+      coreM.quaternion.setFromUnitVectors(up, dir);
+
+      g.add(outerM, coreM);
+    }
+
+    this.vfxGroup.add(g);
+    this.dynamicVfx.push({
+      kind: 'lightningArc',
+      group: g,
+      mats: [outerMat, coreMat],
+      geos,
+      life: duration,
+      maxLife: duration
+    });
+  }
+
+  // Crackling 3D Electric Aura Burst (Chidori ignition / zaps / Thunder impact)
+  spawnElectricBurst(x, y, z, color = '#38bdf8', scale = 1.0) {
+    if (this.dynamicVfx.length > 108) return;
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+
+    const hdrCol = new THREE.Color(color).multiplyScalar(2.0);
+    const auraMat = new THREE.MeshBasicMaterial({
+      color: hdrCol,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const core = new THREE.Mesh(this._vfxGeo.core, coreMat);
+    core.scale.setScalar(1.15 * scale);
+    g.add(core);
+
+    const ringA = new THREE.Mesh(this._vfxGeo.eqRing, auraMat);
+    ringA.scale.setScalar(16 * scale);
+    const ringB = new THREE.Mesh(this._vfxGeo.eqRing, coreMat);
+    ringB.rotation.z = Math.PI * 0.42;
+    ringB.scale.setScalar(13 * scale);
+    g.add(ringA, ringB);
+
+    const forks = [];
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + Math.random() * 0.4;
+      const elev = (Math.random() - 0.45) * 1.1;
+      const dir = new THREE.Vector3(Math.cos(ang) * Math.cos(elev), Math.sin(elev), Math.sin(ang) * Math.cos(elev)).normalize();
+      const fork = new THREE.Mesh(this._vfxGeo.needle, i % 2 === 0 ? coreMat : auraMat);
+      fork.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      fork.position.copy(dir).multiplyScalar(12 * scale);
+      fork.scale.set(0.95 * scale, 1.35 * scale, 0.95 * scale);
+      fork.userData.dir = dir;
+      g.add(fork);
+      forks.push(fork);
+    }
+
+    this.vfxGroup.add(g);
+    this.dynamicVfx.push({
+      kind: 'electricBurst',
+      group: g,
+      ringA,
+      ringB,
+      forks,
+      baseScale: scale,
+      mats: [auraMat, coreMat],
+      life: 0.34,
+      maxLife: 0.34
+    });
+  }
+
+  // Dramatic Anime Ninja Smoke-Poof Burst (Shadow Clones summon & vanish!)
+  spawnSmokeBurst(x, y, z, color = '#f8fafc', scale = 1.0) {
+    if (this.dynamicVfx.length > 108) return;
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+
+    const smokeMat = new THREE.MeshBasicMaterial({
+      color: 0xf1f5f9,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false
+    });
+    const sealMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(1.75),
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const puffs = [];
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2;
+      const puff = new THREE.Mesh(this._vfxGeo.smoke, smokeMat);
+      const r0 = (8 + (i % 3) * 6) * scale;
+      puff.position.set(Math.cos(ang) * r0, ((i % 3) - 1) * 9 * scale, Math.sin(ang) * r0);
+      puff.scale.setScalar((0.85 + (i % 3) * 0.34) * scale);
+      puff.userData.vx = Math.cos(ang) * (115 + (i % 2) * 45) * scale;
+      puff.userData.vy = (35 + (i % 3) * 28) * scale;
+      puff.userData.vz = Math.sin(ang) * (115 + (i % 2) * 45) * scale;
+      g.add(puff);
+      puffs.push(puff);
+    }
+
+    const seal = new THREE.Mesh(this._vfxGeo.eqRing, sealMat);
+    seal.scale.setScalar(18 * scale);
+    g.add(seal);
+
+    this.vfxGroup.add(g);
+    this.dynamicVfx.push({
+      kind: 'smokeBurst',
+      group: g,
+      puffs,
+      seal,
+      baseScale: scale,
+      mats: [smokeMat, sealMat],
+      life: 0.54,
+      maxLife: 0.54
+    });
+  }
+
+  // Golden Grapple-Line Visual connecting caster to pulled enemy (Night Wingarang!)
+  spawnGrappleLine(x1, y1, z1, x2, y2, z2, color = '#fbbf24', duration = 0.36) {
+    if (this.dynamicVfx.length > 108) return;
+    const g = new THREE.Group();
+    const p1 = new THREE.Vector3(x1, y1, z1);
+    const p2 = new THREE.Vector3(x2, y2, z2);
+    const delta = new THREE.Vector3().subVectors(p2, p1);
+    const len = Math.max(4, delta.length());
+    const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+    const dir = delta.clone().normalize();
+
+    const lineMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(1.9),
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const hookMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const cableGeo = new THREE.CylinderGeometry(1.4, 1.4, len, 6);
+    const cable = new THREE.Mesh(cableGeo, lineMat);
+    cable.position.copy(mid);
+    cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+
+    const hookRing = new THREE.Mesh(this._vfxGeo.eqRing, hookMat);
+    hookRing.position.copy(p2);
+    hookRing.scale.setScalar(16);
+
+    g.add(cable, hookRing);
+    this.vfxGroup.add(g);
+    this.dynamicVfx.push({
+      kind: 'grappleLine',
+      group: g,
+      hookRing,
+      mats: [lineMat, hookMat],
+      geos: [cableGeo],
+      life: duration,
+      maxLife: duration
+    });
+  }
+
+  // Towering 3D Sky Lightning Pillar Bolt plunging down from the sky (Mjolnir Thunder Hammer!)
+  spawnThunderPillar(x, y, z, radius = 118, color = '#a855f7') {
+    if (this.dynamicVfx.length > 108) return;
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+
+    const pillarH = 380;
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.85, 2.55, 2.95),
+      transparent: true,
+      opacity: 0.98,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(1.95),
+      transparent: true,
+      opacity: 0.68,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.55, 2.25, 2.85),
+      transparent: true,
+      opacity: 0.94,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const coreGeo = new THREE.CylinderGeometry(11, 16, pillarH, 12, 1, true);
+    const outerGeo = new THREE.CylinderGeometry(24, 34, pillarH, 14, 1, true);
+    const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+    coreMesh.position.y = pillarH * 0.5;
+    const outerMesh = new THREE.Mesh(outerGeo, outerMat);
+    outerMesh.position.y = pillarH * 0.5;
+
+    const shockRingA = new THREE.Mesh(this._vfxGeo.eqRing, ringMat);
+    shockRingA.position.y = 4;
+    shockRingA.scale.setScalar(18);
+
+    const shockRingB = new THREE.Mesh(this._vfxGeo.eqRing, outerMat);
+    shockRingB.position.y = 14;
+    shockRingB.scale.setScalar(14);
+
+    g.add(coreMesh, outerMesh, shockRingA, shockRingB);
+    this.vfxGroup.add(g);
+    this.dynamicVfx.push({
+      kind: 'thunderPillar',
+      group: g,
+      coreMesh,
+      outerMesh,
+      shockRingA,
+      shockRingB,
+      maxRadius: radius,
+      mats: [coreMat, outerMat, ringMat],
+      geos: [coreGeo, outerGeo],
+      life: 0.58,
+      maxLife: 0.58
+    });
+
+    // Pair with jagged sky lightning forks & electric burst on the arena floor!
+    for (let i = 0; i < 4; i++) {
+      const ang = (i / 4) * Math.PI * 2 + Math.random() * 0.6;
+      const topR = 26 + (i % 2) * 18;
+      const botR = 14 + (i % 2) * 28;
+      this.spawnLightningArc(
+        x + Math.cos(ang) * topR, y + 320, z + Math.sin(ang) * topR,
+        x + Math.cos(ang + 0.5) * botR, y + 6, z + Math.sin(ang + 0.5) * botR,
+        i % 2 === 0 ? '#38bdf8' : '#c084fc',
+        0.38
+      );
+    }
+    this.spawnElectricBurst(x, y + 20, z, '#38bdf8', 1.45);
+    this.spawnShockwaveDome(x, y + 10, z, color, radius);
   }
 
   _updateDynamicVfx(dt) {
@@ -1379,6 +1921,9 @@ export class Scene3D {
       if (fx.life <= 0) {
         this.vfxGroup.remove(fx.group);
         for (const m of fx.mats) m.dispose();
+        if (fx.geos) {
+          for (const geo of fx.geos) geo.dispose();
+        }
         this.dynamicVfx.splice(i, 1);
         continue;
       }
@@ -1488,14 +2033,90 @@ export class Scene3D {
         fx.mats[0].opacity = fade * 0.94;
         fx.mats[1].opacity = fade * 0.86;
         fx.mats[2].opacity = Math.min(1, fade * 1.8);
+      } else if (fx.kind === 'lightningArc') {
+        const flicker = Math.sin(p * 68) > -0.35 ? 1 : 0.4;
+        fx.mats[0].opacity = fade * 0.92 * flicker;
+        fx.mats[1].opacity = fade * 0.98;
+      } else if (fx.kind === 'electricBurst') {
+        const ease = 1 - Math.pow(1 - p, 2.2);
+        fx.ringA.scale.setScalar((16 + ease * 54) * fx.baseScale);
+        fx.ringB.scale.setScalar((13 + ease * 44) * fx.baseScale);
+        fx.ringA.rotation.y += dt * 14;
+        fx.ringB.rotation.x -= dt * 12;
+        for (const fk of fx.forks) {
+          fk.position.copy(fk.userData.dir).multiplyScalar((12 + ease * 34) * fx.baseScale);
+          fk.scale.y = Math.max(0.2, (1.45 - p * 0.9) * fx.baseScale);
+        }
+        fx.mats[0].opacity = fade * 0.72;
+        fx.mats[1].opacity = Math.max(0, 1 - p * 1.25);
+      } else if (fx.kind === 'smokeBurst') {
+        for (const puff of fx.puffs) {
+          puff.position.x += puff.userData.vx * dt;
+          puff.position.y += puff.userData.vy * dt;
+          puff.position.z += puff.userData.vz * dt;
+          puff.userData.vx *= Math.pow(0.16, dt);
+          puff.userData.vz *= Math.pow(0.16, dt);
+          puff.userData.vy *= Math.pow(0.32, dt);
+          puff.scale.multiplyScalar(1 + dt * 1.45);
+        }
+        fx.seal.scale.setScalar((18 + p * 68) * fx.baseScale);
+        fx.seal.rotation.y += dt * 9;
+        fx.mats[0].opacity = fade * 0.86;
+        fx.mats[1].opacity = fade * 0.9;
+      } else if (fx.kind === 'rasenganVortex') {
+        const ease = 1 - Math.pow(1 - p, 2.3);
+        const r = 18 + (fx.maxRadius - 18) * ease;
+        fx.innerSphere.scale.setScalar(r * 0.45);
+        fx.outerSphere.scale.setScalar(r * 0.85);
+        for (let ri = 0; ri < fx.rings.length; ri++) {
+          const rm = fx.rings[ri];
+          rm.scale.setScalar(r * (0.68 + ri * 0.14));
+          rm.rotation.y += dt * (12 + ri * 3.5);
+          rm.rotation.x += dt * (8 - ri * 1.8);
+        }
+        fx.mats[0].opacity = fade * 0.94;
+        fx.mats[1].opacity = fade * 0.44;
+        fx.mats[2].opacity = fade * 0.9;
+      } else if (fx.kind === 'grappleLine') {
+        fx.hookRing.scale.setScalar(14 + p * 26);
+        fx.hookRing.rotation.z += dt * 10;
+        fx.mats[0].opacity = fade * 0.96;
+        fx.mats[1].opacity = fade * 0.96;
+      } else if (fx.kind === 'heatvision') {
+        const sweepP = Math.min(1, p * 1.12);
+        fx.group.rotation.y = fx.startYaw + sweepP * fx.sweepArc;
+        const pulse = 1 + Math.sin(p * 48) * 0.16;
+        const w = (p < 0.12 ? p / 0.12 : (p > 0.78 ? (1 - p) / 0.22 : 1)) * pulse;
+        for (let bi = 0; bi < fx.beams.length; bi++) {
+          const b = fx.beams[bi];
+          const baseW = bi % 2 === 0 ? 0.34 : 0.48;
+          b.scale.x = Math.max(0.05, baseW * w);
+          b.scale.y = Math.max(0.05, baseW * w);
+        }
+        fx.tipFlare.scale.setScalar(Math.max(2, 16 * w));
+        fx.mats[0].opacity = Math.min(1, fade * 2.4) * 0.98;
+        fx.mats[1].opacity = Math.min(1, fade * 2.2) * 0.8;
+      } else if (fx.kind === 'thunderPillar') {
+        const pulse = 1 + Math.sin(p * 54) * 0.2;
+        const w = (p < 0.12 ? 0.5 + (p / 0.12) * 0.85 : Math.max(0.06, 1 - (p - 0.12) / 0.88)) * pulse;
+        fx.coreMesh.scale.set(w, 1, w);
+        fx.outerMesh.scale.set(w * 1.15, 1, w * 1.15);
+        const ease = 1 - Math.pow(1 - p, 2.2);
+        fx.shockRingA.scale.setScalar(18 + (fx.maxRadius - 18) * ease);
+        fx.shockRingB.scale.setScalar(14 + (fx.maxRadius * 1.15 - 14) * ease);
+        fx.shockRingA.rotation.y += dt * 10;
+        fx.mats[0].opacity = Math.min(1, fade * 2.2) * 0.98;
+        fx.mats[1].opacity = Math.min(1, fade * 1.9) * 0.68;
+        fx.mats[2].opacity = fade * 0.94;
       }
     }
   }
 
   // =========================================================================
-  // MULTI-JOINT ARTICULATED 3D ANIME CHIBI FIGHTER RIG (with 8 Accessories!)
+  // MULTI-JOINT ARTICULATED 3D ANIME CHIBI FIGHTER RIG (14 Accessories & 20 Skins!)
   // =========================================================================
-  _createFighterRig(f) {
+  _createFighterRig(f, opts = {}) {
+    const isClone = !!opts.isClone;
     const grad = getToonGradient();
     const pal = f.palette;
     const sc = f.style.bodyScale;
@@ -1507,9 +2128,9 @@ export class Scene3D {
     root.add(body);
 
     const torsoTex = getTorsoTexture(pal.main, pal.sub, pal.trim, f.style.id);
-    const mainMat = toon(pal.main);
+    const mainMat = pal.metallic ? glossy(pal.main, 0.72, 0.22) : toon(pal.main);
     const torsoMat = new THREE.MeshToonMaterial({ map: torsoTex, gradientMap: grad });
-    const subMat = toon(pal.sub);
+    const subMat = pal.metallic ? glossy(pal.sub, 0.65, 0.26) : toon(pal.sub);
     const skinMat = toon(pal.skin);
     const trimMat = glossy(pal.trim, 0.52, 0.28);
     const hairMat = toon(pal.hair);
@@ -1788,6 +2409,129 @@ export class Scene3D {
       body.add(dragonSpirit);
     }
 
+    // POP-CULTURE ACCESSORY: BUNSHIN (Diagonal Ninja Summon Scroll on Back + Glowing Amber Chakra Aura!)
+    let bunshinAura = null;
+    if (f.accessory.id === 'bunshin') {
+      const scrollGroup = new THREE.Group();
+      scrollGroup.position.set(0, 3.0, -td * 0.56);
+      scrollGroup.rotation.z = 0.58;
+
+      const scrollBody = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 21.5, 14), glossy(0xdc2626, 0.25, 0.42));
+      this._addOutline(scrollBody, 1.07);
+      const scrollBand = new THREE.Mesh(new THREE.CylinderGeometry(3.05, 3.05, 4.4, 14), toon(0xfef08a));
+      const goldCapMat = glossy(0xf59e0b, 0.78, 0.2);
+      const capTop = new THREE.Mesh(new THREE.CylinderGeometry(3.35, 3.15, 2.2, 12), goldCapMat);
+      capTop.position.y = 11.4;
+      const capBot = new THREE.Mesh(new THREE.CylinderGeometry(3.15, 3.35, 2.2, 12), goldCapMat);
+      capBot.position.y = -11.4;
+      const rodTop = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 3.2, 8), glossy(0x1e293b, 0.6, 0.3));
+      rodTop.position.y = 13.4;
+      const rodBot = rodTop.clone();
+      rodBot.position.y = -13.4;
+      scrollGroup.add(scrollBody, scrollBand, capTop, capBot, rodTop, rodBot);
+      body.add(scrollGroup);
+
+      bunshinAura = new THREE.Group();
+      bunshinAura.position.set(0, -1.5, 0);
+      const amberMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.2, 1.45, 0.22),
+        transparent: true,
+        opacity: 0.48,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const ringA = new THREE.Mesh(new THREE.TorusGeometry(13.2 * sc.w, 0.55, 8, 26), amberMat);
+      ringA.rotation.x = Math.PI / 2;
+      ringA.position.y = -3.8;
+      const ringB = new THREE.Mesh(new THREE.TorusGeometry(11.4 * sc.w, 0.42, 8, 22), amberMat);
+      ringB.rotation.set(Math.PI / 2 + 0.32, 0.2, 0.25);
+      ringB.position.y = 3.2;
+      bunshinAura.add(ringA, ringB);
+      body.add(bunshinAura);
+    }
+
+    // POP-CULTURE ACCESSORY: REPULSOR (Glowing Cyan Arc Reactor Chest Core & Back Jet Thrusters!)
+    if (f.accessory.id === 'repulsor') {
+      const arcGroup = new THREE.Group();
+      const goldTrim = glossy(0xfacc15, 0.85, 0.18);
+      const redPlate = glossy(0xb91c1c, 0.72, 0.22);
+      const arcGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 2.25, 2.85) });
+
+      const bezel = new THREE.Mesh(new THREE.TorusGeometry(3.6, 0.82, 10, 22), goldTrim);
+      bezel.position.set(0, 3.4, td * 0.56);
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(2.9, 2.9, 1.2, 18), arcGlow);
+      core.rotation.x = Math.PI / 2;
+      core.position.set(0, 3.4, td * 0.56);
+      arcGroup.add(bezel, core);
+
+      for (const s of [-1, 1]) {
+        const pod = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.7, 6.2, 12), redPlate);
+        pod.position.set(s * 4.6, 3.2, -td * 0.54);
+        pod.rotation.x = 0.24;
+        const jet = new THREE.Mesh(new THREE.ConeGeometry(1.75, 4.8, 10), arcGlow);
+        jet.position.set(s * 4.6, -1.6, -td * 0.64);
+        jet.rotation.x = Math.PI + 0.24;
+        arcGroup.add(pod, jet);
+      }
+      body.add(arcGroup);
+    }
+
+    // POP-CULTURE ACCESSORY: BATARANG (Dark Wing Back Crest + Golden Belt Wingarang Blades!)
+    if (f.accessory.id === 'batarang') {
+      const batMat = glossy(0x111827, 0.65, 0.26);
+      const goldMat = glossy(0xfbbf24, 0.84, 0.18);
+      const indigoGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.65, 0.8, 2.35) });
+
+      const wingCrest = new THREE.Group();
+      wingCrest.position.set(0, 5.2, -td * 0.54);
+      for (const s of [-1, 1]) {
+        const wingMain = new THREE.Mesh(new THREE.BoxGeometry(10.5, 4.8, 1.2), batMat);
+        wingMain.position.set(s * 6.8, 2.6, -1.0);
+        wingMain.rotation.z = s * 0.34;
+        wingMain.rotation.y = s * -0.25;
+        this._addOutline(wingMain, 1.07);
+        const wingEdge = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.85, 1.45), goldMat);
+        wingEdge.position.set(s * 6.8, 4.8, -1.0);
+        wingEdge.rotation.z = s * 0.34;
+        wingEdge.rotation.y = s * -0.25;
+        wingCrest.add(wingMain, wingEdge);
+      }
+      const centerEmblem = new THREE.Mesh(new THREE.OctahedronGeometry(2.6, 0), goldMat);
+      centerEmblem.scale.set(1.2, 0.8, 0.5);
+      centerEmblem.position.set(0, 1.6, -0.8);
+      wingCrest.add(centerEmblem);
+      body.add(wingCrest);
+
+      // Twin holstered gold-edged crescent wingarangs on left & right hips
+      for (const s of [-1, 1]) {
+        const holster = new THREE.Group();
+        holster.position.set(s * (tw * 0.54), -3.2 * sc.h, 1.4);
+        holster.rotation.set(0.2, s * 0.25, s * -0.35);
+        const blade = new THREE.Mesh(new THREE.TorusGeometry(3.8, 0.72, 6, 14, Math.PI * 1.15), goldMat);
+        blade.rotation.y = Math.PI / 2;
+        const inner = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.42, 6, 12, Math.PI * 1.05), indigoGlow);
+        inner.rotation.y = Math.PI / 2;
+        holster.add(blade, inner);
+        body.add(holster);
+      }
+    }
+
+    // POP-CULTURE ACCESSORY: HEATVISION (Crimson-Gold Solar Collar Crest on Body)
+    if (f.accessory.id === 'heatvision') {
+      const solarCollar = new THREE.Mesh(
+        new THREE.TorusGeometry(6.6 * sc.w, 0.95, 8, 22),
+        glossy(0xfacc15, 0.82, 0.2)
+      );
+      solarCollar.rotation.x = Math.PI / 2 + 0.2;
+      solarCollar.position.set(0, 8.9 * sc.h, 0.4);
+      const solarGem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(2.4, 0),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.35, 0.42) })
+      );
+      solarGem.position.set(0, 5.4, td * 0.56);
+      body.add(solarCollar, solarGem);
+    }
+
     // =========================================================================
     // 2. MULTI-JOINT ARTICULATED LEGS (lLeg -> lKnee -> lShin + Chunky Sneaker)
     // =========================================================================
@@ -1866,6 +2610,8 @@ export class Scene3D {
     const frostRings = [];
     let accKatana = null;
     let accKunai = null;
+    let chidoriOrb = null;
+    let rasenganPalm = null;
 
     const makeArm = (side) => {
       const shoulder = new THREE.Group();
@@ -2035,6 +2781,33 @@ export class Scene3D {
         coreOrb.position.set(0.5, -6.0, 17.2);
 
         forearm.add(housing, topRail, botRail, coreTube, muzzleRing, coreOrb);
+      } else if (f.accessory.id === 'repulsor') {
+        // POP-CULTURE ACCESSORY: REPULSOR (Crimson-Gold Cyber Gauntlets + Cyan Palm Repulsor Discs!)
+        const redMetal = glossy(0xb91c1c, 0.78, 0.2);
+        const goldMetal = glossy(0xfacc15, 0.85, 0.18);
+        const repGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 2.35, 2.9) });
+
+        const cuff = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 3.8, 5.2, 12), redMetal);
+        cuff.position.set(0, -3.4, 0.3);
+        this._addOutline(cuff, 1.06);
+
+        const goldBand = new THREE.Mesh(new THREE.TorusGeometry(4.35, 0.65, 8, 16), goldMetal);
+        goldBand.rotation.x = Math.PI / 2;
+        goldBand.position.set(0, -1.6, 0.3);
+
+        const cyberFist = new THREE.Mesh(new THREE.BoxGeometry(8.2, 7.6, 8.6), redMetal);
+        cyberFist.position.set(0, -6.9, 1.2);
+        cyberFist.castShadow = true;
+        this._addOutline(cyberFist, 1.06);
+
+        const knuckleGold = new THREE.Mesh(new THREE.BoxGeometry(8.6, 2.4, 2.2), goldMetal);
+        knuckleGold.position.set(0, -6.8, 5.6);
+
+        const emitter = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 0.9, 14), repGlow);
+        emitter.rotation.x = Math.PI / 2;
+        emitter.position.set(0, -6.8, 6.2);
+
+        forearm.add(cuff, goldBand, cyberFist, knuckleGold, emitter);
       } else {
         // Oversized Cel-Outlined Stylized Anime Fighting Gauntlet/Glove!
         const isDragon = f.accessory.id === 'dragon';
@@ -2125,6 +2898,72 @@ export class Scene3D {
         kunaiGroup.add(kHandle, kRing, kBlade);
         forearm.add(kunaiGroup);
         accKunai = kunaiGroup;
+      }
+
+      // POP-CULTURE ACCESSORY: CHIDORI (Crackling Cyan-White Lightning Palm Orb on Right Forearm!)
+      if (side > 0 && f.accessory.id === 'chidori') {
+        const chGroup = new THREE.Group();
+        chGroup.position.set(0.4, -7.2, 5.6);
+        const boltCore = new THREE.Mesh(
+          new THREE.OctahedronGeometry(3.5, 0),
+          new THREE.MeshBasicMaterial({ color: new THREE.Color(1.85, 2.55, 2.95) })
+        );
+        const boltAura = new THREE.Mesh(
+          new THREE.SphereGeometry(5.6, 12, 10),
+          new THREE.MeshBasicMaterial({
+            color: new THREE.Color(0.32, 1.95, 2.85),
+            transparent: true,
+            opacity: 0.38,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+          })
+        );
+        const spikeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.85, 2.35, 2.95) });
+        for (let ci = 0; ci < 5; ci++) {
+          const ang = (ci / 5) * Math.PI * 2;
+          const sp = new THREE.Mesh(new THREE.ConeGeometry(0.85, 7.6, 4), spikeMat);
+          sp.position.set(Math.cos(ang) * 4.2, Math.sin(ang) * 4.2, (ci % 2) * 1.4);
+          sp.rotation.z = ang - Math.PI / 2;
+          chGroup.add(sp);
+        }
+        chGroup.add(boltCore, boltAura);
+        forearm.add(chGroup);
+        chidoriOrb = chGroup;
+      }
+
+      // POP-CULTURE ACCESSORY: RASENGAN (Swirling Blue-Cyan Wind Chakra Orb on Right Palm!)
+      if (side > 0 && f.accessory.id === 'rasengan') {
+        const rsGroup = new THREE.Group();
+        rsGroup.position.set(0.4, -7.2, 6.4);
+        const innerCore = new THREE.Mesh(
+          new THREE.SphereGeometry(3.4, 14, 12),
+          new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 2.45, 2.9) })
+        );
+        const outerChakra = new THREE.Mesh(
+          new THREE.SphereGeometry(5.6, 16, 12),
+          new THREE.MeshBasicMaterial({
+            color: new THREE.Color(0.18, 1.75, 2.5),
+            transparent: true,
+            opacity: 0.42,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+          })
+        );
+        const windMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(0.65, 2.25, 2.85),
+          transparent: true,
+          opacity: 0.88,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const ring1 = new THREE.Mesh(new THREE.TorusGeometry(6.2, 0.55, 6, 22), windMat);
+        ring1.rotation.set(0.65, 0.3, 0.2);
+        const ring2 = new THREE.Mesh(new THREE.TorusGeometry(6.0, 0.48, 6, 22), windMat);
+        ring2.rotation.set(-0.75, 0.45, -0.4);
+        rsGroup.add(innerCore, outerChakra, ring1, ring2);
+        rsGroup.userData = { ring1, ring2 };
+        forearm.add(rsGroup);
+        rasenganPalm = rsGroup;
       }
 
       // Held Pickup Weapon & Bottle Slots mounted on Right Forearm (swings naturally with elbow!)
@@ -2528,19 +3367,46 @@ export class Scene3D {
       rArm.userData.hammer = extraHeld.hammer;
       rForearm.userData.hammer = extraHeld.hammer;
     }
+    if (extraHeld.rocket) {
+      extraHeld.rocket.position.set(0.6, -6.2, 2.2);
+      rForearm.add(extraHeld.rocket);
+      rArm.userData.rocket = extraHeld.rocket;
+      rForearm.userData.rocket = extraHeld.rocket;
+    }
+    if (extraHeld.shield) {
+      extraHeld.shield.position.set(2.8, -4.0, 3.6);
+      rForearm.add(extraHeld.shield);
+      rArm.userData.shield = extraHeld.shield;
+      rForearm.userData.shield = extraHeld.shield;
+    }
+    if (extraHeld.mjolnir) {
+      extraHeld.mjolnir.position.set(0.6, -6.0, 2.4);
+      rForearm.add(extraHeld.mjolnir);
+      rArm.userData.mjolnir = extraHeld.mjolnir;
+      rForearm.userData.mjolnir = extraHeld.mjolnir;
+    }
     const headBomb2 = buildHeldHeadBomb(THREE);
     headBomb2.position.set(0, 34 * sc.h, 2);
     body.add(headBomb2);
 
-    // Anime-Inspired Skin Headgear / Flowing Hero Cape / Energy Aura override (all 12 anime skins!)
+    // Anime & Pop-Culture Skin Headgear / Flowing Hero Cape / Energy Aura / Eye Glow (all 20 skins!)
     let animeCape = null, animeAura = null;
-    if (pal.headGearOverride || pal.capeColor || pal.auraColor) {
-      if (pal.headGearOverride) {
+    const gearOverride = pal.headGearOverride || pal.attachment || null;
+    if (gearOverride || pal.capeColor || pal.auraColor) {
+      if (gearOverride) {
         // Clear style hair/headgear extras while keeping [headSphere, earL, earR, faceDecal] at indices 0..3
         for (let ci = headGroup.children.length - 1; ci >= 4; ci--) {
           headGroup.remove(headGroup.children[ci]);
         }
         ribbonSegments = [];
+        // Hide chibi ears on full-helmet / full-cowl skins and faceDecal on full-mask skins for zero Z-fighting
+        if (gearOverride === 'reactor' || gearOverride === 'weblens' || gearOverride === 'batcowl') {
+          if (headGroup.children[1]) headGroup.children[1].visible = false;
+          if (headGroup.children[2]) headGroup.children[2].visible = false;
+        }
+        if (gearOverride === 'reactor' || gearOverride === 'weblens') {
+          faceDecal.visible = false;
+        }
       }
       const res = buildAnimeHeadgear(THREE, headGroup, body, f.style.headGear, pal, hairMat, toon, glossy);
       if (res) {
@@ -2548,6 +3414,56 @@ export class Scene3D {
         animeCape = res.cape || null;
         animeAura = res.aura || null;
       }
+      if (animeAura && pal.auraColor) {
+        const auraHdr = new THREE.Color(pal.auraColor).multiplyScalar(1.85);
+        const haloMat = new THREE.MeshBasicMaterial({
+          color: auraHdr,
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        const vividRing = new THREE.Mesh(new THREE.TorusGeometry(18.5, 0.75, 8, 28), haloMat);
+        vividRing.rotation.x = Math.PI / 2;
+        vividRing.position.y = -13.2;
+        const innerCoreRing = new THREE.Mesh(new THREE.TorusGeometry(13.8, 0.48, 8, 24), haloMat);
+        innerCoreRing.rotation.set(Math.PI / 2 + 0.22, 0.15, 0.25);
+        innerCoreRing.position.y = 2.0;
+        animeAura.add(vividRing, innerCoreRing);
+      }
+    }
+
+    // Apply skin eyeGlow for anime/hero skins whose headgear leaves face visible (e.g. Storm Prodigy, Solar Paragon)
+    if (pal.eyeGlow && !['reactor', 'weblens', 'batcowl', 'blindfold', 'cybervisor', 'solarcrest'].includes(gearOverride)) {
+      const eyeCol = new THREE.Color(pal.eyeGlow).multiplyScalar(1.85);
+      const eyeMat = new THREE.MeshBasicMaterial({ color: eyeCol });
+      for (const s of [-1, 1]) {
+        const glint = new THREE.Mesh(new THREE.SphereGeometry(1.15, 10, 8), eyeMat);
+        glint.scale.set(1.25, 0.58, 0.45);
+        glint.position.set(s * 3.4, 1.3, 10.18);
+        headGroup.add(glint);
+      }
+    }
+
+    // POP-CULTURE ACCESSORY: HEATVISION (Glowing Crimson Eye Visor & Solar Brow Crest — mounted after skin headgear!)
+    let heatvisionEyes = null;
+    if (f.accessory.id === 'heatvision') {
+      heatvisionEyes = new THREE.Group();
+      const crimsonGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.7, 0.28, 0.38) });
+      const goldCrestMat = glossy(0xfacc15, 0.85, 0.18);
+      for (const s of [-1, 1]) {
+        const eyeBeamNode = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.25, 0.8), crimsonGlow);
+        eyeBeamNode.position.set(s * 3.5, 1.4, 10.35);
+        eyeBeamNode.rotation.z = s * -0.08;
+        heatvisionEyes.add(eyeBeamNode);
+      }
+      const browCrest = new THREE.Mesh(new THREE.BoxGeometry(10.8, 1.45, 1.3), goldCrestMat);
+      browCrest.position.set(0, 4.4, 10.05);
+      const browJewel = new THREE.Mesh(new THREE.OctahedronGeometry(1.45, 0), crimsonGlow);
+      browJewel.position.set(0, 4.6, 10.75);
+      heatvisionEyes.add(browCrest, browJewel);
+      headGroup.add(heatvisionEyes);
     }
 
     body.add(headGroup);
@@ -2609,6 +3525,41 @@ export class Scene3D {
     ampRing.visible = false;
     root.add(ampRing);
 
+    // Semi-translucent amber/golden-rimmed visual treatment for Shadow Clone 3D rigs!
+    const _disposables = [];
+    if (isClone) {
+      const cloneRimMat = new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        side: THREE.BackSide,
+        transparent: true,
+        opacity: 0.62
+      });
+      _disposables.push(cloneRimMat);
+      body.traverse((obj) => {
+        if (!obj.isMesh) return;
+        if (obj === slashMesh || obj === slashCoreMesh || obj === slashWaveMesh) return;
+        if (obj.material === this.outlineMat) {
+          obj.material = cloneRimMat;
+          return;
+        }
+        if (obj.material && typeof obj.material.clone === 'function') {
+          const cm = obj.material.clone();
+          cm.transparent = true;
+          cm.opacity = Math.min(cm.opacity ?? 1, 0.74);
+          if (cm.emissive) {
+            cm.emissive.setHex(0xf59e0b);
+            cm.emissiveIntensity = Math.max(cm.emissiveIntensity || 0, 0.42);
+          }
+          obj.material = cm;
+          _disposables.push(cm);
+        }
+      });
+      const cloneGroundRing = this._makeGlowRing(18, 24, new THREE.Color(2.2, 1.55, 0.25), 0.75);
+      cloneGroundRing.position.y = 2.0;
+      root.add(cloneGroundRing);
+      _disposables.push(cloneGroundRing.material, cloneGroundRing.geometry);
+    }
+
     this.entitiesGroup.add(root);
     return {
       root, body, headGroup, faceMat, faceDecal,
@@ -2619,6 +3570,8 @@ export class Scene3D {
       faces: { normal: faceNormal, blink: faceBlink, shout: faceShout, hurt: faceHurt, victory: faceVictory },
       ribbon, ribbonSegments, cape: animeCape, aura: animeAura,
       wingsL, wingsR, shadowCloak, dragonSpirit, frostRings, accKatana, accKunai,
+      bunshinAura, chidoriOrb, rasenganPalm, heatvisionEyes,
+      isClone, _disposables,
       heldBomb: headBomb2,
       slashPivot, slashMesh, slashMat, slashCoreMesh, slashCoreMat, slashWaveMesh, slashWaveMat,
       guardSphere, ampRing,
@@ -2982,17 +3935,24 @@ export class Scene3D {
         by = -0.82 * sw;
         rap = -2.25 * sw - 0.2; rar = -0.22; rep = -0.25 * (1 - ext);
         lap = 0.45 * ext; lep = -1.1;
-      } else if (at === 'pistol') {
+      } else if (at === 'pistol' || at === 'rocket') {
         const recoil = Math.sin(p * Math.PI);
-        bp = -0.14 * recoil;
+        bp = -0.14 * recoil - (at === 'rocket' ? 0.08 * recoil : 0);
         by = -0.35;
         hy = 0.32;
-        rap = -1.58 - recoil * 0.35; rar = -0.06; rep = -0.08;
+        rap = -1.58 - recoil * (at === 'rocket' ? 0.45 : 0.35); rar = -0.06; rep = -0.08;
         lap = -0.75; lar = 0.35; lep = -1.35;
-      } else if (['heavy', 'batLight', 'batHeavy', 'hammerLight', 'hammerHeavy', 'chargeSmash', 'counter'].includes(at)) {
+      } else if (at === 'shieldThrow') {
+        const ext = Math.max(0, sw);
+        bob = -1.8 * ext;
+        bp = 0.16 * ext;
+        by = -1.35 + p * 2.85;
+        rap = -1.52; rar = -1.05 + p * 2.15; rep = -0.12;
+        lap = -0.65; lar = 0.55; lep = -1.25;
+      } else if (['heavy', 'batLight', 'batHeavy', 'hammerLight', 'hammerHeavy', 'mjolnirLight', 'mjolnirHeavy', 'chargeSmash', 'counter'].includes(at)) {
         const ext = Math.max(0, sw);
         const isBat = at === 'batLight' || at === 'batHeavy';
-        const isHammer = at === 'hammerLight' || at === 'hammerHeavy';
+        const isHammer = at === 'hammerLight' || at === 'hammerHeavy' || at === 'mjolnirLight' || at === 'mjolnirHeavy';
         if (isBat) {
           // Baseball Homerun Full-Torso Horizontal Swing!
           bob = -2.5 * ext;
@@ -3001,11 +3961,11 @@ export class Scene3D {
           rap = -1.45; rar = -0.78 + p * 1.45; rep = -0.15;
           lap = -1.25; lar = 0.55; lep = -0.95;
         } else if (isHammer) {
-          // Giant Hammer Overhead Two-Hand Earth-Slam!
+          // Giant Hammer / Mjolnir Overhead Two-Hand Earth-Slam!
           const lift = p < 0.30 ? -(p / 0.30) : Math.sin(((p - 0.30) / 0.70) * Math.PI);
-          bob = p < 0.30 ? 3.5 : -6.5 * Math.max(0, lift);
-          bp = p < 0.30 ? -0.38 : 0.65 * Math.max(0, lift);
-          rap = p < 0.30 ? -3.05 : -1.15; rep = p < 0.30 ? -0.55 : -0.12;
+          bob = p < 0.30 ? 4.2 : -6.5 * Math.max(0, lift);
+          bp = p < 0.30 ? -0.42 : 0.68 * Math.max(0, lift);
+          rap = p < 0.30 ? -3.1 : -1.15; rep = p < 0.30 ? -0.55 : -0.12;
           lap = p < 0.30 ? -2.85 : -1.05; lep = -0.45;
           llp = -0.55; lkp = 0.85;
           rlp = 0.35; rkp = 0.55;
@@ -3165,6 +4125,65 @@ export class Scene3D {
           llp = -0.58; lkp = 0.82;
           rlp = 0.55; rkp = 0.48;
         }
+      } else if (at === 'special_chidori') {
+        // Storm Chidori: Low high-speed piercing lightning thrust!
+        const vib = Math.sin(t * 68) * 0.05;
+        bob = -4.5;
+        bp = 0.66 + vib;
+        by = -0.58;
+        hy = 0.48;
+        rap = -1.78; rar = -0.08; rep = -0.05;
+        lap = 0.95; lar = 0.45; lep = -0.65;
+        llp = -0.78; lkp = 0.82;
+        rlp = 0.82; rkp = 0.72;
+      } else if (at === 'special_rasengan') {
+        // Spiral Sphere: Low dash driving rotating chakra palm forward -> detonation thrust!
+        const det = f.rasenganDetonated ? 1 : 0;
+        bob = det ? -2.2 : -4.8;
+        bp = det ? 0.36 : 0.56;
+        by = det ? -0.78 : -0.42;
+        hy = det ? 0.52 : 0.34;
+        rap = det ? -1.85 : -1.48; rar = -0.12; rep = det ? -0.05 : -0.62;
+        lap = 0.65; lar = 0.52; lep = -0.95;
+        llp = -0.68; lkp = 0.86;
+        rlp = 0.65; rkp = 0.55;
+      } else if (at === 'special_bunshin') {
+        // Shadow Clones: Iconic ninja crossed-hand summon seal stance!
+        const pop = Math.sin(p * Math.PI);
+        bob = -4.2 * pop;
+        bp = 0.14 * pop;
+        lap = -1.35; lar = -0.58; lep = -1.52;
+        rap = -1.35; rar = 0.58; rep = -1.52;
+        llp = -0.48 * pop; lkp = 0.82 * pop;
+        rlp = 0.38 * pop; rkp = 0.68 * pop;
+      } else if (at === 'special_repulsor') {
+        // Arc Repulsor: Hovering armor jet stance firing Uni-Beam + shoulder micro-missiles!
+        const vib = Math.sin(t * 54) * 0.04;
+        bob = 3.2;
+        bp = -0.22 + vib;
+        lap = -1.52; lar = 0.42; lep = -0.14;
+        rap = -1.52; rar = -0.42; rep = -0.14;
+        llp = 0.22; lkp = 0.35;
+        rlp = 0.32; rkp = 0.48;
+      } else if (at === 'special_batarang') {
+        // Night Wingarang: Wide athletic crescent-fan sling!
+        const ext = Math.max(0, sw);
+        bob = -2.4 * ext;
+        bp = 0.22 * ext;
+        by = -1.25 + p * 2.5;
+        rap = -1.55; rar = -1.15 + p * 2.3; rep = -0.15;
+        lap = -0.85; lar = 0.72; lep = -1.1;
+      } else if (at === 'special_heatvision') {
+        // Solar Heat Vision: Heroic levitation sweeping twin crimson eye-lasers across arc!
+        const sweepYaw = -0.425 + Math.min(1, p * 1.12) * 0.85;
+        bob = 4.5;
+        bp = -0.18;
+        hy = sweepYaw;
+        hp = 0.08;
+        lap = 0.45; lar = 0.58; lep = -0.52;
+        rap = 0.45; rar = -0.58; rep = -0.52;
+        llp = 0.25; lkp = 0.32;
+        rlp = 0.35; rkp = 0.48;
       } else {
         // Generic clean martial strike fallback
         const ext = Math.max(0, sw);
@@ -3348,6 +4367,36 @@ export class Scene3D {
       rig.aura.scale.set(ap, 1 + Math.sin(game.time * 9) * 0.1, ap);
     }
 
+    if (rig.bunshinAura) {
+      rig.bunshinAura.rotation.y = game.time * 2.8;
+      const bpPulse = 1 + Math.sin(game.time * 10) * 0.07;
+      rig.bunshinAura.scale.set(bpPulse, 1, bpPulse);
+    }
+
+    if (rig.chidoriOrb) {
+      const chActive = f.attackType === 'special_chidori';
+      rig.chidoriOrb.rotation.z += dt * (chActive ? 28 : 11);
+      rig.chidoriOrb.rotation.x += dt * (chActive ? 22 : 7);
+      const cs = (chActive ? 1.85 : 1.0) + Math.sin(t * 44) * (chActive ? 0.28 : 0.12);
+      rig.chidoriOrb.scale.setScalar(cs);
+    }
+
+    if (rig.rasenganPalm) {
+      const rsActive = f.attackType === 'special_rasengan' && !f.rasenganDetonated;
+      const rSpd = rsActive ? 26 : 10;
+      if (rig.rasenganPalm.userData?.ring1) rig.rasenganPalm.userData.ring1.rotation.z += dt * rSpd;
+      if (rig.rasenganPalm.userData?.ring2) rig.rasenganPalm.userData.ring2.rotation.y -= dt * rSpd * 1.15;
+      rig.rasenganPalm.rotation.y += dt * (rsActive ? 18 : 6);
+      const rsScale = rsActive ? (2.2 + Math.sin(t * 36) * 0.18) : (1.0 + Math.sin(t * 10) * 0.08);
+      rig.rasenganPalm.scale.setScalar(rsScale);
+    }
+
+    if (rig.heatvisionEyes) {
+      const hvActive = f.attackType === 'special_heatvision';
+      const hs = hvActive ? (1.35 + Math.sin(t * 48) * 0.16) : 1.0;
+      rig.heatvisionEyes.scale.set(1, hs, hs);
+    }
+
     // ── WEAPONS & ACCESSORY HAND VISIBILITY ──────────────────────────────────
     const wType = f.weapon ? f.weapon.type : null;
     rig.heldBomb.visible = isHeadCarry;
@@ -3357,12 +4406,18 @@ export class Scene3D {
     if (rig.rArm.userData.pistol) rig.rArm.userData.pistol.visible = wType === 'pistol';
     if (rig.rArm.userData.bottle) rig.rArm.userData.bottle.visible = wType === 'bottle';
     if (rig.rArm.userData.emptyBottle) rig.rArm.userData.emptyBottle.visible = wType === 'emptyBottle';
+    if (rig.rArm.userData.rocket) rig.rArm.userData.rocket.visible = wType === 'rocket';
+    if (rig.rArm.userData.shield) rig.rArm.userData.shield.visible = wType === 'shield';
+    if (rig.rArm.userData.mjolnir) rig.rArm.userData.mjolnir.visible = wType === 'mjolnir';
     const hasHandWeapon = !!(wType && !isHeadCarry);
     if (rig.accKatana) rig.accKatana.visible = !hasHandWeapon;
     if (rig.accKunai) rig.accKunai.visible = !hasHandWeapon;
+    if (rig.chidoriOrb) rig.chidoriOrb.visible = !hasHandWeapon || f.attackType === 'special_chidori';
+    if (rig.rasenganPalm) rig.rasenganPalm.visible = (!hasHandWeapon || f.attackType === 'special_rasengan') && !f.rasenganDetonated;
 
     // ── DUAL-CONCENTRIC + OUTER WAVE 3D ANIME CRESCENT SLASH ARC (2x wider & whip-dynamic!) ──
-    const showSlash = ((f.state === 'attack' || f.state === 'special') && !isDrinking && f.attackType !== 'grab' && f.attackType !== 'pistol')
+    const noSlashMoves = ['grab', 'pistol', 'rocket', 'shieldThrow', 'special_bunshin', 'special_repulsor', 'special_heatvision'];
+    const showSlash = ((f.state === 'attack' || f.state === 'special') && !isDrinking && !noSlashMoves.includes(f.attackType))
                    || (isLobbyPosing && (this.lobbyPoseName === 'uppercut' || this.lobbyPoseName === 'roundhouse'));
     if (showSlash) {
       const prog = isLobbyPosing
@@ -3373,13 +4428,13 @@ export class Scene3D {
         const alpha = Math.sin(Math.pow(normP, 0.65) * Math.PI);
         const isSp = f.state === 'special';
         const at = isLobbyPosing ? this.lobbyPoseName : f.attackType;
-        const isWeaponSwing = ['batLight', 'batHeavy', 'hammerLight', 'hammerHeavy', 'special_katana'].includes(at) || f.accessory?.id === 'katana';
-        const isHv = ['heavy', 'batHeavy', 'hammerHeavy', 'light3', 'light4', 'sweep', 'dashHeavy', 'chargeSmash', 'counter', 'launcher', 'uppercut', 'roundhouse'].includes(at);
+        const isWeaponSwing = ['batLight', 'batHeavy', 'hammerLight', 'hammerHeavy', 'mjolnirLight', 'mjolnirHeavy', 'special_katana'].includes(at) || f.accessory?.id === 'katana';
+        const isHv = ['heavy', 'batHeavy', 'hammerHeavy', 'mjolnirHeavy', 'light3', 'light4', 'sweep', 'dashHeavy', 'chargeSmash', 'counter', 'launcher', 'uppercut', 'roundhouse'].includes(at);
         const scSlash = (isSp ? 1.55 : (isHv ? 1.28 : (isWeaponSwing ? 1.18 : 1.02))) * (0.86 + Math.sin(normP * Math.PI) * 0.24);
 
         // Dynamic 3D slash plane tilt & direction per martial-arts move!
         let tiltX = 0, tiltZ = 0, dirSign = 1, yOff = 5;
-        if (at === 'launcher' || at === 'light4' || at === 'uppercut' || at === 'hammerHeavy' || at === 'hammerLight' || at === 'airHeavy') {
+        if (at === 'launcher' || at === 'light4' || at === 'uppercut' || at === 'hammerHeavy' || at === 'hammerLight' || at === 'mjolnirHeavy' || at === 'mjolnirLight' || at === 'airHeavy') {
           tiltZ = Math.PI * 0.46;
           tiltX = 0.16;
           yOff = 10;
@@ -3748,10 +4803,22 @@ export class Scene3D {
       const isPureWhiteFrame = f.flashTimer > 0.105;
       this._setFighterWhiteFlash(rig, isPureWhiteFrame);
 
-      const emissiveHex = f.flashTimer > 0 ? 0xffffff : (f.chargingSmash > 0.1 ? 0xef4444 : (f.ampedTimer > 0 ? 0x92400e : 0x000000));
+      const isStunned = (f.stunTimer || 0) > 0;
+      const isFrozen = (f.freezeTimer || 0) > 0;
+      const stunFlicker = isStunned && (Math.floor(game.time * 24) % 2 === 0);
+      const emissiveHex = f.flashTimer > 0
+        ? 0xffffff
+        : (stunFlicker ? 0x38bdf8 : (isFrozen ? 0x0ea5e9 : (f.chargingSmash > 0.1 ? 0xef4444 : (f.ampedTimer > 0 ? 0x92400e : 0x000000))));
       for (const m of rig.flashMaterials) {
         m.emissive.setHex(emissiveHex);
-        m.emissiveIntensity = f.flashTimer > 0 ? 0.65 : (f.chargingSmash > 0.1 ? f.chargingSmash * 0.9 : (f.ampedTimer > 0 ? 0.35 : 0));
+        m.emissiveIntensity = f.flashTimer > 0
+          ? 0.65
+          : (stunFlicker ? 0.72 : (isFrozen ? 0.48 : (f.chargingSmash > 0.1 ? f.chargingSmash * 0.9 : (f.ampedTimer > 0 ? 0.35 : 0))));
+      }
+      if (isStunned) {
+        rig.body.position.x = (Math.random() - 0.5) * 2.4;
+      } else {
+        rig.body.position.x = 0;
       }
 
       // Guard Bubble & AMPED Ring
@@ -3770,6 +4837,35 @@ export class Scene3D {
     // Cleanup old lobby/match fighter meshes
     for (const [k, rig] of this.fighterMeshes.entries()) {
       if (!aliveIds.has(k)) { this.entitiesGroup.remove(rig.root); this.fighterMeshes.delete(k); }
+    }
+
+    // Sync Autonomous 3D Shadow Clone Fighters (semi-translucent amber-rimmed caster clones!)
+    const activeCloneIds = new Set();
+    const clonesList = Array.isArray(game.clones) ? game.clones : [];
+    for (const c of clonesList) {
+      activeCloneIds.add(c.id);
+      if (!this.cloneMeshes.has(c.id)) {
+        this.cloneMeshes.set(c.id, this._createFighterRig(c, { isClone: true }));
+      }
+      const cRig = this.cloneMeshes.get(c.id);
+      const expiringBlink = c.life < 0.85 && Math.floor(game.time * 20) % 2 === 0;
+      cRig.root.visible = !expiringBlink;
+      if (cRig.root.visible) {
+        this._animateFighterRig(cRig, c, game, dt);
+        cRig.guardSphere.visible = false;
+        cRig.ampRing.visible = false;
+      }
+    }
+    for (const [cid, cRig] of this.cloneMeshes.entries()) {
+      if (!activeCloneIds.has(cid)) {
+        this.entitiesGroup.remove(cRig.root);
+        if (cRig._disposables) {
+          for (const d of cRig._disposables) {
+            try { d.dispose?.(); } catch (_) {}
+          }
+        }
+        this.cloneMeshes.delete(cid);
+      }
     }
 
     // Floor Reticle Rings
@@ -3796,16 +4892,85 @@ export class Scene3D {
       this.lockRing.rotation.y = game.time * 3;
     } else this.lockRing.visible = false;
 
-    // Sync Arena Items (All 7 GetAmped Items + Glowing Animated 2-Tile Ground Pickup Radius Ring!)
+    // Sync Arena Items (1.35x scale, double-ring holographic pedestal, metallic sheen & floating painted icon badge!)
     const activeItems = new Set();
     for (const it of game.items) {
       activeItems.add(it);
       if (!this.itemMeshes.has(it)) {
         const g = buildArenaItemMesh(THREE, it);
         g.userData.spinner = g.children[0];
+        if (g.userData.spinner) {
+          g.userData.spinner.scale.setScalar(1.35);
+          // Crisp metallic sheen pass on opaque standard materials for high-clarity mobile readability
+          g.userData.spinner.traverse((obj) => {
+            if (obj.isMesh && obj.material && obj.material.isMeshStandardMaterial && !obj.material.transparent) {
+              obj.material.roughness = Math.min(obj.material.roughness ?? 0.4, 0.25);
+              obj.material.metalness = Math.max(obj.material.metalness ?? 0.2, 0.6);
+            }
+          });
+        }
+
+        const itemCol = new THREE.Color(it.color || '#facc15');
+        const accentHex = it.type === 'bottle' ? 0x4ade80 : (it.type === 'shield' || it.type === 'iceOrb' || it.type === 'pistol' ? 0x38bdf8 : 0xfacc15);
+
+        // Counter-rotating double-ring holographic pedestal + golden/cyan vertical accent beam
+        const pedGroup = new THREE.Group();
+        pedGroup.position.y = -10.2;
+        const pedOuterGeo = new THREE.TorusGeometry(20.5, 1.15, 8, 32);
+        pedOuterGeo.rotateX(Math.PI / 2);
+        const pedOuterMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(accentHex).multiplyScalar(1.65),
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const pedOuter = new THREE.Mesh(pedOuterGeo, pedOuterMat);
+
+        const pedInnerGeo = new THREE.TorusGeometry(14.0, 0.85, 8, 28);
+        pedInnerGeo.rotateX(Math.PI / 2);
+        const pedInnerMat = new THREE.MeshBasicMaterial({
+          color: itemCol.clone().multiplyScalar(1.85),
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const pedInner = new THREE.Mesh(pedInnerGeo, pedInnerMat);
+        pedInner.position.y = 1.4;
+
+        const pedBeamGeo = new THREE.CylinderGeometry(4.5, 14.5, 58, 16, 1, true);
+        const pedBeamMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(accentHex).multiplyScalar(1.4),
+          transparent: true,
+          opacity: 0.22,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const pedBeam = new THREE.Mesh(pedBeamGeo, pedBeamMat);
+        pedBeam.position.y = 29;
+        pedGroup.add(pedOuter, pedInner, pedBeam);
+        g.add(pedGroup);
+        g.userData.holoPedestal = { group: pedGroup, pedOuter, pedInner, disposables: [pedOuterGeo, pedOuterMat, pedInnerGeo, pedInnerMat, pedBeamGeo, pedBeamMat] };
+
+        // Floating Painted Icon Sprite Badge (/art/icons/<iconKey>.webp) hovering cleanly above item!
+        const iconTex = this._getItemIconTexture(it.iconKey || it.type);
+        const spriteMat = new THREE.SpriteMaterial({
+          map: iconTex,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false
+        });
+        const iconSprite = new THREE.Sprite(spriteMat);
+        iconSprite.position.set(0, 34, 0);
+        iconSprite.scale.set(25, 25, 1);
+        iconSprite.renderOrder = 12;
+        g.add(iconSprite);
+        g.userData.iconSprite = iconSprite;
+        g.userData.iconSpriteMat = spriteMat;
 
         // 2-Tile Ground Pickup Radius Ring (visual cue for 1-2 tile generous pickup range!)
-        const itemCol = new THREE.Color(it.color || '#facc15');
         const zoneGroup = new THREE.Group();
         const outerMat = new THREE.MeshBasicMaterial({
           color: itemCol.clone().multiplyScalar(1.75),
@@ -3835,8 +5000,21 @@ export class Scene3D {
       }
       const g = this.itemMeshes.get(it);
       const bobY = Math.sin(game.time * 4 + it.rot) * 4;
-      g.position.set(it.x, it.y + 12 + bobY, it.z);
+      g.position.set(it.x, it.y + 13 + bobY, it.z);
       if (g.userData.spinner) g.userData.spinner.rotation.y = it.rot;
+
+      // Animate counter-rotating holographic pedestal & floating painted icon badge
+      const ped = g.userData.holoPedestal;
+      if (ped) {
+        ped.group.position.y = -(12.5 + bobY);
+        ped.pedOuter.rotation.y = game.time * 2.1;
+        ped.pedInner.rotation.y = -game.time * 3.4;
+      }
+      if (g.userData.iconSprite) {
+        const badgePulse = 24.5 + Math.sin(game.time * 5.2 + it.rot) * 1.8;
+        g.userData.iconSprite.scale.set(badgePulse, badgePulse, 1);
+        g.userData.iconSprite.position.y = 35 + Math.sin(game.time * 4.2 + it.rot) * 2.5;
+      }
 
       // Animate 2-Tile Ground Pickup Radius Ring when a fighter (especially player!) is close!
       const pz = g.userData.pickupZone;
@@ -3883,12 +5061,18 @@ export class Scene3D {
           pz.userData.outerMat?.dispose();
           pz.userData.innerMat?.dispose();
         }
+        if (g.userData?.holoPedestal?.disposables) {
+          for (const d of g.userData.holoPedestal.disposables) {
+            try { d.dispose?.(); } catch (_) {}
+          }
+        }
+        g.userData?.iconSpriteMat?.dispose?.();
         this.entitiesGroup.remove(g);
         this.itemMeshes.delete(it);
       }
     }
 
-    // Sync Projectiles (Nova Buster, Plasma Lasers, Spinning Empty Bottles, Hammers, Frost Bombs!)
+    // Sync Projectiles (Nova, Lasers, Rockets, Repulsor Missiles, Vibranium Disc, Wingarangs, Bottles, Hammers!)
     const activeProjs = new Set();
     for (const p of game.projectiles) {
       activeProjs.add(p);
@@ -3902,11 +5086,52 @@ export class Scene3D {
         } else if (p.kind === 'laser') {
           m = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 3.8, 32, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 2.2, 2.6) }));
           m.rotation.x = Math.PI / 2;
+        } else if (p.kind === 'rocket' || p.kind === 'repulsorMissile') {
+          const g = new THREE.Group();
+          const isMini = p.kind === 'repulsorMissile';
+          const scM = isMini ? 0.82 : 1.12;
+          const bodyMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(3.4 * scM, 3.8 * scM, 16 * scM, 12),
+            new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.72, roughness: 0.22 })
+          );
+          bodyMesh.rotation.x = Math.PI / 2;
+          const noseMesh = new THREE.Mesh(
+            new THREE.ConeGeometry(3.6 * scM, 7.2 * scM, 12),
+            new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.82, roughness: 0.18 })
+          );
+          noseMesh.rotation.x = Math.PI / 2;
+          noseMesh.position.z = 11.4 * scM;
+          const flameMesh = new THREE.Mesh(
+            new THREE.ConeGeometry(3.2 * scM, 12 * scM, 8),
+            new THREE.MeshBasicMaterial({ color: isMini ? new THREE.Color(0.55, 2.2, 2.8) : new THREE.Color(2.6, 1.15, 0.25) })
+          );
+          flameMesh.rotation.x = -Math.PI / 2;
+          flameMesh.position.z = -12.8 * scM;
+          g.add(bodyMesh, noseMesh, flameMesh);
+          m = g;
+        } else if (p.kind === 'shield' || p.weaponType === 'shield') {
+          m = buildItemModel(THREE, 'shield');
+          m.scale.setScalar(1.22);
+        } else if (p.kind === 'batarang') {
+          const g = new THREE.Group();
+          const darkMat = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.78, roughness: 0.22 });
+          const goldGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.85, 0.32) });
+          const wingL = new THREE.Mesh(new THREE.BoxGeometry(11.5, 1.4, 4.4), darkMat);
+          wingL.position.set(-5.2, 0, -1.2);
+          wingL.rotation.y = 0.36;
+          const wingR = new THREE.Mesh(new THREE.BoxGeometry(11.5, 1.4, 4.4), darkMat);
+          wingR.position.set(5.2, 0, -1.2);
+          wingR.rotation.y = -0.36;
+          const edgeRing = new THREE.Mesh(new THREE.TorusGeometry(9.6, 0.65, 6, 18, Math.PI * 1.1), goldGlow);
+          edgeRing.rotation.x = Math.PI / 2;
+          edgeRing.rotation.z = -Math.PI * 0.05;
+          g.add(wingL, wingR, edgeRing);
+          m = g;
         } else if (p.kind === 'emptyBottle' || p.weaponType === 'emptyBottle') {
           m = buildItemModel(THREE, 'emptyBottle');
         } else if (p.kind === 'iceOrb' || p.weaponType === 'iceOrb') {
           m = buildItemModel(THREE, 'iceOrb');
-        } else if (p.weaponType === 'hammer' || p.weaponType === 'bat' || p.weaponType === 'bottle' || p.weaponType === 'pistol') {
+        } else if (['hammer', 'bat', 'bottle', 'pistol', 'rocket', 'mjolnir'].includes(p.weaponType)) {
           m = buildItemModel(THREE, p.weaponType);
         } else {
           m = new THREE.Mesh(new THREE.SphereGeometry(8.5, 14, 12), new THREE.MeshStandardMaterial({ color: p.color, metalness: 0.5, roughness: 0.3 }));
@@ -3917,8 +5142,10 @@ export class Scene3D {
       }
       const m = this.projMeshes.get(p);
       m.position.set(p.x, p.y, p.z);
-      if (p.kind === 'laser') {
+      if (p.kind === 'laser' || p.kind === 'rocket' || p.kind === 'repulsorMissile') {
         m.rotation.y = Math.atan2(p.vx, p.vz);
+      } else if (p.kind === 'shield' || p.kind === 'batarang') {
+        m.rotation.y += p.kind === 'batarang' ? 0.58 : 0.45;
       } else if (p.kind !== 'nova') {
         m.rotation.x += 0.25;
         m.rotation.z += 0.19;

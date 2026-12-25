@@ -1,12 +1,29 @@
 import {
+  ProfileStore, ALL_TITLE_IDS,
   TRAILS, SHOP_CATEGORIES, SHOP_CATALOG,
   loadProfile, setNickname, buyShopItem, equipItem, claimQuest,
   getRankInfo, getLevelInfo, getLeaderboard, isOwned,
   getSettings, updateSettings, getAchievements, claimAchievement,
   hasClaimableRewards, fetchGlobalLeaderboard
 } from './store.js';
-import { getSkillIconUrl, getArenaArtUrl, UI_ICONS } from './icons.js';
+import { getSkillIconUrl, getArenaArtUrl, getSkinArtUrl, UI_ICONS } from './icons.js';
+import { haptics } from './audio.js';
 import { mp } from './multiplayer.js';
+
+const BGM_TRACK_META = Object.freeze({
+  shonen: { id: 'shonen', label: 'Shonen Rock', short: 'Shonen' },
+  cyber:  { id: 'cyber',  label: 'Hyper Cyber', short: 'Cyber' },
+  arcade: { id: 'arcade', label: 'Classic Arcade', short: 'Arcade' }
+});
+const BGM_TRACK_ORDER = ['shonen', 'cyber', 'arcade'];
+
+function escHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 export function initBrawlKuyUI(ctx) {
   const { STYLES, ACCESSORIES, PALETTES, STAGES, Config, Game, AudioEngine, scene3d, buildLobbyPreview, startMatch, startOnlineMatch, returnToLobby, togglePause } = ctx;
@@ -40,16 +57,52 @@ export function initBrawlKuyUI(ctx) {
     $(id)?.classList.add('hidden');
   }
 
+  function syncHapticsAndTrackUI(s = getSettings()) {
+    const hapOn = s.hapticsEnabled !== false;
+    const trk = BGM_TRACK_META[s.bgmTrack] || BGM_TRACK_META.shonen;
+    $('dashHapticsBtn')?.classList.toggle('active-util', hapOn);
+    if ($('btnHapticsBattle')) {
+      $('btnHapticsBattle').textContent = hapOn ? 'VIB' : 'NO VIB';
+      $('btnHapticsBattle').classList.toggle('active-util', hapOn);
+    }
+    if ($('btnWaitBgmTrack')) {
+      $('btnWaitBgmTrack').innerHTML = `${UI_ICONS.music || ''} BGM: ${trk.short}`;
+    }
+  }
+
   function applySettings(s = getSettings()) {
     AudioEngine.setBgmVolume?.(s.bgmVol);
     AudioEngine.setSfxVolume?.(s.sfxVol);
+    const hapOn = s.hapticsEnabled !== false;
+    haptics?.setEnabled?.(hapOn);
+    AudioEngine.setHapticsEnabled?.(hapOn);
+    const trackId = BGM_TRACK_META[s.bgmTrack] ? s.bgmTrack : 'shonen';
+    AudioEngine.setBgmTrack?.(trackId);
     document.body.classList.toggle('hud-sm', s.hudScale === 'sm');
     document.body.classList.toggle('hud-lg', s.hudScale === 'lg');
     Config.camShake = s.camShake !== false;
     Config.gfxQuality = s.gfxQuality || 'high';
     scene3d.setQuality?.(Config.gfxQuality);
+    syncHapticsAndTrackUI(s);
   }
   applySettings();
+
+  // Tactile arcade physical button press + shockwave ripple ring + crisp mobile haptic tap
+  document.querySelectorAll('.touch-act-btn, .tac-btn').forEach((btn) => {
+    const onDown = () => {
+      btn.classList.add('is-tactile-press');
+      haptics?.tap?.();
+      const rip = document.createElement('span');
+      rip.className = 'tac-ripple';
+      btn.appendChild(rip);
+      setTimeout(() => rip.remove(), 360);
+    };
+    const onUp = () => btn.classList.remove('is-tactile-press');
+    btn.addEventListener('pointerdown', onDown, { passive: true });
+    btn.addEventListener('pointerup', onUp, { passive: true });
+    btn.addEventListener('pointercancel', onUp, { passive: true });
+    btn.addEventListener('pointerleave', onUp, { passive: true });
+  });
 
   function syncProfileToConfig() {
     const p = loadProfile();
@@ -73,6 +126,16 @@ export function initBrawlKuyUI(ctx) {
     };
   }
 
+  function syncRoomProfile() {
+    if (!mp.inRoom) return;
+    const loadout = getLoadout();
+    if (typeof mp.updateProfile === 'function') {
+      mp.updateProfile({ name: Config.nickname, loadout });
+    } else {
+      mp.updateLoadout(Config.nickname, loadout);
+    }
+  }
+
   function refreshDashboard() {
     const p = syncProfileToConfig();
     if ($('dashCoins')) $('dashCoins').textContent = p.coins.toLocaleString('id-ID');
@@ -82,6 +145,10 @@ export function initBrawlKuyUI(ctx) {
 
     const st = STYLES[Config.style] || STYLES.fighter;
     const ac = ACCESSORIES[Config.accessory] || ACCESSORIES.blaze;
+    const pal = PALETTES.find((x) => x.id === Config.palette) || PALETTES[0];
+    if ($('heroSkinPortrait')) $('heroSkinPortrait').src = getSkinArtUrl(pal.id);
+    if ($('heroSkillBadge')) $('heroSkillBadge').src = getSkillIconUrl(ac.id);
+    if ($('heroSkinName')) $('heroSkinName').textContent = pal.name;
     if ($('heroFighterTag')) $('heroFighterTag').textContent = `${p.nickname} • ${st.name} • ${ac.short}`;
 
     const modeLabels = { ffa: '4P FFA', '1v1': '1v1', '2v2': '2v2' };
@@ -141,6 +208,7 @@ export function initBrawlKuyUI(ctx) {
     $('statDef').style.width = st.stats.def + '%';
 
     const wrap = $('studioContent');
+    wrap.classList.toggle('skin-portrait-grid', activeStudioTab === 'skin');
     if (activeStudioTab === 'style') {
       wrap.innerHTML = Object.values(STYLES).map((s) => `
         <button type="button" data-eq-kind="style" data-eq-id="${s.id}" class="pill-choice ${p.equipped.style === s.id ? 'active' : ''}">
@@ -148,64 +216,61 @@ export function initBrawlKuyUI(ctx) {
         </button>`).join('');
     } else if (activeStudioTab === 'skin') {
       wrap.innerHTML = PALETTES.map((pal) => {
-        const owned = isOwned('palette', pal.id, p);
         const active = p.equipped.palette === pal.id;
-        return `<button type="button" data-eq-kind="palette" data-eq-id="${pal.id}" data-locked="${!owned}" class="pill-choice ${active ? 'active' : ''} ${!owned ? 'locked' : ''}">
-          <span><span class="swatch-inline" style="background:${pal.main};"></span>${pal.name}</span>
-          <span class="pill-sub">${active ? 'Dipakai ✓' : (owned ? 'Milikmu' : 'Beli di Shop')}</span>
+        return `<button type="button" data-eq-kind="palette" data-eq-id="${pal.id}" class="skin-portrait-card ${active ? 'active' : ''}">
+          <img src="${getSkinArtUrl(pal.id)}" alt="${escHtml(pal.name)}" class="skin-portrait-img" loading="lazy" />
+          <div class="skin-portrait-overlay">
+            <span class="skin-portrait-name">${escHtml(pal.name)}</span>
+            <span class="skin-portrait-sub">${active ? 'Dipakai ✓' : (pal.rarity || 'Gratis')}</span>
+          </div>
+          ${active ? '<span class="skin-portrait-check">✓</span>' : ''}
         </button>`;
       }).join('');
     } else if (activeStudioTab === 'acc') {
       wrap.innerHTML = Object.values(ACCESSORIES).map((a) => {
-        const owned = isOwned('accessory', a.id, p);
         const active = p.equipped.accessory === a.id;
-        return `<button type="button" data-eq-kind="accessory" data-eq-id="${a.id}" data-locked="${!owned}" class="pill-choice acc-art-card ${active ? 'active' : ''} ${!owned ? 'locked' : ''}">
-          <span style="display:flex;align-items:center;gap:6px;"><img src="${getSkillIconUrl(a.id)}" class="acc-art-thumb" alt="" />${a.short}</span>
-          <span class="pill-sub">${active ? a.specialName + ' ✓' : (owned ? a.specialName : 'Beli di Shop')}</span>
+        return `<button type="button" data-eq-kind="accessory" data-eq-id="${a.id}" class="pill-choice acc-art-card ${active ? 'active' : ''}">
+          <img src="${getSkillIconUrl(a.id)}" class="acc-art-thumb" alt="" />
+          <span class="acc-art-copy">
+            <span class="acc-art-title">${a.short}</span>
+            <span class="acc-art-sub">${active ? a.specialName + ' ✓' : a.specialName}</span>
+          </span>
         </button>`;
       }).join('');
     } else if (activeStudioTab === 'trail') {
       wrap.innerHTML = Object.values(TRAILS).map((tr) => {
-        const owned = isOwned('trail', tr.id, p);
         const active = p.equipped.trail === tr.id;
-        return `<button type="button" data-eq-kind="trail" data-eq-id="${tr.id}" data-locked="${!owned}" class="pill-choice ${active ? 'active' : ''} ${!owned ? 'locked' : ''}">
+        return `<button type="button" data-eq-kind="trail" data-eq-id="${tr.id}" class="pill-choice ${active ? 'active' : ''}">
           <span><span class="swatch-inline" style="background:${tr.color};"></span>${tr.name}</span>
-          <span class="pill-sub">${active ? 'Aktif ✓' : (owned ? tr.rarity : 'Beli di Shop')}</span>
+          <span class="pill-sub">${active ? 'Aktif ✓' : `Gratis • ${tr.rarity}`}</span>
         </button>`;
       }).join('');
     } else {
-      const titles = ['Rookie Brawler', 'Ring-Out King', 'Combo Master', 'Arena Legend'];
-      wrap.innerHTML = titles.map((t) => {
-        const owned = isOwned('title', t, p);
+      wrap.innerHTML = ALL_TITLE_IDS.map((t) => {
         const active = p.equipped.title === t;
-        return `<button type="button" data-eq-kind="title" data-eq-id="${t}" data-locked="${!owned}" class="pill-choice ${active ? 'active' : ''} ${!owned ? 'locked' : ''}">
+        return `<button type="button" data-eq-kind="title" data-eq-id="${t}" class="pill-choice ${active ? 'active' : ''}">
           <span>${t}</span>
-          <span class="pill-sub">${active ? 'Dipakai ✓' : (owned ? 'Milikmu' : 'Beli di Shop')}</span>
+          <span class="pill-sub">${active ? 'Dipakai ✓' : 'Gratis • Unlocked'}</span>
         </button>`;
       }).join('');
     }
 
     wrap.querySelectorAll('button').forEach((btn) => {
       btn.onclick = () => {
-        if (btn.dataset.locked === 'true') {
-          activeShopCat = activeStudioTab === 'skin' ? 'skins' : (activeStudioTab === 'acc' ? 'accessories' : (activeStudioTab === 'trail' ? 'trails' : 'titles'));
-          openShop();
-          return;
-        }
         const res = equipItem(btn.dataset.eqKind, btn.dataset.eqId);
         if (res.ok) {
           AudioEngine.uiClick?.();
           refreshDashboard();
           renderStudioTab();
           scene3d.triggerLobbyPose?.();
-          if (mp.inRoom) mp.updateLoadout(Config.nickname, getLoadout());
+          syncRoomProfile();
         }
       };
     });
   }
 
   // =========================================================================
-  // SHOP MODAL (Painted Accessory Art + Anime Skins)
+  // SHOP MODAL (All 20 Skins & 14 Jurus — Free Beta Unlocked!)
   // =========================================================================
   function openShop() {
     refreshDashboard();
@@ -227,26 +292,35 @@ export function initBrawlKuyUI(ctx) {
 
     const items = SHOP_CATALOG[activeShopCat] || SHOP_CATALOG.featured;
     $('shopGrid').innerHTML = items.map((it) => {
-      const isIap = it.currency === 'idr' || it.iap;
-      const owned = !isIap && it.grantKind && it.grantId ? isOwned(it.grantKind, it.grantId, p) : false;
-      const equipped = owned && p.equipped[it.grantKind] === it.grantId;
+      const isIap = it.currency === 'idr' || it.currency === 'iap' || it.iap;
+      const isFreeUnlocked = !isIap && (it.unlockedByDefault || it.price === 0 || (it.grantKind && it.grantId && isOwned(it.grantKind, it.grantId, p)));
+      const owned = !isIap && (isFreeUnlocked || (it.grantKind && it.grantId ? isOwned(it.grantKind, it.grantId, p) : false));
+      const equipped = owned && it.grantKind && it.grantId && p.equipped[it.grantKind] === it.grantId;
       const rarCls = it.rarity === 'Legendary' ? 'rarity-legendary' : (it.rarity === 'Epic' ? 'rarity-epic' : '');
-      const previewBg = it.previewColor || it.color || '#334155';
+      const previewBg = it.preview?.trim
+        ? `linear-gradient(135deg, ${it.preview.main || it.previewColor || '#334155'} 55%, ${it.preview.trim} 100%)`
+        : (it.previewColor || it.color || '#334155');
       const isAccArt = it.grantKind === 'accessory' && it.grantId;
+      const isSkinArt = it.grantKind === 'palette' && it.grantId;
       const orbInner = isAccArt
         ? `<img src="${getSkillIconUrl(it.grantId)}" alt="" />`
-        : `<span style="font-size:13px;font-weight:900;color:#fff;">${(it.name || 'S').slice(0, 2).toUpperCase()}</span>`;
+        : (isSkinArt
+          ? `<img src="${getSkinArtUrl(it.grantId)}" alt="" />`
+          : `<span style="font-size:12px;font-weight:900;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,0.8);">${(it.name || 'S').slice(0, 2).toUpperCase()}</span>`);
       const priceTxt = isIap
-        ? (it.priceLabel || `Rp ${(it.price || 0).toLocaleString('id-ID')}`)
+        ? (it.priceLabel || it.iapPrice || `Rp ${(it.price || 0).toLocaleString('id-ID')}`)
         : (it.price === 0 ? 'GRATIS' : `${it.currency === 'gems' ? 'G' : 'C'} ${it.price}`);
       const btnCls = isIap ? 'iap' : (equipped ? 'equipped' : (owned ? 'owned' : ''));
-      const btnLbl = isIap ? `${priceTxt} (Segera)` : (equipped ? 'Dipakai ✓' : (owned ? 'Pakai' : `Beli • ${priceTxt}`));
+      const btnLbl = isIap ? `${priceTxt} (Segera)` : (equipped ? 'Dipakai ✓' : (owned ? 'Pakai Gratis' : `Beli • ${priceTxt}`));
       return `
         <div class="shop-card">
           <div>
             <div class="shop-card-top">
               <div class="shop-preview-orb" style="background:${previewBg};">${orbInner}</div>
-              <span class="rarity-tag ${rarCls}">${it.rarity || 'Rare'}</span>
+              <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;">
+                <span class="rarity-tag ${rarCls}">${it.rarity || 'Rare'}</span>
+                ${!isIap ? '<span class="free-beta-pill">FREE</span>' : ''}
+              </div>
             </div>
             <div class="shop-name" style="margin-top:6px;">${it.name}</div>
             <div class="shop-desc">${it.desc || ''}</div>
@@ -259,12 +333,13 @@ export function initBrawlKuyUI(ctx) {
       btn.onclick = () => {
         const owned = btn.dataset.owned === 'true';
         if (owned && btn.dataset.gkind && btn.dataset.gid) {
-          equipItem(btn.dataset.gkind, btn.dataset.gid);
+          const eq = equipItem(btn.dataset.gkind, btn.dataset.gid);
           AudioEngine.uiClick?.();
           refreshDashboard();
           renderShop();
           scene3d.triggerLobbyPose?.();
-          showToast('Item dipakai di karakter 3D!');
+          syncRoomProfile();
+          showToast(eq.ok ? 'Item dipakai di karakter 3D!' : 'Item sudah terbuka gratis!');
           return;
         }
         const res = buyShopItem(btn.dataset.shopId);
@@ -274,9 +349,10 @@ export function initBrawlKuyUI(ctx) {
           refreshDashboard();
           renderShop();
           scene3d.triggerLobbyPose?.('victory');
-          showToast(res.message || 'Berhasil dibeli!');
+          syncRoomProfile();
+          showToast(res.message || 'Berhasil dibuka!');
         } else {
-          showToast(res.message || 'Belum bisa dibeli');
+          showToast(res.message || 'Semua item sudah terbuka gratis!');
         }
       };
     });
@@ -434,7 +510,20 @@ export function initBrawlKuyUI(ctx) {
 
   function openSettings() {
     const s = getSettings();
+    const curTrack = BGM_TRACK_META[s.bgmTrack] ? s.bgmTrack : 'shonen';
+    const hapOn = s.hapticsEnabled !== false;
     $('settingsBody').innerHTML = `
+      <div class="settings-slider-row">
+        <div class="settings-row-top">
+          <span class="settings-lbl">${UI_ICONS.music || ''} Musik BGM</span>
+          <span class="settings-val">${BGM_TRACK_META[curTrack].label}</span>
+        </div>
+        <div class="settings-pills" id="setBgmTrackPills">
+          <button type="button" class="settings-pill ${curTrack === 'shonen' ? 'active' : ''}" data-bgm-track="shonen">Shonen Rock</button>
+          <button type="button" class="settings-pill ${curTrack === 'cyber' ? 'active' : ''}" data-bgm-track="cyber">Hyper Cyber</button>
+          <button type="button" class="settings-pill ${curTrack === 'arcade' ? 'active' : ''}" data-bgm-track="arcade">Classic Arcade</button>
+        </div>
+      </div>
       <div class="settings-slider-row">
         <div class="settings-row-top"><span class="settings-lbl">Volume Musik (BGM)</span><span id="valBgmVol" class="settings-val">${Math.round(s.bgmVol * 100)}%</span></div>
         <input id="setBgmVol" type="range" class="settings-range" min="0" max="100" value="${Math.round(s.bgmVol * 100)}" />
@@ -442,6 +531,10 @@ export function initBrawlKuyUI(ctx) {
       <div class="settings-slider-row">
         <div class="settings-row-top"><span class="settings-lbl">Volume Efek (SFX)</span><span id="valSfxVol" class="settings-val">${Math.round(s.sfxVol * 100)}%</span></div>
         <input id="setSfxVol" type="range" class="settings-range" min="0" max="100" value="${Math.round(s.sfxVol * 100)}" />
+      </div>
+      <div class="settings-toggle-row">
+        <span class="settings-lbl">${UI_ICONS.vibrate || ''} Getaran HP (Haptics)</span>
+        <button id="setHapticsBtn" type="button" class="settings-switch ${hapOn ? 'active' : ''}" aria-checked="${hapOn}"></button>
       </div>
       <div class="settings-slider-row">
         <div class="settings-row-top"><span class="settings-lbl">Ukuran Tombol HUD</span></div>
@@ -461,9 +554,19 @@ export function initBrawlKuyUI(ctx) {
       </div>
       <div class="settings-toggle-row">
         <span class="settings-lbl">Getar Kamera (Camera Shake)</span>
-        <button id="setCamShakeBtn" type="button" class="settings-switch ${s.camShake ? 'active' : ''}"></button>
+        <button id="setCamShakeBtn" type="button" class="settings-switch ${s.camShake ? 'active' : ''}" aria-checked="${!!s.camShake}"></button>
       </div>
     `;
+    $('setBgmTrackPills').querySelectorAll('button').forEach((b) => {
+      b.onclick = () => {
+        const nextTrack = ProfileStore.setBgmTrack(b.dataset.bgmTrack);
+        AudioEngine.setBgmTrack?.(nextTrack);
+        AudioEngine.uiClick?.();
+        syncHapticsAndTrackUI(getSettings());
+        openSettings();
+        showToast(`Musik BGM: ${(BGM_TRACK_META[nextTrack] || BGM_TRACK_META.shonen).label}`);
+      };
+    });
     $('setBgmVol').oninput = (e) => {
       const v = Number(e.target.value) / 100;
       $('valBgmVol').textContent = `${e.target.value}%`;
@@ -473,6 +576,16 @@ export function initBrawlKuyUI(ctx) {
       const v = Number(e.target.value) / 100;
       $('valSfxVol').textContent = `${e.target.value}%`;
       applySettings(updateSettings({ sfxVol: v }));
+    };
+    $('setHapticsBtn').onclick = () => {
+      const next = ProfileStore.setHapticsEnabled(!ProfileStore.getHapticsEnabled());
+      haptics?.setEnabled?.(next);
+      AudioEngine.setHapticsEnabled?.(next);
+      AudioEngine.uiClick?.();
+      if (next) haptics?.tap?.();
+      syncHapticsAndTrackUI(getSettings());
+      openSettings();
+      showToast(next ? 'Getaran HP Aktif' : 'Getaran HP Dimatikan');
     };
     $('setHudPills').querySelectorAll('button').forEach((b) => {
       b.onclick = () => {
@@ -499,16 +612,16 @@ export function initBrawlKuyUI(ctx) {
 
   // =========================================================================
   // 5-STEP PRO PRE-MATCH FLOW (MAHJONGKUY-INSPIRED!)
-  // Step 2: Character Select -> Step 3: Waiting Room (+Pasang Bot / Edit Profil)
+  // Step 2: Character Select -> Step 3: Social Waiting Room (+Quick Switcher / Voice / Bots)
   // -> Step 4: Visual 6-Arena Art Gallery -> Step 5: Cinematic VS Loading Screen
   // =========================================================================
   const LOCAL_BOT_PRESETS = [
-    { name: 'BOT Kage', style: 'spy', accessory: 'katana', palette: 'shinobi' },
-    { name: 'BOT Luffy', style: 'fighter', accessory: 'blaze', palette: 'pirate' },
-    { name: 'BOT Titan', style: 'armor', accessory: 'giant', palette: 'saiyan' },
-    { name: 'BOT Sora', style: 'esper', accessory: 'frost', palette: 'sakura' },
-    { name: 'BOT Vex', style: 'spy', accessory: 'shadow', palette: 'reaper' },
-    { name: 'BOT Nova', style: 'esper', accessory: 'dragon', palette: 'onepunch' }
+    { name: 'BOT Kage',   style: 'spy',     accessory: 'chidori',    palette: 'lightningclan' },
+    { name: 'BOT Luffy',  style: 'fighter', accessory: 'rasengan',   palette: 'pirate' },
+    { name: 'BOT Iron',   style: 'armor',   accessory: 'repulsor',   palette: 'ironmech' },
+    { name: 'BOT Knight', style: 'spy',     accessory: 'batarang',   palette: 'nightbat' },
+    { name: 'BOT Solar',  style: 'esper',   accessory: 'heatvision', palette: 'solarknight' },
+    { name: 'BOT Nova',   style: 'esper',   accessory: 'dragon',     palette: 'onepunch' }
   ];
 
   const Flow = {
@@ -536,7 +649,7 @@ export function initBrawlKuyUI(ctx) {
     };
   }
 
-  // --- STEP 2: CHARACTER SELECT ---
+  // --- STEP 2: CHARACTER SELECT (ALL 20 SKINS & 14 JURUS UNLOCKED) ---
   function renderCharSelect() {
     const p = loadProfile();
     const st = STYLES[p.equipped.style] || STYLES.fighter;
@@ -553,6 +666,7 @@ export function initBrawlKuyUI(ctx) {
 
     const wrap = $('charSelectGrid');
     if (!wrap) return;
+    wrap.classList.toggle('skin-portrait-grid', activeCharTab === 'skin');
     if (activeCharTab === 'style') {
       wrap.innerHTML = Object.values(STYLES).map((s) => `
         <button type="button" data-eq-kind="style" data-eq-id="${s.id}" class="pill-choice ${p.equipped.style === s.id ? 'active' : ''}">
@@ -560,46 +674,48 @@ export function initBrawlKuyUI(ctx) {
         </button>`).join('');
     } else if (activeCharTab === 'skin') {
       wrap.innerHTML = PALETTES.map((pal) => {
-        const owned = isOwned('palette', pal.id, p);
         const active = p.equipped.palette === pal.id;
-        return `<button type="button" data-eq-kind="palette" data-eq-id="${pal.id}" data-locked="${!owned}" class="pill-choice ${active ? 'active' : ''} ${!owned ? 'locked' : ''}">
-          <span><span class="swatch-inline" style="background:${pal.main};"></span>${pal.name}</span>
-          <span class="pill-sub">${active ? 'Dipakai ✓' : (owned ? 'Milikmu' : 'Beli di Shop')}</span>
+        return `<button type="button" data-eq-kind="palette" data-eq-id="${pal.id}" class="skin-portrait-card ${active ? 'active' : ''}">
+          <img src="${getSkinArtUrl(pal.id)}" alt="${escHtml(pal.name)}" class="skin-portrait-img" loading="lazy" />
+          <div class="skin-portrait-overlay">
+            <span class="skin-portrait-name">${escHtml(pal.name)}</span>
+            <span class="skin-portrait-sub">${active ? 'Dipakai ✓' : (pal.rarity || 'Gratis')}</span>
+          </div>
+          ${active ? '<span class="skin-portrait-check">✓</span>' : ''}
         </button>`;
       }).join('');
     } else {
       wrap.innerHTML = Object.values(ACCESSORIES).map((a) => {
-        const owned = isOwned('accessory', a.id, p);
         const active = p.equipped.accessory === a.id;
-        return `<button type="button" data-eq-kind="accessory" data-eq-id="${a.id}" data-locked="${!owned}" class="pill-choice acc-art-card ${active ? 'active' : ''} ${!owned ? 'locked' : ''}">
-          <span style="display:flex;align-items:center;gap:6px;"><img src="${getSkillIconUrl(a.id)}" class="acc-art-thumb" alt="" />${a.short}</span>
-          <span class="pill-sub">${active ? a.specialName + ' ✓' : (owned ? a.specialName : 'Beli di Shop')}</span>
+        return `<button type="button" data-eq-kind="accessory" data-eq-id="${a.id}" class="pill-choice acc-art-card ${active ? 'active' : ''}">
+          <img src="${getSkillIconUrl(a.id)}" class="acc-art-thumb" alt="" />
+          <span class="acc-art-copy">
+            <span class="acc-art-title">${a.short}</span>
+            <span class="acc-art-sub">${active ? a.specialName + ' ✓' : a.specialName}</span>
+          </span>
         </button>`;
       }).join('');
     }
 
     wrap.querySelectorAll('button').forEach((btn) => {
       btn.onclick = () => {
-        if (btn.dataset.locked === 'true') {
-          activeShopCat = activeCharTab === 'skin' ? 'skins' : 'accessories';
-          openShop();
-          return;
-        }
         const res = equipItem(btn.dataset.eqKind, btn.dataset.eqId);
         if (res.ok) {
           AudioEngine.uiClick?.();
           refreshDashboard();
           renderCharSelect();
           scene3d.triggerLobbyPose?.();
-          if (mp.inRoom) mp.updateLoadout(Config.nickname, getLoadout());
+          syncRoomProfile();
+          if (Flow.editingFromRoom) renderWaitQuickSwitcher();
         }
       };
     });
   }
 
-  function openCharSelect(intent = 'online', fromRoom = false) {
+  function openCharSelect(intent = 'online', fromRoom = false, initialTab = null) {
     Flow.entryIntent = intent;
     Flow.editingFromRoom = fromRoom;
+    if (initialTab) activeCharTab = initialTab;
     if ($('charSelectTitle')) $('charSelectTitle').textContent = fromRoom ? 'Ganti Karakter & Jurus' : '1. Pilih Karakter';
     if ($('btnCharNextRoom')) $('btnCharNextRoom').textContent = fromRoom ? 'SIMPAN & KEMBALI KE RUANG TUNGGU' : 'LANJUT KE RUANG TUNGGU →';
     renderCharSelect();
@@ -610,7 +726,601 @@ export function initBrawlKuyUI(ctx) {
     t.onclick = () => { AudioEngine.uiClick?.(); activeCharTab = t.dataset.ctab; renderCharSelect(); };
   });
 
-  // --- STEP 3: MAHJONGKUY-STYLE WAITING ROOM (ONLINE OR LOCAL!) ---
+  // =========================================================================
+  // LIVE LOBBY VOICE CALL (WebRTC MESH) + PUSH-TO-TALK VOICE NOTES
+  // =========================================================================
+  const RTC_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+  const MAX_VN_DURATION_MS = 6000;
+  const MAX_VN_PAYLOAD_BYTES = 215000;
+
+  const Voice = {
+    inCall: false,
+    muted: false,
+    speaking: false,
+    localStream: null,
+    vadCtx: null,
+    vadAnalyser: null,
+    vadData: null,
+    vadTimer: null,
+    lastVoiceAboveAt: 0,
+    peers: new Map(),      // peerId -> { pc, audioEl, pendingIce: [] }
+    peerStates: new Map(), // playerId -> { muted, speaking, name }
+    recording: false,
+    recorder: null,
+    recStream: null,
+    recOwnsStream: false,
+    recChunks: [],
+    recStartAt: 0,
+    recTickTimer: null,
+    recMaxTimer: null,
+    recMimeType: 'audio/webm',
+    recCancel: false,
+    activeAudio: null,
+    activeBubbleEl: null
+  };
+
+  function getMyLobbyId() {
+    return Flow.isLocalRoom ? 'local_me' : mp.playerId;
+  }
+
+  function syncVoicePeerStatesFromArray(list) {
+    Voice.peerStates.clear();
+    if (!Array.isArray(list)) return;
+    for (const vp of list) {
+      const pid = vp?.playerId || vp?.id;
+      if (!pid) continue;
+      Voice.peerStates.set(pid, {
+        muted: Boolean(vp.muted),
+        speaking: Boolean(vp.speaking) && !vp.muted,
+        name: vp.name || ''
+      });
+    }
+  }
+
+  function getVoiceInfoForSeat(playerId) {
+    const myId = getMyLobbyId();
+    if (playerId === myId && Voice.inCall) {
+      return { inCall: true, muted: Voice.muted, speaking: Voice.speaking && !Voice.muted };
+    }
+    const remote = Voice.peerStates.get(playerId);
+    if (remote) {
+      return { inCall: true, muted: remote.muted, speaking: remote.speaking && !remote.muted };
+    }
+    return { inCall: false, muted: false, speaking: false };
+  }
+
+  function updateSeatVoiceRings() {
+    const seatsWrap = $('waitSeats');
+    if (!seatsWrap) return;
+    seatsWrap.querySelectorAll('.seat-card[data-player-id]').forEach((card) => {
+      const pid = card.dataset.playerId;
+      const v = getVoiceInfoForSeat(pid);
+      card.classList.toggle('is-speaking', v.inCall && v.speaking && !v.muted);
+      const badge = card.querySelector('.seat-voice-badge');
+      if (badge) {
+        badge.classList.toggle('hidden', !v.inCall);
+        badge.classList.toggle('muted', v.muted);
+        badge.innerHTML = v.muted ? (UI_ICONS.micOff || '') : (UI_ICONS.mic || '');
+      }
+    });
+  }
+
+  function updateVoiceBarUI() {
+    if ($('voiceCallIcon')) $('voiceCallIcon').innerHTML = Voice.inCall ? (UI_ICONS.mic || '') : (UI_ICONS.mic || '');
+    if ($('voiceCallLabel')) $('voiceCallLabel').textContent = Voice.inCall ? 'Leave Call' : 'Voice Call';
+    $('btnVoiceCall')?.classList.toggle('in-call', Voice.inCall);
+
+    if ($('btnVoiceMute')) {
+      $('btnVoiceMute').classList.toggle('hidden', !Voice.inCall);
+      $('btnVoiceMute').classList.toggle('muted', Voice.muted);
+    }
+    if ($('voiceMuteIcon')) $('voiceMuteIcon').innerHTML = Voice.muted ? (UI_ICONS.micOff || '') : (UI_ICONS.mic || '');
+    if ($('voiceMuteLabel')) $('voiceMuteLabel').textContent = Voice.muted ? 'Unmute' : 'Mute';
+
+    if ($('voiceNoteIcon')) $('voiceNoteIcon').innerHTML = UI_ICONS.voiceNote || '';
+    $('btnVoiceNote')?.classList.toggle('recording', Voice.recording);
+    if (!Voice.recording && $('voiceNoteTimer')) $('voiceNoteTimer').textContent = 'VN';
+
+    const status = $('voiceStatusPill');
+    if (status) {
+      if (Voice.recording) {
+        status.textContent = 'Merekam VN...';
+        status.classList.add('live');
+      } else if (Voice.inCall) {
+        const count = Math.max(1, Flow.isLocalRoom ? 1 : Voice.peerStates.size);
+        status.textContent = Voice.muted ? `Muted (${count})` : (Flow.isLocalRoom ? 'Mic Aktif (Test)' : `Live (${count})`);
+        status.classList.add('live');
+      } else if (!Flow.isLocalRoom && Voice.peerStates.size > 0) {
+        status.textContent = `${Voice.peerStates.size} di Call`;
+        status.classList.add('live');
+      } else {
+        status.textContent = 'Voice Siap';
+        status.classList.remove('live');
+      }
+    }
+    updateSeatVoiceRings();
+  }
+
+  async function requestMicStream() {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      throw new Error('unsupported');
+    }
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+    } catch (_) {
+      return await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+  }
+
+  function startSpeakingDetector(stream) {
+    stopSpeakingDetector();
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      Voice.vadCtx = new AC();
+      const src = Voice.vadCtx.createMediaStreamSource(stream);
+      Voice.vadAnalyser = Voice.vadCtx.createAnalyser();
+      Voice.vadAnalyser.fftSize = 256;
+      src.connect(Voice.vadAnalyser);
+      Voice.vadData = new Uint8Array(Voice.vadAnalyser.fftSize);
+
+      Voice.vadTimer = setInterval(() => {
+        if (!Voice.inCall || !Voice.vadAnalyser || !Voice.vadData) return;
+        let nextSpeaking = false;
+        if (!Voice.muted) {
+          Voice.vadAnalyser.getByteTimeDomainData(Voice.vadData);
+          let sumSq = 0;
+          for (let i = 0; i < Voice.vadData.length; i++) {
+            const v = (Voice.vadData[i] - 128) / 128;
+            sumSq += v * v;
+          }
+          const rms = Math.sqrt(sumSq / Voice.vadData.length);
+          const now = Date.now();
+          if (rms > 0.038) {
+            Voice.lastVoiceAboveAt = now;
+            nextSpeaking = true;
+          } else if (now - Voice.lastVoiceAboveAt < 340) {
+            nextSpeaking = true;
+          }
+        }
+        if (nextSpeaking !== Voice.speaking) {
+          Voice.speaking = nextSpeaking;
+          if (!Flow.isLocalRoom && mp.inRoom) {
+            mp.setVoiceState({ muted: Voice.muted, speaking: Voice.speaking });
+          }
+          updateSeatVoiceRings();
+        }
+      }, 120);
+    } catch (_) {
+      // Ignore VAD errors on restricted mobile browsers
+    }
+  }
+
+  function stopSpeakingDetector() {
+    if (Voice.vadTimer) {
+      clearInterval(Voice.vadTimer);
+      Voice.vadTimer = null;
+    }
+    if (Voice.vadCtx) {
+      try { Voice.vadCtx.close().catch(() => {}); } catch (_) {}
+      Voice.vadCtx = null;
+    }
+    Voice.vadAnalyser = null;
+    Voice.vadData = null;
+    Voice.speaking = false;
+  }
+
+  function closeVoicePeer(peerId) {
+    const entry = Voice.peers.get(peerId);
+    if (!entry) return;
+    Voice.peers.delete(peerId);
+    try { entry.pc.ontrack = null; entry.pc.onicecandidate = null; entry.pc.close(); } catch (_) {}
+    if (entry.audioEl) {
+      try { entry.audioEl.pause(); entry.audioEl.srcObject = null; entry.audioEl.remove(); } catch (_) {}
+    }
+  }
+
+  function getOrCreatePeerConnection(peerId) {
+    let entry = Voice.peers.get(peerId);
+    if (entry && entry.pc && entry.pc.signalingState !== 'closed') return entry;
+    if (entry) closeVoicePeer(peerId);
+
+    if (typeof RTCPeerConnection === 'undefined') return null;
+    const pc = new RTCPeerConnection(RTC_CONFIG);
+    entry = { pc, audioEl: null, pendingIce: [] };
+    Voice.peers.set(peerId, entry);
+
+    if (Voice.localStream) {
+      Voice.localStream.getTracks().forEach((track) => {
+        try { pc.addTrack(track, Voice.localStream); } catch (_) {}
+      });
+    }
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate && !Flow.isLocalRoom && mp.inRoom) {
+        const cand = typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : ev.candidate;
+        mp.sendRtcSignal('rtc_ice', peerId, cand);
+      }
+    };
+
+    pc.ontrack = (ev) => {
+      const stream = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
+      let audioEl = entry.audioEl;
+      if (!audioEl) {
+        audioEl = document.createElement('audio');
+        audioEl.autoplay = true;
+        audioEl.playsInline = true;
+        audioEl.setAttribute('playsinline', '');
+        const container = $('voiceAudioContainer') || document.body;
+        container.appendChild(audioEl);
+        entry.audioEl = audioEl;
+      }
+      audioEl.srcObject = stream;
+      audioEl.play?.().catch(() => {});
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        closeVoicePeer(peerId);
+      }
+    };
+
+    return entry;
+  }
+
+  async function initiateVoiceOffer(peerId) {
+    if (!Voice.inCall || !Voice.localStream || !peerId || peerId === mp.playerId) return;
+    try {
+      const entry = getOrCreatePeerConnection(peerId);
+      if (!entry) return;
+      const offer = await entry.pc.createOffer({ offerToReceiveAudio: true });
+      await entry.pc.setLocalDescription(offer);
+      const sdp = typeof offer.toJSON === 'function' ? offer.toJSON() : { type: offer.type, sdp: offer.sdp };
+      mp.sendRtcSignal('rtc_offer', peerId, sdp);
+    } catch (_) {
+      // Ignore transient signaling errors
+    }
+  }
+
+  async function flushPendingIce(entry) {
+    if (!entry || !entry.pc || !entry.pc.remoteDescription) return;
+    while (entry.pendingIce.length > 0) {
+      const cand = entry.pendingIce.shift();
+      try {
+        await entry.pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch (_) {}
+    }
+  }
+
+  async function handleRtcOffer(msg) {
+    if (!Voice.inCall || !Voice.localStream || !msg?.fromId || !msg?.payload) return;
+    try {
+      const entry = getOrCreatePeerConnection(msg.fromId);
+      if (!entry) return;
+      if (entry.pc.signalingState !== 'stable') {
+        try { await entry.pc.setLocalDescription({ type: 'rollback' }); } catch (_) {}
+      }
+      await entry.pc.setRemoteDescription(new RTCSessionDescription(msg.payload));
+      await flushPendingIce(entry);
+      const answer = await entry.pc.createAnswer();
+      await entry.pc.setLocalDescription(answer);
+      const sdp = typeof answer.toJSON === 'function' ? answer.toJSON() : { type: answer.type, sdp: answer.sdp };
+      mp.sendRtcSignal('rtc_answer', msg.fromId, sdp);
+    } catch (_) {}
+  }
+
+  async function handleRtcAnswer(msg) {
+    if (!Voice.inCall || !msg?.fromId || !msg?.payload) return;
+    const entry = Voice.peers.get(msg.fromId);
+    if (!entry || !entry.pc) return;
+    try {
+      if (entry.pc.signalingState === 'have-local-offer') {
+        await entry.pc.setRemoteDescription(new RTCSessionDescription(msg.payload));
+        await flushPendingIce(entry);
+      }
+    } catch (_) {}
+  }
+
+  async function handleRtcIce(msg) {
+    if (!Voice.inCall || !msg?.fromId || !msg?.payload) return;
+    const entry = Voice.peers.get(msg.fromId);
+    if (!entry || !entry.pc) return;
+    if (!entry.pc.remoteDescription) {
+      entry.pendingIce.push(msg.payload);
+      return;
+    }
+    try {
+      await entry.pc.addIceCandidate(new RTCIceCandidate(msg.payload));
+    } catch (_) {}
+  }
+
+  async function joinVoiceCall() {
+    if (Voice.inCall) return;
+    if (typeof RTCPeerConnection === 'undefined' && !Flow.isLocalRoom) {
+      showToast('Browser ini belum mendukung WebRTC Voice Call.');
+      return;
+    }
+    try {
+      const stream = await requestMicStream();
+      Voice.localStream = stream;
+      Voice.inCall = true;
+      Voice.muted = false;
+      Voice.speaking = false;
+      startSpeakingDetector(stream);
+
+      if (!Flow.isLocalRoom && mp.inRoom) {
+        const existingPeers = (mp.voicePeers || []).map((p) => p.playerId || p.id).filter((id) => id && id !== mp.playerId);
+        mp.joinVoiceCall({ muted: false, speaking: false });
+        for (const peerId of existingPeers) {
+          initiateVoiceOffer(peerId);
+        }
+        showToast('Terhubung ke Lobby Voice Call!');
+      } else {
+        showToast('Voice Call aktif (Mode Tes Mic Lokal)!');
+      }
+      updateVoiceBarUI();
+    } catch (err) {
+      const msg = err?.message === 'unsupported'
+        ? 'Browser ini tidak mendukung akses mikrofon.'
+        : 'Izin mikrofon ditolak — aktifkan izin mic untuk Voice Call.';
+      showToast(msg);
+      leaveVoiceCall(false);
+    }
+  }
+
+  function leaveVoiceCall(notifyServer = true) {
+    const wasInCall = Voice.inCall;
+    Voice.inCall = false;
+    Voice.muted = false;
+    Voice.speaking = false;
+    stopSpeakingDetector();
+
+    for (const peerId of [...Voice.peers.keys()]) {
+      closeVoicePeer(peerId);
+    }
+    if (Voice.localStream) {
+      Voice.localStream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+      Voice.localStream = null;
+    }
+    const container = $('voiceAudioContainer');
+    if (container) container.innerHTML = '';
+
+    if (notifyServer && wasInCall && !Flow.isLocalRoom && mp.inRoom) {
+      mp.leaveVoiceCall();
+    }
+    updateVoiceBarUI();
+  }
+
+  function toggleVoiceMute() {
+    if (!Voice.inCall || !Voice.localStream) return;
+    Voice.muted = !Voice.muted;
+    Voice.localStream.getAudioTracks().forEach((t) => { t.enabled = !Voice.muted; });
+    if (Voice.muted) Voice.speaking = false;
+    if (!Flow.isLocalRoom && mp.inRoom) {
+      mp.setVoiceState({ muted: Voice.muted, speaking: false });
+    }
+    AudioEngine.uiClick?.();
+    updateVoiceBarUI();
+  }
+
+  function stopVoiceNotePlayback() {
+    if (Voice.activeAudio) {
+      try { Voice.activeAudio.pause(); Voice.activeAudio.currentTime = 0; } catch (_) {}
+      Voice.activeAudio = null;
+    }
+    if (Voice.activeBubbleEl) {
+      Voice.activeBubbleEl.classList.remove('playing');
+      const btn = Voice.activeBubbleEl.querySelector('.vn-play-btn');
+      if (btn) btn.innerHTML = UI_ICONS.play || '▶';
+      Voice.activeBubbleEl = null;
+    }
+  }
+
+  function pickVoiceNoteMime() {
+    if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return '';
+    const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+    return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  }
+
+  function stopVoiceNoteRecording(cancel = false) {
+    if (!Voice.recording) return;
+    Voice.recCancel = cancel;
+    clearInterval(Voice.recTickTimer);
+    clearTimeout(Voice.recMaxTimer);
+    Voice.recTickTimer = null;
+    Voice.recMaxTimer = null;
+    try {
+      if (Voice.recorder && Voice.recorder.state !== 'inactive') {
+        Voice.recorder.stop();
+      } else {
+        Voice.recording = false;
+        if (Voice.recOwnsStream && Voice.recStream) {
+          Voice.recStream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+        }
+        Voice.recStream = null;
+        Voice.recOwnsStream = false;
+        updateVoiceBarUI();
+      }
+    } catch (_) {
+      Voice.recording = false;
+      updateVoiceBarUI();
+    }
+  }
+
+  async function startVoiceNoteRecording() {
+    if (Voice.recording) return;
+    if (typeof MediaRecorder === 'undefined') {
+      showToast('Browser ini belum mendukung rekam Voice Note.');
+      return;
+    }
+    try {
+      let stream = Voice.localStream;
+      let ownsStream = false;
+      if (!stream || stream.getAudioTracks().every((t) => t.readyState !== 'live')) {
+        stream = await requestMicStream();
+        ownsStream = true;
+      }
+      const mimeType = pickVoiceNoteMime();
+      let recorder;
+      try {
+        recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 24000 })
+          : new MediaRecorder(stream, { audioBitsPerSecond: 24000 });
+      } catch (_) {
+        recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      }
+
+      Voice.recording = true;
+      Voice.recCancel = false;
+      Voice.recorder = recorder;
+      Voice.recStream = stream;
+      Voice.recOwnsStream = ownsStream;
+      Voice.recChunks = [];
+      Voice.recStartAt = Date.now();
+      Voice.recMimeType = recorder.mimeType || mimeType || 'audio/webm';
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) Voice.recChunks.push(ev.data);
+      };
+
+      recorder.onstop = () => {
+        const elapsed = Date.now() - Voice.recStartAt;
+        const canceled = Voice.recCancel;
+        const chunks = Voice.recChunks.slice();
+        const usedMime = (Voice.recMimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+
+        clearInterval(Voice.recTickTimer);
+        clearTimeout(Voice.recMaxTimer);
+        Voice.recTickTimer = null;
+        Voice.recMaxTimer = null;
+        Voice.recording = false;
+        Voice.recorder = null;
+        Voice.recChunks = [];
+        if (Voice.recOwnsStream && Voice.recStream) {
+          Voice.recStream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+        }
+        Voice.recStream = null;
+        Voice.recOwnsStream = false;
+        updateVoiceBarUI();
+
+        if (canceled || chunks.length === 0) return;
+        const durationMs = Math.max(250, Math.min(MAX_VN_DURATION_MS, elapsed));
+        const blob = new Blob(chunks, { type: usedMime });
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+          if (!dataUrl || dataUrl.length > MAX_VN_PAYLOAD_BYTES) {
+            showToast('Voice Note terlalu panjang — coba rekam lebih singkat!');
+            return;
+          }
+          if (!Flow.isLocalRoom && mp.inRoom) {
+            mp.sendVoiceNote(dataUrl, usedMime, durationMs);
+          } else {
+            appendVoiceNote({
+              fromName: Config.nickname,
+              audio: dataUrl,
+              mimeType: usedMime,
+              durationMs,
+              isMe: true
+            });
+          }
+        };
+        reader.onerror = () => showToast('Gagal memproses rekaman Voice Note.');
+        reader.readAsDataURL(blob);
+      };
+
+      recorder.start(200);
+      if ($('voiceNoteTimer')) $('voiceNoteTimer').textContent = '0.0s';
+      Voice.recTickTimer = setInterval(() => {
+        const sec = Math.min(MAX_VN_DURATION_MS / 1000, (Date.now() - Voice.recStartAt) / 1000);
+        if ($('voiceNoteTimer')) $('voiceNoteTimer').textContent = `${sec.toFixed(1)}s`;
+      }, 100);
+      Voice.recMaxTimer = setTimeout(() => stopVoiceNoteRecording(false), MAX_VN_DURATION_MS);
+      updateVoiceBarUI();
+    } catch (err) {
+      Voice.recording = false;
+      const msg = err?.message === 'unsupported'
+        ? 'Browser ini tidak mendukung akses mikrofon.'
+        : 'Izin mikrofon ditolak — aktifkan mic untuk rekam Voice Note.';
+      showToast(msg);
+      updateVoiceBarUI();
+    }
+  }
+
+  function cleanupVoiceAll(notifyServer = true) {
+    stopVoiceNoteRecording(true);
+    stopVoiceNotePlayback();
+    leaveVoiceCall(notifyServer);
+    Voice.peerStates.clear();
+  }
+
+  function appendVoiceNote({ fromName, audio, durationMs, isMe = false }) {
+    const log = $('waitChatLog');
+    if (!log || !audio) return;
+    const secTxt = `${Math.max(0.2, (Number(durationMs) || 1000) / 1000).toFixed(1)}s`;
+    const bubble = document.createElement('div');
+    bubble.className = `vn-bubble${isMe ? ' me' : ''}`;
+    bubble.innerHTML = `
+      <button type="button" class="vn-play-btn" title="Putar Voice Note">${UI_ICONS.play || '▶'}</button>
+      <div class="vn-meta">
+        <span class="vn-sender">${escHtml(fromName || 'Fighter')} • Voice Note</span>
+        <div class="vn-wave">${'<span class="vn-bar"></span>'.repeat(8)}</div>
+      </div>
+      <span class="vn-dur">${secTxt}</span>
+    `;
+    const playBtn = bubble.querySelector('.vn-play-btn');
+    playBtn.onclick = () => {
+      if (Voice.activeBubbleEl === bubble && Voice.activeAudio) {
+        stopVoiceNotePlayback();
+        return;
+      }
+      stopVoiceNotePlayback();
+      try {
+        const a = new Audio(audio);
+        Voice.activeAudio = a;
+        Voice.activeBubbleEl = bubble;
+        bubble.classList.add('playing');
+        playBtn.innerHTML = UI_ICONS.pause || '❚❚';
+        const reset = () => {
+          if (Voice.activeBubbleEl === bubble) stopVoiceNotePlayback();
+        };
+        a.addEventListener('ended', reset);
+        a.addEventListener('error', () => { reset(); showToast('Audio Voice Note gagal diputar.'); });
+        a.play().catch(() => { reset(); showToast('Tap lagi untuk memutar Voice Note.'); });
+      } catch (_) {
+        stopVoiceNotePlayback();
+      }
+    };
+    log.appendChild(bubble);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  // --- STEP 3: MAHJONGKUY-STYLE SOCIAL WAITING ROOM ---
+  function renderWaitQuickSwitcher() {
+    const p = loadProfile();
+    const st = STYLES[p.equipped.style] || STYLES.fighter;
+    const pal = PALETTES.find((x) => x.id === p.equipped.palette) || PALETTES[0];
+    const ac = ACCESSORIES[p.equipped.accessory] || ACCESSORIES.blaze;
+
+    if ($('qsProfilIcon')) $('qsProfilIcon').innerHTML = UI_ICONS.pencil || '';
+    if ($('qsStyleIcon')) $('qsStyleIcon').innerHTML = UI_ICONS.sliders || '';
+    if ($('qsProfilVal')) $('qsProfilVal').textContent = p.nickname || 'Fighter';
+    if ($('qsStyleVal')) $('qsStyleVal').textContent = st.name;
+    if ($('qsSkinImg')) $('qsSkinImg').src = getSkinArtUrl(pal.id);
+    if ($('qsSkinVal')) $('qsSkinVal').textContent = pal.name;
+    if ($('qsAccImg')) $('qsAccImg').src = getSkillIconUrl(ac.id);
+    if ($('qsAccVal')) $('qsAccVal').textContent = ac.short;
+
+    if ($('waitQuickTitleSelect')) {
+      $('waitQuickTitleSelect').innerHTML = ALL_TITLE_IDS.map(
+        (t) => `<option value="${escHtml(t)}" ${p.equipped.title === t ? 'selected' : ''}>${escHtml(t)}</option>`
+      ).join('');
+    }
+    syncHapticsAndTrackUI(getSettings());
+  }
+
   function startWaitTimer() {
     clearInterval(waitInterval);
     waitTimerSec = 0;
@@ -629,6 +1339,7 @@ export function initBrawlKuyUI(ctx) {
 
   function openLocalWaitingRoom() {
     Flow.isLocalRoom = true;
+    Voice.peerStates.clear();
     Flow.localRoom.mode = Config.mode || 'ffa';
     Flow.localRoom.stage = Config.stage || 'colosseum';
     Flow.localRoom.botDifficulty = Config.difficulty || 'normal';
@@ -636,9 +1347,12 @@ export function initBrawlKuyUI(ctx) {
     if (Flow.localRoom.bots.length === 0) {
       Flow.localRoom.bots = [makeLocalBot([])];
     }
+    $('waitInlineProfileBar')?.classList.add('hidden');
+    $('btnQuickProfil')?.classList.remove('active');
     $('waitChatLog').innerHTML = '';
-    appendChat('', 'Ruang Tunggu siap! Tap "+ Pasang Bot" untuk tambah lawan atau langsung klik NEXT: PILIH ARENA.', true);
+    appendChat('', 'Lobi siap! Coba Ganti Cepat 20 Skin / 14 Jurus, rekam VN, atau klik "+ Pasang Bot"!', true);
     renderWaitingRoom(null);
+    updateVoiceBarUI();
     startWaitTimer();
     openModal('waitingModal');
   }
@@ -671,6 +1385,10 @@ export function initBrawlKuyUI(ctx) {
     const bots = Array.isArray(room.bots) ? room.bots : [];
     const totalSeated = room.players.length + bots.length;
 
+    if (!isLocal && Array.isArray(room.voicePeers)) {
+      syncVoicePeerStatesFromArray(room.voicePeers);
+    }
+
     $('waitTitle').textContent = isLocal ? '2. Ruang Tunggu (Practice)' : (room.isPublic ? '2. Ruang Tunggu Online' : '2. Room Bareng Teman');
     $('waitCode').textContent = isLocal ? 'SOLO' : room.code;
     $('btnCopyRoom')?.classList.toggle('hidden', isLocal);
@@ -696,17 +1414,23 @@ export function initBrawlKuyUI(ctx) {
       const pal = PALETTES.find((x) => x.id === pl.loadout?.palette) || PALETTES[i % PALETTES.length];
       const st = STYLES[pl.loadout?.style] || STYLES.fighter;
       const ac = ACCESSORIES[pl.loadout?.accessory] || ACCESSORIES.blaze;
+      const vInfo = getVoiceInfoForSeat(pl.id);
+      const speakingCls = vInfo.inCall && vInfo.speaking && !vInfo.muted ? ' is-speaking' : '';
       seats.push(`
-        <div class="seat-card ${pl.ready ? 'ready' : ''}">
-          <div class="seat-avatar" style="background:${pal.main};">
-            <img src="${getSkillIconUrl(ac.id)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:999px;" />
-            ${pl.id === room.hostId ? '<span class="seat-crown" title="Host">★</span>' : ''}
-            ${isMe ? `<button type="button" class="seat-edit-pencil" data-edit-char="1" title="Ganti Karakter">${UI_ICONS.pencil || '✎'}</button>` : ''}
+        <div class="seat-card ${pl.ready ? 'ready' : ''} ${isMe ? 'is-me' : ''}${speakingCls}" data-player-id="${escHtml(pl.id)}">
+          <div class="seat-avatar" style="border-color:${pal.main};overflow:visible;">
+            <img src="${getSkinArtUrl(pal.id)}" alt="${escHtml(pal.name)}" style="width:100%;height:100%;object-fit:cover;border-radius:10px;" />
+            <img src="${getSkillIconUrl(ac.id)}" alt="" class="seat-skill-mini" />
+            <span class="seat-voice-badge ${vInfo.inCall ? '' : 'hidden'} ${vInfo.muted ? 'muted' : ''}">${vInfo.muted ? (UI_ICONS.micOff || '') : (UI_ICONS.mic || '')}</span>
           </div>
-          <div style="min-width:0;flex:1;">
-            <div class="seat-name">${pl.name}${isMe ? ' (Kamu)' : ''}</div>
+          <div class="seat-info">
+            <div class="seat-name-row">
+              ${pl.id === room.hostId ? '<span class="seat-host-crown" title="Host">★</span>' : ''}
+              <span class="seat-name">${escHtml(pl.name)}${isMe ? ' (Kamu)' : ''}</span>
+            </div>
             <div class="seat-meta">${st.name} • ${ac.short}${pl.ready ? ' • ✓ Siap' : ''}</div>
           </div>
+          ${isMe ? `<button type="button" class="seat-edit-pencil" data-edit-char="1" title="Ganti Karakter">${UI_ICONS.pencil || '✎'}</button>` : ''}
         </div>`);
     }
     // 2. Seated Bots (with remove button for Host!)
@@ -716,13 +1440,16 @@ export function initBrawlKuyUI(ctx) {
       const st = STYLES[b.style] || STYLES.fighter;
       const ac = ACCESSORIES[b.accessory] || ACCESSORIES.blaze;
       seats.push(`
-        <div class="seat-card ready">
-          <div class="seat-avatar" style="background:${pal.main};">
-            <img src="${getSkillIconUrl(ac.id)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:999px;" />
-            <span class="seat-bot-badge">BOT</span>
+        <div class="seat-card ready is-bot">
+          <div class="seat-avatar" style="border-color:${pal.main};overflow:visible;">
+            <img src="${getSkinArtUrl(pal.id)}" alt="${escHtml(pal.name)}" style="width:100%;height:100%;object-fit:cover;border-radius:10px;" />
+            <img src="${getSkillIconUrl(ac.id)}" alt="" class="seat-skill-mini" />
           </div>
-          <div style="min-width:0;flex:1;">
-            <div class="seat-name">${b.name}</div>
+          <div class="seat-info">
+            <div class="seat-name-row">
+              <span class="seat-bot-badge">BOT</span>
+              <span class="seat-name">${escHtml(b.name)}</span>
+            </div>
             <div class="seat-meta">${st.name} • ${ac.short}</div>
           </div>
           ${isHost ? `<button type="button" class="seat-remove-bot" data-rm-bot="${b.id}" title="Hapus Bot">✕</button>` : ''}
@@ -770,6 +1497,8 @@ export function initBrawlKuyUI(ctx) {
 
     const me = isLocal ? { ready: Flow.localRoom.ready } : mp.selfPlayer;
     if (me && $('btnWaitReady')) $('btnWaitReady').textContent = me.ready ? 'Siap ✓' : 'Siap (Ready)';
+    renderWaitQuickSwitcher();
+    updateVoiceBarUI();
   }
 
   // --- STEP 4: VISUAL 6-ARENA ART GALLERY ---
@@ -816,6 +1545,7 @@ export function initBrawlKuyUI(ctx) {
   ];
 
   function launchWithLoadingScreen(roomSnap, onLaunch) {
+    cleanupVoiceAll(true);
     closeModal('arenaSelectModal');
     closeModal('waitingModal');
     closeModal('charSelectModal');
@@ -831,7 +1561,7 @@ export function initBrawlKuyUI(ctx) {
     if ($('loadingStageName')) $('loadingStageName').textContent = stg.name.toUpperCase();
     if ($('loadingTip')) $('loadingTip').textContent = LOADING_TIPS[Math.floor(Math.random() * LOADING_TIPS.length)];
 
-    // Build VS Fighter Cards
+    // Build VS Fighter Cards with Full Painted Nano Banana 2 Hero Portraits
     const maxP = (roomSnap?.mode || Config.mode) === '1v1' ? 2 : 4;
     const entries = [];
     (roomSnap?.players || []).forEach((pl) => {
@@ -857,13 +1587,16 @@ export function initBrawlKuyUI(ctx) {
         const st = STYLES[f.style] || STYLES.fighter;
         const ac = ACCESSORIES[f.accessory] || ACCESSORIES.blaze;
         return `
-          <div class="loading-fighter-card" style="border-color:${pal.main};">
-            <img src="${getSkillIconUrl(ac.id)}" class="loading-acc-badge" alt="" />
-            <div style="min-width:0;flex:1;">
-              <div class="seat-name">${f.name}</div>
-              <div class="seat-meta">${st.name} • ${ac.short}</div>
+          <div class="loading-fighter-card loading-portrait-card" style="border-color:${pal.main};">
+            <img src="${getSkinArtUrl(pal.id)}" class="loading-portrait-bg" alt="${escHtml(pal.name)}" />
+            <div class="loading-portrait-scrim">
+              <img src="${getSkillIconUrl(ac.id)}" class="loading-skill-mini" alt="" />
+              <div style="min-width:0;flex:1;">
+                <div class="seat-name">${escHtml(f.name)}</div>
+                <div class="seat-meta">${st.name} • ${ac.short}</div>
+              </div>
+              <span class="loading-ready-tag">${f.isBot ? 'BOT' : 'SIAP'}</span>
             </div>
-            <span class="loading-ready-tag">${f.isBot ? 'BOT' : 'SIAP'}</span>
           </div>`;
       }).join('');
     }
@@ -899,8 +1632,8 @@ export function initBrawlKuyUI(ctx) {
     if (!log) return;
     const row = document.createElement('div');
     row.innerHTML = sys
-      ? `<span style="color:#94a3b8;font-style:italic;">${text}</span>`
-      : `<b style="color:#fde047;">${name}:</b> <span>${text.replace(/</g, '&lt;')}</span>`;
+      ? `<span style="color:#94a3b8;font-style:italic;">${escHtml(text)}</span>`
+      : `<b style="color:#fde047;">${escHtml(name)}:</b> <span>${escHtml(text)}</span>`;
     log.appendChild(row);
     log.scrollTop = log.scrollHeight;
   }
@@ -916,10 +1649,10 @@ export function initBrawlKuyUI(ctx) {
     list.innerHTML = rooms.map((r) => `
       <div class="room-list-card">
         <div>
-          <div style="font-size:13px;font-weight:900;color:#fff;">${r.hostName}'s Arena <span style="color:#fde047;font-family:monospace;">#${r.code}</span></div>
+          <div style="font-size:13px;font-weight:900;color:#fff;">${escHtml(r.hostName)}'s Arena <span style="color:#fde047;font-family:monospace;">#${escHtml(r.code)}</span></div>
           <div style="font-size:11px;color:#94a3b8;">${STAGES[r.stage]?.name || r.stage} • ${(r.mode || 'ffa').toUpperCase()} • ${r.playersCount}/${r.maxPlayers} Pemain</div>
         </div>
-        <button type="button" class="mini-gold-btn" data-join-code="${r.code}">Gabung</button>
+        <button type="button" class="mini-gold-btn" data-join-code="${escHtml(r.code)}">Gabung</button>
       </div>`).join('');
     list.querySelectorAll('[data-join-code]').forEach((b) => {
       b.onclick = () => {
@@ -929,12 +1662,16 @@ export function initBrawlKuyUI(ctx) {
     });
   }
 
-  // WebSocket event listeners
+  // WebSocket event listeners (Room + Chat + Live Voice Call + Voice Notes)
   mp.on('rooms_list', (msg) => renderOpenRooms(msg.rooms || []));
   mp.on('room_joined', (msg) => {
     Flow.isLocalRoom = false;
+    cleanupVoiceAll(false);
+    syncVoicePeerStatesFromArray(msg.room?.voicePeers || []);
+    $('waitInlineProfileBar')?.classList.add('hidden');
+    $('btnQuickProfil')?.classList.remove('active');
     $('waitChatLog').innerHTML = '';
-    appendChat('', `Masuk room #${msg.room.code}. Bagikan link atau klik "+ Pasang Bot"!`, true);
+    appendChat('', `Masuk room #${msg.room.code}. Bagikan link, nyalakan Voice Call, atau klik "+ Pasang Bot"!`, true);
     renderWaitingRoom(msg.room);
     startWaitTimer();
     openModal('waitingModal');
@@ -945,14 +1682,51 @@ export function initBrawlKuyUI(ctx) {
     }
   });
   mp.on('chat', (msg) => appendChat(msg.name, msg.text));
+  mp.on('voice_note', (msg) => {
+    if (!msg?.audio) return;
+    appendVoiceNote({
+      fromName: msg.fromName || 'Fighter',
+      audio: msg.audio,
+      mimeType: msg.mimeType,
+      durationMs: msg.durationMs,
+      isMe: msg.fromId === mp.playerId
+    });
+  });
+  mp.on('voice_peer_joined', (msg) => {
+    if (Array.isArray(msg?.voicePeers)) syncVoicePeerStatesFromArray(msg.voicePeers);
+    updateVoiceBarUI();
+    if (msg?.playerId && msg.playerId !== mp.playerId) {
+      appendChat('', `${msg.name || 'Pemain'} bergabung ke Voice Call.`, true);
+    }
+  });
+  mp.on('voice_peer_left', (msg) => {
+    if (msg?.playerId) closeVoicePeer(msg.playerId);
+    if (Array.isArray(msg?.voicePeers)) syncVoicePeerStatesFromArray(msg.voicePeers);
+    updateVoiceBarUI();
+  });
+  mp.on('voice_state', (msg) => {
+    if (Array.isArray(msg?.voicePeers)) {
+      syncVoicePeerStatesFromArray(msg.voicePeers);
+    } else if (msg?.playerId) {
+      Voice.peerStates.set(msg.playerId, {
+        muted: Boolean(msg.muted),
+        speaking: Boolean(msg.speaking) && !msg.muted,
+        name: msg.name || ''
+      });
+    }
+    updateSeatVoiceRings();
+  });
+  mp.on('rtc_offer', (msg) => { handleRtcOffer(msg); });
+  mp.on('rtc_answer', (msg) => { handleRtcAnswer(msg); });
+  mp.on('rtc_ice', (msg) => { handleRtcIce(msg); });
   mp.on('error', (msg) => showToast(msg.message || 'Gagal memproses room'));
-  mp.on('room_left', () => { stopWaitTimer(); closeModal('waitingModal'); closeModal('arenaSelectModal'); });
+  mp.on('room_left', () => { cleanupVoiceAll(false); stopWaitTimer(); closeModal('waitingModal'); closeModal('arenaSelectModal'); });
   mp.on('match_start', (msg) => {
     launchWithLoadingScreen(msg.room, () => startOnlineMatch(msg.room, msg.fillBots));
   });
 
   // =========================================================================
-  // BUTTON WIRING (MAHJONGKUY 5-STEP FLOW)
+  // BUTTON WIRING (MAHJONGKUY 5-STEP FLOW + SOCIAL LOBBY + HAPTICS/BGM)
   // =========================================================================
   document.querySelectorAll('[data-close]').forEach((b) => {
     b.onclick = () => closeModal(b.dataset.close);
@@ -968,6 +1742,7 @@ export function initBrawlKuyUI(ctx) {
       AudioEngine.uiClick?.();
       if (Flow.editingFromRoom) {
         Flow.editingFromRoom = false;
+        syncRoomProfile();
         renderWaitingRoom(Flow.isLocalRoom ? null : mp.room);
         openModal('waitingModal');
         return;
@@ -1033,7 +1808,80 @@ export function initBrawlKuyUI(ctx) {
     try { await mp.connect(); mp.joinRoom(code, Config.nickname, getLoadout()); } catch (_) { showToast('Gagal terhubung ke server'); }
   };
 
-  // Waiting room controls (Step 3 -> Step 4 Arena Select!)
+  // Waiting room controls: Quick Switcher Strip + Inline Profile + Voice Call / VN + Bots
+  if ($('btnQuickProfil')) {
+    $('btnQuickProfil').onclick = () => {
+      AudioEngine.uiClick?.();
+      const bar = $('waitInlineProfileBar');
+      if (!bar) return;
+      const opening = bar.classList.contains('hidden');
+      bar.classList.toggle('hidden', !opening);
+      $('btnQuickProfil')?.classList.toggle('active', opening);
+      if (opening) {
+        const p = loadProfile();
+        if ($('waitQuickNickInput')) {
+          $('waitQuickNickInput').value = p.nickname || 'Fighter';
+          $('waitQuickNickInput').focus();
+        }
+        renderWaitQuickSwitcher();
+      }
+    };
+  }
+  if ($('btnWaitQuickSaveProfile')) {
+    $('btnWaitQuickSaveProfile').onclick = () => {
+      AudioEngine.uiClick?.();
+      const nickRes = setNickname($('waitQuickNickInput')?.value || '');
+      if (!nickRes.ok) {
+        showToast(nickRes.message || 'Nickname tidak boleh kosong!');
+        return;
+      }
+      const nextTitle = $('waitQuickTitleSelect')?.value;
+      if (nextTitle) equipItem('title', nextTitle);
+      refreshDashboard();
+      syncRoomProfile();
+      $('waitInlineProfileBar')?.classList.add('hidden');
+      $('btnQuickProfil')?.classList.remove('active');
+      renderWaitingRoom(Flow.isLocalRoom ? null : mp.room);
+      showToast('Profil diupdate di ruang tunggu!');
+    };
+  }
+  if ($('waitQuickNickInput')) {
+    $('waitQuickNickInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') $('btnWaitQuickSaveProfile')?.click();
+    });
+  }
+  if ($('btnQuickStyle')) $('btnQuickStyle').onclick = () => { AudioEngine.uiClick?.(); openCharSelect(Flow.entryIntent, true, 'style'); };
+  if ($('btnQuickSkin')) $('btnQuickSkin').onclick = () => { AudioEngine.uiClick?.(); openCharSelect(Flow.entryIntent, true, 'skin'); };
+  if ($('btnQuickAcc')) $('btnQuickAcc').onclick = () => { AudioEngine.uiClick?.(); openCharSelect(Flow.entryIntent, true, 'acc'); };
+
+  if ($('btnVoiceCall')) {
+    $('btnVoiceCall').onclick = () => {
+      AudioEngine.uiClick?.();
+      if (Voice.inCall) leaveVoiceCall(true);
+      else joinVoiceCall();
+    };
+  }
+  if ($('btnVoiceMute')) $('btnVoiceMute').onclick = () => toggleVoiceMute();
+  if ($('btnVoiceNote')) {
+    $('btnVoiceNote').onclick = () => {
+      AudioEngine.uiClick?.();
+      if (Voice.recording) stopVoiceNoteRecording(false);
+      else startVoiceNoteRecording();
+    };
+  }
+
+  if ($('btnWaitBgmTrack')) {
+    $('btnWaitBgmTrack').onclick = () => {
+      const cur = ProfileStore.getBgmTrack();
+      const idx = BGM_TRACK_ORDER.indexOf(cur);
+      const next = ProfileStore.setBgmTrack(BGM_TRACK_ORDER[(idx + 1) % BGM_TRACK_ORDER.length]);
+      AudioEngine.setBgmTrack?.(next);
+      AudioEngine.uiClick?.();
+      syncHapticsAndTrackUI(getSettings());
+      showToast(`Musik BGM: ${(BGM_TRACK_META[next] || BGM_TRACK_META.shonen).label}`);
+    };
+  }
+
   $('btnCopyRoom').onclick = () => {
     const code = mp.room?.code || '';
     const link = `${location.origin}${location.pathname}?room=${code}`;
@@ -1085,6 +1933,7 @@ export function initBrawlKuyUI(ctx) {
   $('btnWaitStartBots').onclick = () => { AudioEngine.uiClick?.(); openArenaSelect(); };
   $('btnWaitLeave').onclick = () => {
     AudioEngine.uiClick?.();
+    cleanupVoiceAll(true);
     stopWaitTimer();
     if (Flow.isLocalRoom) closeModal('waitingModal');
     else mp.leaveRoom();
@@ -1133,7 +1982,7 @@ export function initBrawlKuyUI(ctx) {
   $('btnStudioShop').onclick = () => { closeAvatarStudio(); openShop(); };
   $('btnSaveNick').onclick = () => {
     const res = setNickname($('studioNickInput').value);
-    if (res.ok) { refreshDashboard(); showToast('Nickname disimpan!'); }
+    if (res.ok) { refreshDashboard(); syncRoomProfile(); showToast('Nickname disimpan!'); }
   };
   document.querySelectorAll('.s-tab').forEach((t) => {
     t.onclick = () => {
@@ -1194,7 +2043,7 @@ export function initBrawlKuyUI(ctx) {
     pill.style.color = ev.pingMs < 90 ? '#4ade80' : (ev.pingMs < 180 ? '#facc15' : '#f87171');
   });
 
-  // Shared Audio (BGM + SFX) & Quality toggles
+  // Shared Audio (BGM + SFX), Haptics & Quality toggles
   const syncTopUtil = () => {
     const q = scene3d.highQuality ? 'HD' : 'LITE';
     if ($('btnQuality')) $('btnQuality').textContent = q;
@@ -1203,6 +2052,16 @@ export function initBrawlKuyUI(ctx) {
     if ($('btnBgmBattle')) $('btnBgmBattle').textContent = AudioEngine.bgm ? 'BGM' : 'NO BGM';
     $('dashSoundBtn')?.classList.toggle('active-util', !!AudioEngine.enabled);
     $('dashBgmBtn')?.classList.toggle('active-util', !!AudioEngine.bgm);
+    syncHapticsAndTrackUI(getSettings());
+  };
+  const toggleHapticsQuick = () => {
+    const next = ProfileStore.setHapticsEnabled(!ProfileStore.getHapticsEnabled());
+    haptics?.setEnabled?.(next);
+    AudioEngine.setHapticsEnabled?.(next);
+    AudioEngine.uiClick?.();
+    if (next) haptics?.tap?.();
+    syncTopUtil();
+    showToast(next ? 'Getaran HP: ON' : 'Getaran HP: OFF');
   };
   $('dashQualityBtn').onclick = () => { scene3d.setQuality(!scene3d.highQuality); AudioEngine.uiClick?.(); syncTopUtil(); };
   $('btnQuality').onclick = $('dashQualityBtn').onclick;
@@ -1210,6 +2069,8 @@ export function initBrawlKuyUI(ctx) {
   $('btnSound').onclick = $('dashSoundBtn').onclick;
   if ($('dashBgmBtn')) $('dashBgmBtn').onclick = () => { AudioEngine.toggleBgm?.(); AudioEngine.uiClick?.(); syncTopUtil(); };
   if ($('btnBgmBattle')) $('btnBgmBattle').onclick = () => { AudioEngine.toggleBgm?.(); AudioEngine.uiClick?.(); syncTopUtil(); };
+  if ($('dashHapticsBtn')) $('dashHapticsBtn').onclick = toggleHapticsQuick;
+  if ($('btnHapticsBattle')) $('btnHapticsBattle').onclick = toggleHapticsQuick;
 
   // Pause & Result buttons
   $('btnRematch').onclick = () => {
@@ -1218,12 +2079,12 @@ export function initBrawlKuyUI(ctx) {
       else { mp.returnWaiting(); closeModal('resultOverlay'); openModal('waitingModal'); }
     } else startMatch();
   };
-  $('btnChangeFighter').onclick = () => { if (mp.inRoom) mp.leaveRoom(); returnToLobby(); };
-  $('btnLobby').onclick = () => { if (mp.inRoom) mp.leaveRoom(); returnToLobby(); };
+  $('btnChangeFighter').onclick = () => { cleanupVoiceAll(true); if (mp.inRoom) mp.leaveRoom(); returnToLobby(); };
+  $('btnLobby').onclick = () => { cleanupVoiceAll(true); if (mp.inRoom) mp.leaveRoom(); returnToLobby(); };
   $('btnPause').onclick = () => togglePause(Game.phase === 'playing');
   $('btnResume').onclick = () => togglePause(false);
   $('btnRestartPause').onclick = startMatch;
-  $('btnBackLobbyPause').onclick = () => { if (mp.inRoom) mp.leaveRoom(); returnToLobby(); };
+  $('btnBackLobbyPause').onclick = () => { cleanupVoiceAll(true); if (mp.inRoom) mp.leaveRoom(); returnToLobby(); };
 
   // Check URL ?room=CODE invite deep-link!
   const urlRoom = new URLSearchParams(location.search).get('room');
@@ -1235,6 +2096,8 @@ export function initBrawlKuyUI(ctx) {
 
   refreshDashboard();
   renderMatchSettings();
+  renderWaitQuickSwitcher();
+  updateVoiceBarUI();
   syncTopUtil();
 
   return { refreshDashboard, showToast, applySettings };
