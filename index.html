@@ -6,8 +6,11 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0ea5e9" />
   <title>Brawl Amped: 3D Arena</title>
-  <link rel="icon" href="data:," />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 </head>
 <body>
   <div class="mobile-shell">
@@ -16,6 +19,43 @@
 
     <!-- AAA Anime Combat Drama Overlays -->
     <div id="impactFlash" class="impact-flash" aria-hidden="true"></div>
+    <div id="dramaticSpeedlines" class="dramatic-speedlines hidden" aria-hidden="true"></div>
+    <div id="esportsBanner" class="esports-banner theme-gold hidden" aria-hidden="true">
+      <div class="esports-banner-ribbon">
+        <div id="esportsBannerTitle" class="esports-banner-title">FIRST BLOOD!</div>
+        <div id="esportsBannerSub" class="esports-banner-sub">BRAWL AMPED ARENA</div>
+      </div>
+    </div>
+    <div id="tutorialHud" class="tutorial-hud hidden" aria-live="polite">
+      <div class="tut-hdr">
+        <div class="tut-title-wrap">
+          <span class="tut-badge">TUTORIAL</span>
+          <span id="tutProgressTxt" class="tut-prog-txt">0/4</span>
+        </div>
+        <button id="btnSkipTutorial" type="button" class="tut-skip-btn">Lewati</button>
+      </div>
+      <div class="tut-bar-track">
+        <div id="tutProgressFill" class="tut-bar-fill" style="width:0%"></div>
+      </div>
+      <ul class="tut-list">
+        <li id="tutStepJump3" class="tut-item" data-tut="jump3">
+          <span class="tut-check" aria-hidden="true"></span>
+          <span class="tut-copy"><b>Lompat 2–3× di Udara</b> <code>JUMP</code></span>
+        </li>
+        <li id="tutStepCombo3" class="tut-item" data-tut="combo3">
+          <span class="tut-check" aria-hidden="true"></span>
+          <span class="tut-copy"><b>Kombo 3-Hit</b> <code>PUNCH</code></span>
+        </li>
+        <li id="tutStepSkill" class="tut-item" data-tut="skill">
+          <span class="tut-check" aria-hidden="true"></span>
+          <span class="tut-copy"><b>Keluarkan Jurus</b> <code>SKILL</code></span>
+        </li>
+        <li id="tutStepTech" class="tut-item" data-tut="tech">
+          <span class="tut-check" aria-hidden="true"></span>
+          <span class="tut-copy"><b>Chase Dodge / Recovery</b> <code>ROLL</code> / <code>SMASH</code> di udara</span>
+        </li>
+      </ul>
+    </div>
     <div id="koBanner" class="ko-banner hidden" aria-hidden="true">
       <div id="koBannerMain" class="ko-banner-main">FIGHT!</div>
       <div id="koBannerSub" class="ko-banner-sub">BRAWL AMPED ARENA</div>
@@ -636,7 +676,27 @@
           <div class="sheet-title">My Profile</div>
           <button type="button" class="close-x" data-close="profileModal">✕</button>
         </div>
-        <div id="profileBody" class="list-scroll"></div>
+        <div class="list-scroll profile-modal-scroll">
+          <div id="profileBody"></div>
+          <div class="section-box cloud-recovery-box">
+            <div class="cloud-rec-hdr">
+              <div>
+                <div class="sec-lbl" style="margin-bottom:2px;">Cloud Sync &amp; Kode Recovery</div>
+                <div class="cloud-rec-sub">Simpan rank, statistik &amp; nickname otomatis lintas perangkat</div>
+              </div>
+              <span id="profCloudStatus" class="cloud-status-pill">SYNC</span>
+            </div>
+            <div class="cloud-code-row">
+              <span id="profRecoveryCode" class="cloud-code-val">AMP-...</span>
+              <button id="btnCopyRecovery" type="button" class="mini-gold-btn cloud-copy-btn">Copy Kode</button>
+            </div>
+            <div class="cloud-restore-lbl">Pulihkan Akun dari Perangkat Lain</div>
+            <div class="chat-input-row">
+              <input id="inputRestoreCode" type="text" maxlength="10" class="text-input code-input" placeholder="Masukkan Kode (cth: AMP-7K2)" autocomplete="off" />
+              <button id="btnRestoreAccount" type="button" class="mini-gold-btn">Pulihkan</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -695,6 +755,9 @@
           <div class="cg-row"><b>Botol Darah (PUNCH)</b><span>Ambil (1–2 kotak) → PUNCH Minum → PUNCH Lempar Botol!</span></div>
           <div class="cg-row"><b>16 Aksesoris SKILL</b><span>Blaze, Katana, Cannon, Wings, Frost, Titan, Shadow, Dragon, Chidori, Rasengan, Clones, Repulsor, Batarang, Heat Vision, Soul Scythe, Battle Boots!</span></div>
         </div>
+        <div class="combo-guide-footer">
+          <button id="btnReplayTutorial" type="button" class="play-cta combo-replay-btn">ULANG TUTORIAL 30 DETIK</button>
+        </div>
       </div>
     </div>
 
@@ -709,7 +772,13 @@
           <button type="button" class="close-x" data-close="settingsModal">✕</button>
         </div>
         <div id="settingsBody" class="settings-list list-scroll"></div>
-        <button type="button" class="play-cta" data-close="settingsModal" style="margin-top:12px;">SELESAI</button>
+        <div class="settings-footer-actions">
+          <button id="btnInstallApp" type="button" class="install-app-pill hidden">
+            <svg viewBox="0 0 24 24" class="ico-sm" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Install App ke Layar Utama</span>
+          </button>
+          <button type="button" class="play-cta" data-close="settingsModal">SELESAI</button>
+        </div>
       </div>
     </div>
 

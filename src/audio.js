@@ -22,6 +22,9 @@ const createAudioEngine = () => {
   let sfxLowpass = null;
   let sfxComp = null;
   let bgmBus = null;
+  let studioBgmBus = null;
+  let studioBgmTrim = null;
+  let announcerBus = null;
   let bgmWarmth = null;
   let bgmPresence = null;
   let bgmLowpass = null;
@@ -40,6 +43,43 @@ const createAudioEngine = () => {
   let whooshBuf = null;
   let koBoomBuf = null;
   let btnClickBuf = null;
+
+  // Offline-Mastered Studio MP3 Audio Assets (lazily loaded & decoded after first user gesture)
+  const STUDIO_BGM_URLS = {
+    lobby: './audio/bgm_lobby.mp3',
+    battle: './audio/bgm_battle.mp3',
+    climax: './audio/bgm_climax.mp3'
+  };
+  const ANNOUNCER_KEYS = [
+    'ready', 'fight', 'ko', 'ringout', 'double_ko', 'triple_ko',
+    'unstoppable', 'dramatic_finish', 'victory', 'first_strike',
+    'sudden_death', 'time_up', 'chidori', 'rasengan'
+  ];
+  const ANNOUNCER_CONFIG = {
+    dramatic_finish: { priority: 4, cooldown: 0.70, vol: 1.00, duck: true },
+    victory:         { priority: 4, cooldown: 0.80, vol: 0.98, duck: true },
+    triple_ko:       { priority: 3, cooldown: 0.60, vol: 0.96, duck: true },
+    double_ko:       { priority: 3, cooldown: 0.60, vol: 0.96, duck: true },
+    unstoppable:     { priority: 3, cooldown: 0.70, vol: 0.96, duck: true },
+    ko:              { priority: 3, cooldown: 0.50, vol: 0.96, duck: true },
+    ringout:         { priority: 3, cooldown: 0.50, vol: 0.96, duck: true },
+    sudden_death:    { priority: 3, cooldown: 0.75, vol: 0.98, duck: true },
+    time_up:         { priority: 3, cooldown: 0.75, vol: 0.96, duck: true },
+    fight:           { priority: 2, cooldown: 0.45, vol: 0.96, duck: true },
+    ready:           { priority: 2, cooldown: 0.45, vol: 0.94, duck: true },
+    first_strike:    { priority: 2, cooldown: 0.65, vol: 0.92, duck: true },
+    chidori:         { priority: 1, cooldown: 1.40, vol: 0.68, duck: false },
+    rasengan:        { priority: 1, cooldown: 1.40, vol: 0.70, duck: false }
+  };
+
+  const studioBgmBuffers = Object.create(null);
+  const studioBgmPromises = Object.create(null);
+  const announcerBuffers = Object.create(null);
+  const announcerPromises = Object.create(null);
+  const announcerLastPlayedAt = Object.create(null);
+  let studioPreloadStarted = false;
+  let studioBgmActive = null; // { mode, src, gain }
+  let activeAnnouncer = null; // { key, priority, src, gain, endTime }
 
   const HAPTICS_STORAGE_KEY = 'brawlkuy_haptics';
   const BGM_TRACK_STORAGE_KEY = 'brawlkuy_bgm_track';
@@ -616,6 +656,11 @@ const createAudioEngine = () => {
     sfxLowpass.connect(sfxComp);
     sfxComp.connect(masterLowpass);
 
+    // Broadcast Announcer Bus: bypasses 4.2kHz SFX lowpass so 1.8-7.6kHz voice pops cleanly through masterComp
+    announcerBus = ac.createGain();
+    announcerBus.gain.value = sfxEnabled ? sfxVolume : 0.0;
+    announcerBus.connect(masterComp);
+
     // Silky Warm BGM Bus: low-end warmth -> gentle anti-harsh phone dip -> 3.4kHz warm lowpass -> mode gain -> ducking
     bgmBus = ac.createGain();
     bgmBus.gain.value = bgmEnabled ? bgmVolume : 0.0;
@@ -646,6 +691,15 @@ const createAudioEngine = () => {
     bgmWarmth.connect(bgmPresence);
     bgmPresence.connect(bgmLowpass);
     bgmLowpass.connect(bgmModeGain);
+
+    // Offline-Mastered Studio MP3 BGM Bus: already warm-mastered at -16 LUFS, routed into shared mode+ducking bus
+    studioBgmBus = ac.createGain();
+    studioBgmBus.gain.value = bgmEnabled ? bgmVolume : 0.0;
+    studioBgmTrim = ac.createGain();
+    studioBgmTrim.gain.value = 1.65;
+    studioBgmBus.connect(studioBgmTrim);
+    studioBgmTrim.connect(bgmModeGain);
+
     bgmModeGain.connect(bgmDuckGain);
     bgmDuckGain.connect(masterLowpass);
 
@@ -680,6 +734,278 @@ const createAudioEngine = () => {
     preRenderFoleyBuffers(ac);
   }
 
+  // -----------------------------------------------------------------------
+  // LAZY STUDIO MP3 LOADER, SEAMLESS BGM LOOP ENGINE & VOICE ANNOUNCER
+  // -----------------------------------------------------------------------
+  function effectiveBgmLoopMode(mode = currentBgmMode) {
+    if (mode === 'lobby') return 'lobby';
+    if (mode === 'climax' || (mode === 'battle' && bgmIntense)) return 'climax';
+    if (mode === 'battle') return 'battle';
+    return null;
+  }
+
+  function isBgmActive() {
+    return bgmTimer !== null || studioBgmActive !== null;
+  }
+
+  function decodeAudioDataSafe(ac, arrayBuffer) {
+    return new Promise((resolve, reject) => {
+      if (!ac || typeof ac.decodeAudioData !== 'function' || !arrayBuffer) {
+        reject(new Error('decodeAudioData unavailable'));
+        return;
+      }
+      let settled = false;
+      const done = (buf) => { if (!settled) { settled = true; resolve(buf); } };
+      const fail = (err) => { if (!settled) { settled = true; reject(err); } };
+      try {
+        const ret = ac.decodeAudioData(arrayBuffer, done, fail);
+        if (ret && typeof ret.then === 'function') {
+          ret.then(done, fail);
+        }
+      } catch (err) {
+        fail(err);
+      }
+    });
+  }
+
+  function loadStudioBuffer(ac, url, cacheObj, promiseObj, key, onReady) {
+    if (!ac || !url) return Promise.resolve(null);
+    if (cacheObj[key]) return Promise.resolve(cacheObj[key]);
+    if (promiseObj[key]) return promiseObj[key];
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+
+    const p = Promise.resolve()
+      .then(() => fetch(url))
+      .then((res) => {
+        if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'err'));
+        return res.arrayBuffer();
+      })
+      .then((ab) => decodeAudioDataSafe(ac, ab))
+      .then((buf) => {
+        if (buf) {
+          cacheObj[key] = buf;
+          if (typeof onReady === 'function') {
+            try { onReady(buf); } catch (_) {}
+          }
+        }
+        return buf || null;
+      })
+      .catch(() => {
+        delete promiseObj[key];
+        return null;
+      });
+
+    promiseObj[key] = p;
+    return p;
+  }
+
+  function stopStudioBgm(fadeOut = true, fadeS = 0.28) {
+    const active = studioBgmActive;
+    studioBgmActive = null;
+    if (!active || !ctx) return;
+    const now = ctx.currentTime;
+    try {
+      active.gain.gain.cancelScheduledValues(now);
+      if (fadeOut && fadeS > 0.01) {
+        const cur = Math.max(0.0001, active.gain.gain.value || 1.0);
+        active.gain.gain.setValueAtTime(cur, now);
+        active.gain.gain.linearRampToValueAtTime(0.0001, now + fadeS);
+        active.src.stop(now + fadeS + 0.04);
+      } else {
+        active.gain.gain.setValueAtTime(0.0001, now);
+        active.src.stop(now + 0.015);
+      }
+    } catch (_) {
+      try { active.src.stop(); } catch (__) {}
+    }
+  }
+
+  function startStudioBgmTrack(c, effMode, fadeInS = 0.45) {
+    const buf = studioBgmBuffers[effMode];
+    if (!c || !buf || !studioBgmBus || !bgmEnabled) return false;
+    if (studioBgmActive && studioBgmActive.mode === effMode) {
+      // Already looping this exact studio track; ensure bus volume is up
+      const now = c.currentTime;
+      studioBgmBus.gain.cancelScheduledValues(now);
+      studioBgmBus.gain.setTargetAtTime(bgmVolume, now, 0.04);
+      syncBgmModeGain(false);
+      return true;
+    }
+
+    const now = c.currentTime;
+    // Stop synth scheduler gently (without muting studioBgmBus)
+    bgmSessionId++;
+    if (bgmTimer !== null) {
+      clearInterval(bgmTimer);
+      bgmTimer = null;
+      if (bgmBus) {
+        bgmBus.gain.cancelScheduledValues(now);
+        bgmBus.gain.setTargetAtTime(0.0001, now, 0.14);
+      }
+    }
+
+    // Crossfade out previous studio BGM loop if switching lobby/battle/climax
+    if (studioBgmActive) {
+      stopStudioBgm(true, Math.max(0.20, fadeInS * 0.85));
+    }
+
+    studioBgmBus.gain.cancelScheduledValues(now);
+    studioBgmBus.gain.setValueAtTime(bgmVolume, now);
+    syncBgmModeGain(true);
+    if (bgmDuckGain) {
+      bgmDuckGain.gain.cancelScheduledValues(now);
+      bgmDuckGain.gain.setValueAtTime(1.0, now);
+    }
+
+    try {
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+
+      const gain = c.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(1.0, now + Math.max(0.04, fadeInS));
+
+      src.connect(gain);
+      gain.connect(studioBgmBus);
+      src.start(now);
+
+      const entry = { mode: effMode, src, gain };
+      studioBgmActive = entry;
+      src.onended = () => {
+        if (studioBgmActive === entry) studioBgmActive = null;
+      };
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function loadStudioBgm(ac, modeKey) {
+    const url = STUDIO_BGM_URLS[modeKey];
+    if (!url) return Promise.resolve(null);
+    return loadStudioBuffer(ac, url, studioBgmBuffers, studioBgmPromises, modeKey, () => {
+      // If we are currently playing the default 'shonen' synth fallback for this exact mode,
+      // seamlessly crossfade into the newly decoded offline-mastered studio MP3 loop!
+      if (
+        ctx &&
+        ctx.state === 'running' &&
+        bgmEnabled &&
+        currentBgmTrack === 'shonen' &&
+        effectiveBgmLoopMode(currentBgmMode) === modeKey &&
+        (!studioBgmActive || studioBgmActive.mode !== modeKey)
+      ) {
+        startStudioBgmTrack(ctx, modeKey, 0.55);
+      }
+    });
+  }
+
+  function loadAnnouncerClip(ac, key) {
+    if (!ANNOUNCER_CONFIG[key]) return Promise.resolve(null);
+    const url = './audio/announcer/' + key + '.mp3';
+    return loadStudioBuffer(ac, url, announcerBuffers, announcerPromises, key);
+  }
+
+  function preloadStudioAudio(ac = ctx) {
+    if (!ac) return;
+    studioPreloadStarted = true;
+    // 1) Prioritize active/requested BGM mode first, then remaining two BGM loops
+    const activeEff = effectiveBgmLoopMode(currentBgmMode) || 'lobby';
+    const bgmOrder = [activeEff, 'lobby', 'battle', 'climax'].filter((v, i, a) => a.indexOf(v) === i);
+    for (let i = 0; i < bgmOrder.length; i++) {
+      loadStudioBgm(ac, bgmOrder[i]);
+    }
+    // 2) Preload all 14 broadcast announcer & anime shout clips (~130 KB total)
+    for (let i = 0; i < ANNOUNCER_KEYS.length; i++) {
+      loadAnnouncerClip(ac, ANNOUNCER_KEYS[i]);
+    }
+  }
+
+  function playAnnouncerClip(key, opts = {}) {
+    const normalized = String(key || '').trim().toLowerCase();
+    const cfg = ANNOUNCER_CONFIG[normalized];
+    if (!cfg) return false;
+
+    const c = sfxReady();
+    if (!c) return false;
+
+    const now = c.currentTime;
+    const cooldown = opts.cooldown !== undefined ? opts.cooldown : cfg.cooldown;
+    const lastAt = announcerLastPlayedAt[normalized] ?? -999;
+    if (now - lastAt < cooldown) return false;
+
+    const priority = opts.priority !== undefined ? opts.priority : cfg.priority;
+    if (activeAnnouncer && now < activeAnnouncer.endTime) {
+      const sameKey = activeAnnouncer.key === normalized;
+      const canInterrupt =
+        priority > activeAnnouncer.priority ||
+        (priority === activeAnnouncer.priority && !sameKey && (priority >= 3 || normalized === 'fight'));
+      if (!canInterrupt) return false;
+      // Smoothly fade out the interrupted lower-priority announcement (35ms)
+      try {
+        activeAnnouncer.gain.gain.cancelScheduledValues(now);
+        const curG = Math.max(0.0001, activeAnnouncer.gain.gain.value || 1.0);
+        activeAnnouncer.gain.gain.setValueAtTime(curG, now);
+        activeAnnouncer.gain.gain.linearRampToValueAtTime(0.0001, now + 0.035);
+        activeAnnouncer.src.stop(now + 0.045);
+      } catch (_) {}
+      activeAnnouncer = null;
+    }
+
+    const buf = announcerBuffers[normalized];
+    if (!buf) {
+      // Trigger lazy load immediately so subsequent calls have the decoded buffer ready
+      loadAnnouncerClip(c, normalized);
+      // Graceful non-blocking fallback if called before MP3 decode completes
+      if (normalized === 'chidori' || normalized === 'rasengan') {
+        announcerLastPlayedAt[normalized] = now;
+        layerAutoShout(c, 'special', 0.44, opts.delay || 0.02);
+        return false;
+      }
+      if (opts.duck !== false && cfg.duck) {
+        duckBgm(0.42, 0.55, 0.35);
+      }
+      return false;
+    }
+
+    announcerLastPlayedAt[normalized] = now;
+    const startAt = now + Math.max(0, opts.delay || 0);
+    const vol = Math.max(0.05, Math.min(1.4, (opts.vol !== undefined ? opts.vol : cfg.vol)));
+    const shouldDuck = opts.duck !== undefined ? !!opts.duck : cfg.duck;
+
+    if (shouldDuck) {
+      const holdS = Math.max(0.45, Math.min(0.85, (buf.duration || 1.0) * 0.52));
+      duckBgm(0.42, holdS, 0.35);
+    }
+
+    try {
+      const dest = announcerBus || sfxBus;
+      if (announcerBus) {
+        announcerBus.gain.setTargetAtTime(sfxEnabled ? sfxVolume : 0.0, now, 0.006);
+      }
+      const src = c.createBufferSource();
+      src.buffer = buf;
+
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, startAt);
+      g.gain.linearRampToValueAtTime(vol, startAt + 0.006);
+
+      src.connect(g);
+      g.connect(dest);
+      src.start(startAt);
+
+      const dur = Math.max(0.25, buf.duration || 1.0);
+      const entry = { key: normalized, priority, src, gain: g, endTime: startAt + dur };
+      activeAnnouncer = entry;
+      src.onended = () => {
+        if (activeAnnouncer === entry) activeAnnouncer = null;
+      };
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function ensureContext() {
     if (typeof window === 'undefined') return null;
     if (!ctx) {
@@ -708,9 +1034,14 @@ const createAudioEngine = () => {
   function onContextRunning() {
     if (!ctx || ctx.state !== 'running') return;
     if (sfxBus) sfxBus.gain.setValueAtTime(sfxEnabled ? sfxVolume : 0.0, ctx.currentTime);
+    if (announcerBus) announcerBus.gain.setValueAtTime(sfxEnabled ? sfxVolume : 0.0, ctx.currentTime);
     if (bgmBus) bgmBus.gain.setValueAtTime(bgmEnabled ? bgmVolume : 0.0, ctx.currentTime);
+    if (studioBgmBus) studioBgmBus.gain.setValueAtTime(bgmEnabled ? bgmVolume : 0.0, ctx.currentTime);
     syncBgmModeGain(true);
-    if (bgmEnabled && isLoopingMode(currentBgmMode) && !bgmTimer) {
+    if (unlocked && !studioPreloadStarted) {
+      preloadStudioAudio(ctx);
+    }
+    if (bgmEnabled && isLoopingMode(currentBgmMode) && !isBgmActive()) {
       startBgmLoop(currentBgmMode);
     }
   }
@@ -727,6 +1058,11 @@ const createAudioEngine = () => {
       src.connect(c.destination);
       src.start(0);
       unlocked = true;
+
+      // Lazily kick off studio MP3 preload & decode AFTER first user gesture
+      if (!studioPreloadStarted) {
+        preloadStudioAudio(c);
+      }
 
       if (c.state !== 'running') {
         const p = c.resume();
@@ -746,7 +1082,7 @@ const createAudioEngine = () => {
     const onGesture = () => {
       if (!ctx || ctx.state !== 'running' || !unlocked || (iosSilentAudio && iosSilentAudio.paused)) {
         unlock();
-      } else if (bgmEnabled && isLoopingMode(currentBgmMode) && !bgmTimer) {
+      } else if (bgmEnabled && isLoopingMode(currentBgmMode) && !isBgmActive()) {
         startBgmLoop(currentBgmMode);
       }
     };
@@ -2015,13 +2351,15 @@ const createAudioEngine = () => {
   }
 
   function playClimaxShiftStinger() {
-    if (!ctx || !bgmEnabled || !bgmBus || bgmVolume <= 0.001) return;
+    if (!ctx || !bgmEnabled || bgmVolume <= 0.001) return;
+    const dest = studioBgmActive ? (studioBgmBus || bgmBus) : bgmBus;
+    if (!dest) return;
     const t = ctx.currentTime;
     // Clean silky ascending harp/synth shimmer into Final-30s Climax (zero harsh noise!)
     const notes = [66, 69, 73, 78, 81];
     for (let i = 0; i < notes.length; i++) {
       playTone({
-        ctx, dest: bgmBus, start: t + i * 0.036, dur: 0.20, attack: 0.005,
+        ctx, dest, start: t + i * 0.036, dur: 0.20, attack: 0.005,
         type: 'triangle', f1: midiToFreq(notes[i]),
         filterType: 'lowpass', cutoff: 2600, vol: 0.16
       });
@@ -2034,10 +2372,16 @@ const createAudioEngine = () => {
       clearInterval(bgmTimer);
       bgmTimer = null;
     }
+    stopStudioBgm(fadeOut, fadeOut ? 0.24 : 0.02);
     if (ctx && bgmBus && fadeOut) {
       const now = ctx.currentTime;
       bgmBus.gain.cancelScheduledValues(now);
       bgmBus.gain.setTargetAtTime(0.0001, now, 0.04);
+    }
+    if (ctx && studioBgmBus && fadeOut) {
+      const now = ctx.currentTime;
+      studioBgmBus.gain.cancelScheduledValues(now);
+      studioBgmBus.gain.setTargetAtTime(0.0001, now, 0.04);
     }
   }
 
@@ -2070,10 +2414,28 @@ const createAudioEngine = () => {
   }
 
   function startBgmLoop(mode) {
-    stopBgmScheduler(false);
-    if (!bgmEnabled || !isLoopingMode(mode)) return;
+    if (!bgmEnabled || !isLoopingMode(mode)) {
+      stopBgmScheduler(false);
+      return;
+    }
     const c = ensureContext();
     if (!c) return;
+
+    const effMode = effectiveBgmLoopMode(mode);
+
+    // For default 'shonen' track: prefer seamless offline-mastered Studio MP3 loop when decoded!
+    if (currentBgmTrack === 'shonen' && effMode) {
+      if (studioBgmBuffers[effMode]) {
+        startStudioBgmTrack(c, effMode, 0.42);
+        return;
+      }
+      // Kick off lazy fetch/decode in background (once unlocked) and immediately play warm synth fallback
+      if (unlocked) {
+        loadStudioBgm(c, effMode);
+      }
+    }
+
+    stopBgmScheduler(false);
 
     const mySession = ++bgmSessionId;
     const now = c.currentTime;
@@ -2209,8 +2571,10 @@ const createAudioEngine = () => {
     get sfxEnabled() { return sfxEnabled; },
     set sfxEnabled(val) {
       sfxEnabled = !!val;
-      if (ctx && sfxBus) {
-        sfxBus.gain.setTargetAtTime(sfxEnabled ? sfxVolume : 0.0, ctx.currentTime, 0.015);
+      if (ctx) {
+        const target = sfxEnabled ? sfxVolume : 0.0;
+        if (sfxBus) sfxBus.gain.setTargetAtTime(target, ctx.currentTime, 0.015);
+        if (announcerBus) announcerBus.gain.setTargetAtTime(target, ctx.currentTime, 0.015);
       }
     },
 
@@ -2266,20 +2630,32 @@ const createAudioEngine = () => {
 
     setBgmVolume(vol) {
       bgmVolume = clamp01(vol);
-      if (ctx && bgmBus && bgmEnabled && currentBgmMode !== 'none') {
+      if (ctx && bgmEnabled && currentBgmMode !== 'none') {
         const now = ctx.currentTime;
-        bgmBus.gain.cancelScheduledValues(now);
-        bgmBus.gain.setTargetAtTime(bgmVolume, now, 0.018);
+        if (bgmBus && bgmTimer !== null) {
+          bgmBus.gain.cancelScheduledValues(now);
+          bgmBus.gain.setTargetAtTime(bgmVolume, now, 0.018);
+        }
+        if (studioBgmBus) {
+          studioBgmBus.gain.cancelScheduledValues(now);
+          studioBgmBus.gain.setTargetAtTime(bgmVolume, now, 0.018);
+        }
       }
       return bgmVolume;
     },
 
     setSfxVolume(vol) {
       sfxVolume = clamp01(vol);
-      if (ctx && sfxBus && sfxEnabled) {
+      if (ctx && sfxEnabled) {
         const now = ctx.currentTime;
-        sfxBus.gain.cancelScheduledValues(now);
-        sfxBus.gain.setTargetAtTime(sfxVolume, now, 0.012);
+        if (sfxBus) {
+          sfxBus.gain.cancelScheduledValues(now);
+          sfxBus.gain.setTargetAtTime(sfxVolume, now, 0.012);
+        }
+        if (announcerBus) {
+          announcerBus.gain.cancelScheduledValues(now);
+          announcerBus.gain.setTargetAtTime(sfxVolume, now, 0.012);
+        }
       }
       return sfxVolume;
     },
@@ -2294,10 +2670,17 @@ const createAudioEngine = () => {
       const changed = currentBgmTrack !== next;
       currentBgmTrack = next;
       writeStoredValue(BGM_TRACK_STORAGE_KEY, next);
-      // If a looping BGM is currently playing, snap beat cleanly on track switch
-      if (changed && bgmTimer !== null && bgmEnabled && isLoopingMode(currentBgmMode) && ctx && ctx.state === 'running') {
-        bgmStep = 0;
-        bgmNextNoteTime = ctx.currentTime + 0.04;
+      if (changed && bgmEnabled && isLoopingMode(currentBgmMode) && ctx && ctx.state === 'running' && isBgmActive()) {
+        const effMode = effectiveBgmLoopMode(currentBgmMode);
+        if (next === 'shonen' && effMode && studioBgmBuffers[effMode]) {
+          startStudioBgmTrack(ctx, effMode, 0.42);
+        } else if (studioBgmActive) {
+          // Switching from studio MP3 ('shonen') to synth track ('cyber' | 'arcade')
+          startBgmLoop(currentBgmMode);
+        } else if (bgmTimer !== null) {
+          bgmStep = 0;
+          bgmNextNoteTime = ctx.currentTime + 0.04;
+        }
       }
       return currentBgmTrack;
     },
@@ -2315,13 +2698,20 @@ const createAudioEngine = () => {
       const wasIntense = bgmIntense || currentBgmMode === 'climax';
       bgmIntense = next;
       if (next && currentBgmMode === 'battle') {
-        if (!wasIntense && bgmTimer !== null && bgmEnabled) {
+        if (!wasIntense && isBgmActive() && bgmEnabled) {
           playClimaxShiftStinger();
         }
       } else if (!next && currentBgmMode === 'climax') {
         currentBgmMode = 'battle';
       }
       syncBgmModeGain(false);
+      // Smoothly crossfade studio MP3 BGM between battle <-> climax when using default 'shonen' track
+      if (bgmEnabled && currentBgmTrack === 'shonen' && isBattleFamily(currentBgmMode) && ctx && ctx.state === 'running' && isBgmActive()) {
+        const targetEff = effectiveBgmLoopMode(currentBgmMode);
+        if (targetEff && studioBgmBuffers[targetEff] && (!studioBgmActive || studioBgmActive.mode !== targetEff)) {
+          startStudioBgmTrack(ctx, targetEff, 0.55);
+        }
+      }
       return bgmIntense;
     },
 
@@ -2361,10 +2751,16 @@ const createAudioEngine = () => {
 
       syncBgmModeGain(false);
 
-      // Seamless transition between 'battle' <-> 'climax' without restarting the beat grid!
-      if (isBattleFamily(prev) && isBattleFamily(valid) && bgmTimer !== null && bgmEnabled) {
+      // Seamless transition between 'battle' <-> 'climax'
+      if (isBattleFamily(prev) && isBattleFamily(valid) && isBgmActive() && bgmEnabled) {
         if (valid === 'climax' && !wasIntense) {
           playClimaxShiftStinger();
+        }
+        if (currentBgmTrack === 'shonen' && ctx && ctx.state === 'running') {
+          const targetEff = effectiveBgmLoopMode(valid);
+          if (targetEff && studioBgmBuffers[targetEff] && (!studioBgmActive || studioBgmActive.mode !== targetEff)) {
+            startStudioBgmTrack(ctx, targetEff, 0.55);
+          }
         }
         return;
       }
@@ -2373,12 +2769,30 @@ const createAudioEngine = () => {
       // Do NOT create a pre-gesture suspended AudioContext on page boot (iOS Safari blocks audio if created before touch);
       // unlock() will immediately start currentBgmMode inside the first touch/click gesture!
       if (!unlocked && !ctx) return;
-      if (prev === valid && bgmTimer !== null && bgmEnabled && ctx && ctx.state === 'running') return;
+      if (prev === valid && isBgmActive() && bgmEnabled && ctx && ctx.state === 'running') return;
       if (bgmEnabled) {
         startBgmLoop(valid);
       } else {
         stopBgmScheduler(true);
       }
+    },
+
+    // =====================================================================
+    // STUDIO BROADCAST VOICE ANNOUNCER (14 MASTERED ARCADE & ANIME CLIPS)
+    // =====================================================================
+    announce(key, opts) {
+      return playAnnouncerClip(key, opts);
+    },
+
+    getAnnouncerKeys() {
+      return ANNOUNCER_KEYS.slice();
+    },
+
+    isStudioAudioReady() {
+      return {
+        bgm: Object.keys(studioBgmBuffers),
+        announcer: Object.keys(announcerBuffers)
+      };
     },
 
     // =====================================================================
@@ -3199,7 +3613,7 @@ const createAudioEngine = () => {
         playSampleBuf(c, whooshBuf, { start: t + 0.05, vol: 0.50, rate: 1.12, rateJitter: 0.04 });
       }
       play808Thump(c, t + 0.04, { f1: 168, f2: 44, dur: 0.26, vol: 0.34, drive: false });
-      layerAutoShout(c, 'special', 0.44, 0.02);
+      playAnnouncerClip('chidori', { vol: 0.66, duck: false, delay: 0.02, cooldown: 1.4 });
       hapticsEngine.skill();
     },
 
@@ -3247,7 +3661,7 @@ const createAudioEngine = () => {
         { f1: 1046, f2: 1318, d: 0.26, v: 0.10, type: 'sine' },
         { f1: 1975, f2: 2217, d: 0.20, v: 0.065, type: 'triangle' }
       ]);
-      layerAutoShout(c, 'special', 0.46, 0.18);
+      playAnnouncerClip('rasengan', { vol: 0.68, duck: false, delay: 0.14, cooldown: 1.4 });
       hapticsEngine.skill();
     },
 

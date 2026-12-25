@@ -4005,3 +4005,530 @@ body.hud-lg .btn-amp {
   .qs-val { font-size: 8.8px; }
 }
 
+/* =========================================================================
+   DRAMATIC FINISH SPEEDLINES OVERLAY (#dramaticSpeedlines)
+   ========================================================================= */
+.dramatic-speedlines {
+  position: absolute;
+  inset: 0;
+  z-index: 26;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.14s ease-out;
+}
+.dramatic-speedlines.active {
+  opacity: 1;
+}
+.dramatic-speedlines::before {
+  content: "";
+  position: absolute;
+  inset: -24%;
+  pointer-events: none;
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    rgba(255, 255, 255, 0.52) 0deg 0.8deg,
+    transparent 0.8deg 4.2deg,
+    rgba(250, 204, 21, 0.34) 4.2deg 4.9deg,
+    transparent 4.9deg 9.5deg,
+    rgba(239, 68, 68, 0.38) 9.5deg 10.4deg,
+    transparent 10.4deg 14.5deg
+  );
+  -webkit-mask-image: radial-gradient(ellipse 46% 44% at 50% 50%, transparent 0%, transparent 56%, rgba(0, 0, 0, 0.65) 74%, #000 100%);
+  mask-image: radial-gradient(ellipse 46% 44% at 50% 50%, transparent 0%, transparent 56%, rgba(0, 0, 0, 0.65) 74%, #000 100%);
+  animation: dramaticLinesPulse 0.18s steps(3, end) infinite;
+}
+.dramatic-speedlines::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 62% 58% at 50% 50%,
+    transparent 44%,
+    rgba(239, 68, 68, 0.24) 76%,
+    rgba(127, 29, 29, 0.58) 100%
+  );
+  box-shadow: inset 0 0 42px rgba(250, 204, 21, 0.32);
+}
+@keyframes dramaticLinesPulse {
+  0% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.06) rotate(3deg); }
+  100% { transform: scale(1.02) rotate(-2deg); }
+}
+
+/* =========================================================================
+   ESPORTS BROADCAST BANNER (#esportsBanner — Top-Center, Non-Blocking)
+   ========================================================================= */
+.esports-banner {
+  position: absolute;
+  left: 50%;
+  top: max(48px, calc(env(safe-area-inset-top) + 44px));
+  transform: translateX(-50%);
+  z-index: 29;
+  pointer-events: none;
+  max-width: min(370px, 80vw);
+  will-change: transform, opacity;
+  animation: esportsBannerIn 0.28s cubic-bezier(0.18, 1.18, 0.32, 1) forwards;
+}
+.esports-banner.is-out {
+  animation: esportsBannerOut 0.22s ease-in forwards;
+}
+.esports-banner-ribbon {
+  position: relative;
+  overflow: hidden;
+  padding: 6px 24px 7px;
+  border-radius: 6px;
+  transform: skewX(-12deg);
+  background: linear-gradient(135deg, rgba(9, 18, 36, 0.94) 0%, rgba(15, 29, 54, 0.92) 55%, rgba(6, 12, 26, 0.96) 100%);
+  border-top: 2.5px solid #fde047;
+  border-bottom: 2.5px solid #f59e0b;
+  border-left: 4px solid #fde047;
+  border-right: 4px solid #f59e0b;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.62),
+    0 0 22px rgba(250, 204, 21, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  text-align: center;
+}
+.esports-banner-ribbon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 22%, rgba(255, 255, 255, 0.24) 48%, transparent 72%);
+  animation: esportsSheen 0.95s ease-out 1;
+}
+.esports-banner-title {
+  transform: skewX(12deg);
+  font-size: clamp(16px, 2.4vw, 22px);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  line-height: 1.08;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #fef08a;
+  text-shadow: 0 2px 0 #0b1528, 0 4px 12px rgba(0, 0, 0, 0.85);
+}
+.esports-banner-sub {
+  transform: skewX(12deg);
+  margin-top: 2px;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #e2e8f0;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+.esports-banner.theme-gold .esports-banner-ribbon {
+  border-top-color: #fef08a;
+  border-bottom-color: #f59e0b;
+  border-left-color: #fef08a;
+  border-right-color: #f59e0b;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.62), 0 0 24px rgba(250, 204, 21, 0.46), inset 0 0 18px rgba(245, 158, 11, 0.18);
+}
+.esports-banner.theme-gold .esports-banner-title {
+  color: #fef08a;
+}
+.esports-banner.theme-cyan .esports-banner-ribbon {
+  border-top-color: #a5f3fc;
+  border-bottom-color: #0ea5e9;
+  border-left-color: #67e8f9;
+  border-right-color: #0284c7;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.62), 0 0 24px rgba(56, 189, 248, 0.48), inset 0 0 18px rgba(14, 165, 233, 0.22);
+}
+.esports-banner.theme-cyan .esports-banner-title {
+  color: #67e8f9;
+}
+.esports-banner.theme-crimson .esports-banner-ribbon {
+  border-top-color: #fda4af;
+  border-bottom-color: #dc2626;
+  border-left-color: #fb7185;
+  border-right-color: #b91c1c;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.66), 0 0 26px rgba(239, 68, 68, 0.54), inset 0 0 20px rgba(220, 38, 38, 0.26);
+}
+.esports-banner.theme-crimson .esports-banner-title {
+  color: #fda4af;
+}
+@keyframes esportsBannerIn {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-16px) scale(1.16);
+  }
+  70% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(2px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+@keyframes esportsBannerOut {
+  0% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-12px) scale(0.94);
+  }
+}
+@keyframes esportsSheen {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(120%); }
+}
+
+/* =========================================================================
+   30-SECOND INTERACTIVE TUTORIAL FLOATING PILL (#tutorialHud)
+   Non-blocking: pointer-events ONLY on #btnSkipTutorial!
+   ========================================================================= */
+.tutorial-hud {
+  position: absolute;
+  left: max(10px, env(safe-area-inset-left));
+  top: max(96px, calc(env(safe-area-inset-top) + 92px));
+  z-index: 25;
+  pointer-events: none;
+  width: 226px;
+  max-width: calc(100vw - 24px);
+  padding: 7px 9px;
+  border-radius: 13px;
+  background: linear-gradient(150deg, rgba(8, 17, 34, 0.84) 0%, rgba(5, 11, 24, 0.78) 100%);
+  border: 1.5px solid rgba(56, 189, 248, 0.44);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+.tutorial-hud.is-complete {
+  border-color: #4ade80;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 18px rgba(74, 222, 128, 0.35);
+}
+.tut-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.tut-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.tut-badge {
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  color: #ffffff;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+.tut-prog-txt {
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 900;
+  color: #fde047;
+}
+.tut-skip-btn {
+  pointer-events: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  background: rgba(15, 23, 42, 0.82);
+  color: #cbd5e1;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
+}
+.tut-skip-btn:active {
+  transform: scale(0.92);
+  background: rgba(56, 189, 248, 0.25);
+  color: #ffffff;
+}
+.tut-bar-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+.tut-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8 0%, #4ade80 100%);
+  transition: width 0.26s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.tut-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3.5px;
+}
+.tut-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  line-height: 1.22;
+  color: #e2e8f0;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.tut-item.is-done {
+  color: #86efac;
+  opacity: 0.78;
+}
+.tut-item.is-done .tut-copy b {
+  text-decoration: line-through;
+}
+.tut-item.just-done {
+  animation: tutStepPop 0.34s cubic-bezier(0.18, 1.28, 0.32, 1);
+}
+.tut-check {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(148, 163, 184, 0.55);
+  background: rgba(15, 23, 42, 0.7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 9px;
+  font-weight: 900;
+  color: transparent;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.tut-item.is-done .tut-check {
+  background: #22c55e;
+  border-color: #86efac;
+  color: #052e16;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.65);
+}
+.tut-item.is-done .tut-check::after {
+  content: "✓";
+}
+.tut-copy {
+  min-width: 0;
+  flex: 1;
+}
+.tut-copy b {
+  font-weight: 800;
+  color: #ffffff;
+}
+.tut-item.is-done .tut-copy b {
+  color: #86efac;
+}
+.tut-copy code {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  color: #bae6fd;
+  font-size: 8.5px;
+  font-weight: 900;
+  font-family: ui-monospace, monospace;
+}
+@keyframes tutStepPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.06) translateX(3px); }
+  100% { transform: scale(1); }
+}
+
+/* =========================================================================
+   CLOUD SYNC & KODE RECOVERY UI (Inside #profileModal)
+   ========================================================================= */
+.profile-modal-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cloud-recovery-box {
+  margin-top: 2px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(12, 28, 52, 0.88), rgba(6, 14, 28, 0.92));
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.cloud-rec-hdr {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cloud-rec-sub {
+  font-size: 10px;
+  color: #94a3b8;
+  line-height: 1.25;
+}
+.cloud-status-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  color: #7dd3fc;
+  flex-shrink: 0;
+}
+.cloud-status-pill.is-synced {
+  background: rgba(34, 197, 94, 0.18);
+  border-color: rgba(74, 222, 128, 0.48);
+  color: #86efac;
+}
+.cloud-status-pill.is-offline {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+}
+.cloud-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 11px;
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(245, 216, 154, 0.34);
+}
+.cloud-code-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #fde047;
+  text-shadow: 0 0 12px rgba(250, 204, 21, 0.35);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.cloud-copy-btn {
+  height: 30px;
+  padding: 0 11px;
+  flex-shrink: 0;
+}
+.cloud-restore-lbl {
+  font-size: 10px;
+  font-weight: 800;
+  color: #cbd5e1;
+  margin-top: 2px;
+}
+
+/* =========================================================================
+   PWA INSTALL APP PILL & COMBO REPLAY TUTORIAL FOOTER
+   ========================================================================= */
+.settings-footer-actions {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex-shrink: 0;
+}
+.install-app-pill {
+  width: 100%;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(103, 232, 249, 0.65);
+  background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 55%, #06b6d4 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(14, 165, 233, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+  transition: transform 0.1s ease, filter 0.12s ease;
+}
+.install-app-pill:active {
+  transform: scale(0.97);
+  filter: brightness(1.08);
+}
+.combo-guide-footer {
+  margin-top: 8px;
+  flex-shrink: 0;
+}
+.combo-replay-btn {
+  width: 100%;
+}
+
+/* Compact 844x390 Landscape Overrides for Banner, Tutorial Pill & Cloud Recovery */
+@media (orientation: landscape) and (max-height: 540px) {
+  .esports-banner {
+    top: max(36px, calc(env(safe-area-inset-top) + 34px));
+    max-width: min(310px, 68vw);
+  }
+  .esports-banner-ribbon {
+    padding: 4px 18px 5px;
+  }
+  .esports-banner-title {
+    font-size: 15px;
+  }
+  .esports-banner-sub {
+    font-size: 8.5px;
+  }
+  .tutorial-hud {
+    left: max(10px, env(safe-area-inset-left));
+    top: max(80px, calc(env(safe-area-inset-top) + 78px));
+    width: 206px;
+    padding: 5px 8px;
+    gap: 3px;
+    border-radius: 11px;
+  }
+  .tut-list {
+    gap: 2.5px;
+  }
+  .tut-item {
+    font-size: 9px;
+    gap: 5px;
+  }
+  .tut-check {
+    width: 12px;
+    height: 12px;
+    font-size: 8px;
+  }
+  .tut-copy code {
+    font-size: 7.8px;
+    padding: 0 3px;
+  }
+  .tut-skip-btn {
+    padding: 1.5px 6px;
+    font-size: 8.5px;
+  }
+  .cloud-recovery-box {
+    padding: 8px 9px;
+    gap: 5px;
+  }
+  .cloud-code-val {
+    font-size: 14px;
+  }
+  .settings-footer-actions {
+    margin-top: 7px;
+    gap: 5px;
+  }
+  .install-app-pill {
+    height: 32px;
+    font-size: 11px;
+  }
+  .combo-guide-footer {
+    margin-top: 6px;
+  }
+}
+
+

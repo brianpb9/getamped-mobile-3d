@@ -25,6 +25,10 @@ const MIME = {
   '.wasm': 'application/wasm',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.webmanifest': 'application/manifest+json',
 };
 
 // =========================================================================
@@ -285,6 +289,239 @@ function initLeaderboard() {
 
 initLeaderboard();
 
+// =========================================================================
+// PERSISTENT CLOUD PROFILE SYNC (/tmp/brawl_amped_profiles.json)
+// Cross-device rank, stats & loadout backup with recovery codes (AMP-XXX)
+// =========================================================================
+const PROFILES_FILE = '/tmp/brawl_amped_profiles.json';
+const PROFILES_MAX_ENTRIES = 2000;
+const PROFILES_MAX_BODY_BYTES = 16 * 1024;
+const RECOVERY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+/** @type {Map<string, object>} playerId -> CloudProfile */
+const profilesById = new Map();
+/** @type {Map<string, object>} recoveryCode -> CloudProfile */
+const profilesByCode = new Map();
+let profileSaveTimer = null;
+let profileSaving = false;
+let profileDirty = false;
+
+function normalizeRecoveryCode(raw) {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '');
+  if (!cleaned) return '';
+  const stripped = cleaned.replace(/-/g, '');
+  if (stripped.length === 6) {
+    return `${stripped.slice(0, 3)}-${stripped.slice(3)}`;
+  }
+  if (cleaned.length >= 4 && cleaned.length <= 16) {
+    return cleaned;
+  }
+  return '';
+}
+
+function generateRecoveryCode() {
+  for (let attempt = 0; attempt < 64; attempt++) {
+    let suffix = '';
+    for (let i = 0; i < 3; i++) {
+      suffix += RECOVERY_ALPHABET[crypto.randomInt(RECOVERY_ALPHABET.length)];
+    }
+    const code = `AMP-${suffix}`;
+    if (!profilesByCode.has(code)) return code;
+  }
+  for (let attempt = 0; attempt < 64; attempt++) {
+    let left = '';
+    let right = '';
+    for (let i = 0; i < 3; i++) {
+      left += RECOVERY_ALPHABET[crypto.randomInt(RECOVERY_ALPHABET.length)];
+      right += RECOVERY_ALPHABET[crypto.randomInt(RECOVERY_ALPHABET.length)];
+    }
+    const code = `${left}-${right}`;
+    if (!profilesByCode.has(code)) return code;
+  }
+  const hex = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `${hex.slice(0, 3)}-${hex.slice(3)}`;
+}
+
+function sanitizeCloudEquipped(raw, existing = null) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const prev = existing && typeof existing === 'object' ? existing : {};
+  return {
+    style: sanitizeLbSlug(src.style, 24, prev.style || 'fighter'),
+    palette: sanitizeLbSlug(src.palette ?? src.skin, 24, prev.palette || 'crimson'),
+    accessory: sanitizeLbSlug(src.accessory ?? src.acc, 24, prev.accessory || 'blaze'),
+    trail: sanitizeLbSlug(src.trail, 24, prev.trail || 'gold'),
+    koEffect: sanitizeLbSlug(src.koEffect, 24, prev.koEffect || 'burst'),
+    emote: sanitizeLbSlug(src.emote, 24, prev.emote || 'gg'),
+    title: sanitizeLbText(src.title, 32, prev.title || 'Rookie Brawler'),
+  };
+}
+
+function normalizeCloudProfile(raw, existing = null, { preserveTimestamp = false } = {}) {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const prev = existing && typeof existing === 'object' ? existing : null;
+  const id =
+    sanitizeLbId(raw.id) ||
+    prev?.id ||
+    `BK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+
+  const requestedCode = normalizeRecoveryCode(raw.recoveryCode);
+  let recoveryCode = '';
+  if (requestedCode) {
+    const owner = profilesByCode.get(requestedCode);
+    if (!owner || owner.id === id) {
+      recoveryCode = requestedCode;
+    }
+  }
+  if (!recoveryCode) {
+    recoveryCode = prev?.recoveryCode || generateRecoveryCode();
+  }
+
+  const rawStats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
+  const equipped = sanitizeCloudEquipped(raw.equipped, prev?.equipped);
+  const title = sanitizeLbText(
+    raw.title ?? raw.equipped?.title,
+    32,
+    equipped.title || prev?.title || 'Rookie Brawler'
+  );
+  equipped.title = title;
+
+  const pickStat = (key, max = 999_999) => {
+    if (raw[key] !== undefined) return clampInt(raw[key], 0, max, prev?.[key] ?? 0);
+    if (rawStats[key] !== undefined) return clampInt(rawStats[key], 0, max, prev?.[key] ?? 0);
+    return prev?.[key] ?? 0;
+  };
+
+  return {
+    id,
+    recoveryCode,
+    nickname: sanitizeLbText(raw.nickname ?? raw.name, 18, prev?.nickname || 'Fighter'),
+    title,
+    rankPoints:
+      raw.rankPoints !== undefined
+        ? clampInt(raw.rankPoints, 0, 999_999, prev?.rankPoints ?? 100)
+        : (prev?.rankPoints ?? 100),
+    wins: pickStat('wins'),
+    matches: pickStat('matches'),
+    kos: pickStat('kos'),
+    ringOuts: pickStat('ringOuts'),
+    maxCombo: pickStat('maxCombo'),
+    bottlesShattered: pickStat('bottlesShattered'),
+    onlineMatches: pickStat('onlineMatches'),
+    coins:
+      raw.coins !== undefined
+        ? clampInt(raw.coins, 0, 99_999_999, prev?.coins ?? 500)
+        : (prev?.coins ?? 500),
+    gems:
+      raw.gems !== undefined
+        ? clampInt(raw.gems, 0, 9_999_999, prev?.gems ?? 50)
+        : (prev?.gems ?? 50),
+    xp:
+      raw.xp !== undefined
+        ? clampInt(raw.xp, 0, 99_999_999, prev?.xp ?? 0)
+        : (prev?.xp ?? 0),
+    level:
+      raw.level !== undefined
+        ? clampInt(raw.level, 1, 999, prev?.level ?? 1)
+        : (prev?.level ?? 1),
+    equipped,
+    tutorialDone: Boolean(prev?.tutorialDone || raw.tutorialDone),
+    updatedAt: preserveTimestamp
+      ? clampInt(raw.updatedAt, 0, Number.MAX_SAFE_INTEGER, Date.now())
+      : Date.now(),
+  };
+}
+
+function trimCloudProfiles() {
+  if (profilesById.size <= PROFILES_MAX_ENTRIES) return;
+  const sorted = Array.from(profilesById.values()).sort(
+    (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
+  );
+  const keep = sorted.slice(0, PROFILES_MAX_ENTRIES);
+  profilesById.clear();
+  profilesByCode.clear();
+  for (const prof of keep) {
+    profilesById.set(prof.id, prof);
+    if (prof.recoveryCode) profilesByCode.set(prof.recoveryCode, prof);
+  }
+}
+
+function upsertCloudProfile(profile) {
+  const prev = profilesById.get(profile.id);
+  if (prev && prev.recoveryCode && prev.recoveryCode !== profile.recoveryCode) {
+    if (profilesByCode.get(prev.recoveryCode)?.id === prev.id) {
+      profilesByCode.delete(prev.recoveryCode);
+    }
+  }
+  profilesById.set(profile.id, profile);
+  if (profile.recoveryCode) {
+    profilesByCode.set(profile.recoveryCode, profile);
+  }
+  trimCloudProfiles();
+}
+
+function persistProfilesNow() {
+  if (profileSaving) {
+    profileDirty = true;
+    return;
+  }
+  profileSaving = true;
+  profileDirty = false;
+  const list = Array.from(profilesById.values())
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    .slice(0, PROFILES_MAX_ENTRIES);
+  const payload = JSON.stringify({
+    version: 1,
+    updatedAt: Date.now(),
+    profiles: list,
+  });
+  const tmpFile = `${PROFILES_FILE}.tmp`;
+  fs.promises
+    .writeFile(tmpFile, payload, 'utf8')
+    .then(() => fs.promises.rename(tmpFile, PROFILES_FILE))
+    .catch(() => fs.promises.writeFile(PROFILES_FILE, payload, 'utf8').catch(() => {}))
+    .finally(() => {
+      profileSaving = false;
+      if (profileDirty) persistProfilesNow();
+    });
+}
+
+function scheduleProfilesSave() {
+  profileDirty = true;
+  if (profileSaveTimer) return;
+  profileSaveTimer = setTimeout(() => {
+    profileSaveTimer = null;
+    persistProfilesNow();
+  }, 120);
+  profileSaveTimer.unref?.();
+}
+
+function initCloudProfiles() {
+  try {
+    if (fs.existsSync(PROFILES_FILE)) {
+      const raw = fs.readFileSync(PROFILES_FILE, 'utf8');
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.profiles)
+          ? parsed.profiles
+          : [];
+      for (const item of list) {
+        const clean = normalizeCloudProfile(item, null, { preserveTimestamp: true });
+        if (clean) upsertCloudProfile(clean);
+      }
+      trimCloudProfiles();
+    }
+  } catch {
+    // Ignore corrupt temp file and rewrite clean state on next save
+  }
+}
+
+initCloudProfiles();
+
 function sendApiJson(res, statusCode, body) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -343,7 +580,105 @@ const server = http.createServer(async (req, res) => {
 
   if (urlPath === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
-    res.end(JSON.stringify({ ok: true, rooms: rooms.size, clients: wss.clients.size, leaderboard: leaderboard.size }));
+    res.end(
+      JSON.stringify({
+        ok: true,
+        rooms: rooms.size,
+        clients: wss.clients.size,
+        leaderboard: leaderboard.size,
+        profiles: profilesById.size,
+      })
+    );
+    return;
+  }
+
+  if (urlPath === '/api/profile') {
+    if (method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Max-Age': '86400',
+      });
+      res.end();
+      return;
+    }
+
+    if (method === 'GET') {
+      let query;
+      try {
+        query = new URL(req.url || '/api/profile', 'http://localhost').searchParams;
+      } catch {
+        sendApiJson(res, 400, { ok: false, error: 'Invalid query string.' });
+        return;
+      }
+
+      const rawCode = query.get('code');
+      const rawId = query.get('id');
+      const normCode = rawCode ? normalizeRecoveryCode(rawCode) : '';
+      const cleanId = rawId ? sanitizeLbId(rawId) : '';
+
+      if (!normCode && !cleanId) {
+        sendApiJson(res, 400, {
+          ok: false,
+          error: 'Query parameter code or id is required.',
+        });
+        return;
+      }
+
+      const found = (normCode && profilesByCode.get(normCode)) || (cleanId && profilesById.get(cleanId)) || null;
+      if (!found) {
+        sendApiJson(res, 404, { ok: false, error: 'Profile not found.' });
+        return;
+      }
+
+      sendApiJson(res, 200, {
+        ok: true,
+        recoveryCode: found.recoveryCode,
+        profile: found,
+      });
+      return;
+    }
+
+    if (method === 'POST') {
+      let body;
+      try {
+        body = await readJsonBody(req, PROFILES_MAX_BODY_BYTES);
+      } catch (err) {
+        sendApiJson(res, err.statusCode || 400, { ok: false, error: err.message || 'Bad Request' });
+        return;
+      }
+
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        sendApiJson(res, 400, { ok: false, error: 'Invalid profile payload.' });
+        return;
+      }
+
+      const incomingId = sanitizeLbId(body.id);
+      const incomingCode = normalizeRecoveryCode(body.recoveryCode);
+      const existing =
+        (incomingId && profilesById.get(incomingId)) ||
+        (incomingCode && profilesByCode.get(incomingCode)) ||
+        null;
+
+      const profile = normalizeCloudProfile(body, existing);
+      if (!profile) {
+        sendApiJson(res, 400, { ok: false, error: 'Invalid profile payload.' });
+        return;
+      }
+
+      upsertCloudProfile(profile);
+      scheduleProfilesSave();
+
+      sendApiJson(res, 200, {
+        ok: true,
+        recoveryCode: profile.recoveryCode,
+        profile,
+      });
+      return;
+    }
+
+    sendApiJson(res, 405, { ok: false, error: 'Method Not Allowed' });
     return;
   }
 
@@ -428,9 +763,11 @@ const server = http.createServer(async (req, res) => {
 
   const safePath = path.normalize(relPath).replace(/^(\.\.(\/|\\|$))+/, '');
   let filePath = path.join(DIST_DIR, safePath);
+  let fellBackToIndex = false;
 
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     filePath = path.join(DIST_DIR, 'index.html');
+    fellBackToIndex = true;
   }
 
   if (!fs.existsSync(filePath)) {
@@ -440,7 +777,18 @@ const server = http.createServer(async (req, res) => {
   }
 
   const ext = path.extname(filePath).toLowerCase();
-  const isAsset = urlPath.startsWith('/assets/') || urlPath.startsWith('/art/') || (urlPath.startsWith('/models/') && (ext === '.glb' || ext === '.gltf'));
+  const isNoCachePwa =
+    urlPath === '/manifest.json' ||
+    urlPath === '/manifest.webmanifest' ||
+    urlPath === '/sw.js';
+  const isAsset =
+    !fellBackToIndex &&
+    !isNoCachePwa &&
+    (urlPath.startsWith('/assets/') ||
+      urlPath.startsWith('/art/') ||
+      urlPath.startsWith('/audio/') ||
+      urlPath.startsWith('/icons/') ||
+      (urlPath.startsWith('/models/') && (ext === '.glb' || ext === '.gltf')));
   res.writeHead(200, {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Cache-Control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
@@ -515,6 +863,27 @@ const rooms = new Map();
 const roomsByCode = new Map();
 
 let clientSeq = 0;
+let quickMatchSeq = 0;
+
+function extractPlayerOptsFromMsg(msg) {
+  const src = msg && typeof msg === 'object' ? msg : {};
+  const prof = src.profile && typeof src.profile === 'object' ? src.profile : null;
+  const name = src.name !== undefined ? src.name : (prof?.nickname ?? prof?.name);
+  const rawLoadout =
+    src.loadout !== undefined
+      ? src.loadout
+      : (prof?.loadout ??
+        (prof?.equipped && typeof prof.equipped === 'object'
+          ? {
+              style: prof.equipped.style,
+              accessory: prof.equipped.accessory,
+              palette: prof.equipped.palette,
+              trail: prof.equipped.trail,
+              title: prof.equipped.title ?? prof.title,
+            }
+          : undefined));
+  return { name, loadout: rawLoadout };
+}
 
 function generatePlayerId() {
   clientSeq += 1;
@@ -619,6 +988,7 @@ function createRoomBot(room, opts = {}) {
     accessory,
     palette,
     difficulty,
+    ready: true,
     spawnIndex: seatIdx,
     team: room.mode === '2v2' ? seatIdx % 2 : seatIdx,
   };
@@ -682,9 +1052,12 @@ function serializeRoom(room) {
   const host = room.players.find((p) => p.id === room.hostId) || room.players[0];
   const bots = Array.isArray(room.bots) ? room.bots : [];
   const botDifficulty = sanitizeBotDifficulty(room.botDifficulty, 'normal');
+  const displayName = room.roomName || `Room ${room.code}`;
   return {
     id: room.id,
     code: room.code,
+    name: displayName,
+    roomName: displayName,
     hostId: room.hostId,
     hostName: host ? host.name : 'Host',
     stage: room.stage,
@@ -695,6 +1068,7 @@ function serializeRoom(room) {
     playersCount: room.players.length,
     botsCount: bots.length,
     botDifficulty,
+    autoFillInSec: room.autoFillInSec ?? null,
     seed: room.seed,
     voicePeers: serializeVoicePeers(room),
     players: room.players.map((p, idx) => ({
@@ -715,6 +1089,7 @@ function serializeRoom(room) {
         accessory: b.accessory,
         palette: b.palette,
         difficulty: sanitizeBotDifficulty(b.difficulty, botDifficulty),
+        ready: b.ready !== undefined ? Boolean(b.ready) : true,
         spawnIndex: b.spawnIndex !== undefined ? b.spawnIndex : seatIdx,
         team: b.team !== undefined ? b.team : (room.mode === '2v2' ? seatIdx % 2 : seatIdx),
       };
@@ -725,15 +1100,19 @@ function serializeRoom(room) {
 function serializeRoomSummary(room) {
   const host = room.players.find((p) => p.id === room.hostId) || room.players[0];
   const botsCount = Array.isArray(room.bots) ? room.bots.length : 0;
+  const displayName = room.roomName || `Room ${room.code}`;
   return {
     id: room.id,
     code: room.code,
+    name: displayName,
+    roomName: displayName,
     hostName: host ? host.name : 'Host',
     stage: room.stage,
     mode: room.mode,
     playersCount: room.players.length,
     botsCount,
     maxPlayers: room.maxPlayers,
+    autoFillInSec: room.autoFillInSec ?? null,
     status: room.status,
   };
 }
@@ -747,6 +1126,11 @@ function createRoomForClient(client, opts = {}) {
   const botDifficulty = sanitizeBotDifficulty(opts.botDifficulty, 'normal');
   const code = generateRoomCode();
   const id = generateRoomId();
+  const roomName = opts.roomName ? sanitizeLbText(opts.roomName, 36, '') : '';
+  const autoFillInSec =
+    opts.autoFillInSec !== undefined && opts.autoFillInSec !== null && Number.isFinite(Number(opts.autoFillInSec))
+      ? Math.max(0, Math.floor(Number(opts.autoFillInSec)))
+      : null;
 
   const player = {
     id: client.playerId,
@@ -761,11 +1145,13 @@ function createRoomForClient(client, opts = {}) {
   const room = {
     id,
     code,
+    roomName,
     hostId: client.playerId,
     stage,
     mode,
     isPublic,
     botDifficulty,
+    autoFillInSec,
     status: 'waiting',
     maxPlayers: maxPlayersForMode(mode),
     seed: 0,
@@ -776,13 +1162,29 @@ function createRoomForClient(client, opts = {}) {
     voicePeers: new Map(),
   };
 
+  const initialBots = Math.max(0, Math.min(Math.floor(Number(opts.initialBots) || 0), Math.max(0, room.maxPlayers - 1)));
+  for (let i = 0; i < initialBots; i++) {
+    room.bots.push(createRoomBot(room));
+  }
+  syncRoomSeats(room);
+
   rooms.set(id, room);
   roomsByCode.set(code, room);
   client.roomId = id;
 
   const snap = serializeRoom(room);
-  sendJson(client.ws, { type: 'room_joined', room: snap });
-  broadcastRoom(room, { type: 'room_update', room: snap });
+  const joinedPayload = {
+    type: 'room_joined',
+    room: snap,
+    ...(opts.quickMatch ? { quickMatch: true, createdNew: true } : {}),
+    ...(autoFillInSec !== null ? { autoFillInSec } : {}),
+  };
+  sendJson(client.ws, joinedPayload);
+  broadcastRoom(room, {
+    type: 'room_update',
+    room: snap,
+    ...(autoFillInSec !== null ? { autoFillInSec } : {}),
+  });
   return room;
 }
 
@@ -803,7 +1205,14 @@ function joinRoomForClient(client, room, opts = {}) {
       if (opts.name !== undefined) existing.name = sanitizeName(opts.name, existing.name);
       if (opts.loadout !== undefined) existing.loadout = sanitizeLoadout(opts.loadout);
       const snap = serializeRoom(room);
-      sendJson(client.ws, { type: 'room_joined', room: snap });
+      sendJson(client.ws, {
+        type: 'room_joined',
+        room: snap,
+        ...(opts.quickMatch ? { quickMatch: true, joinedExisting: true } : {}),
+        ...(room.autoFillInSec !== null && room.autoFillInSec !== undefined
+          ? { autoFillInSec: room.autoFillInSec }
+          : {}),
+      });
       broadcastRoom(room, { type: 'room_update', room: snap });
       return true;
     }
@@ -837,7 +1246,14 @@ function joinRoomForClient(client, room, opts = {}) {
   client.roomId = room.id;
 
   const snap = serializeRoom(room);
-  sendJson(client.ws, { type: 'room_joined', room: snap });
+  sendJson(client.ws, {
+    type: 'room_joined',
+    room: snap,
+    ...(opts.quickMatch ? { quickMatch: true, joinedExisting: true } : {}),
+    ...(room.autoFillInSec !== null && room.autoFillInSec !== undefined
+      ? { autoFillInSec: room.autoFillInSec }
+      : {}),
+  });
   broadcastRoom(room, { type: 'room_update', room: snap });
   return true;
 }
@@ -946,6 +1362,7 @@ function handleMessage(client, msg) {
     }
 
     case 'quick_match': {
+      const playerOpts = extractPlayerOptsFromMsg(msg);
       const wantedMode = msg.mode ? sanitizeMode(msg.mode) : null;
       const wantedStage = msg.stage ? sanitizeStage(msg.stage) : null;
 
@@ -955,29 +1372,43 @@ function handleMessage(client, msg) {
 
       for (const room of rooms.values()) {
         if (!room.isPublic || room.status !== 'waiting') continue;
-        if (room.players.length + room.bots.length >= room.maxPlayers) continue;
+        const totalOccupants = room.players.length + room.bots.length;
+        if (totalOccupants >= Math.min(4, room.maxPlayers)) continue;
+        if (room.players.length >= room.maxPlayers) continue;
         if (room.id === client.roomId) continue;
 
-        if (!anyMatch) anyMatch = room;
+        if (!anyMatch || room.players.length > anyMatch.players.length) {
+          anyMatch = room;
+        }
         if (wantedMode && room.mode === wantedMode) {
-          if (!modeMatch) modeMatch = room;
-          if (wantedStage && room.stage === wantedStage && !exactMatch) {
-            exactMatch = room;
-            break;
+          if (!modeMatch || room.players.length > modeMatch.players.length) {
+            modeMatch = room;
+          }
+          if (wantedStage && room.stage === wantedStage) {
+            if (!exactMatch || room.players.length > exactMatch.players.length) {
+              exactMatch = room;
+            }
           }
         }
       }
 
       const target = exactMatch || modeMatch || (!wantedMode ? anyMatch : null);
       if (target) {
-        joinRoomForClient(client, target, msg);
+        joinRoomForClient(client, target, {
+          ...playerOpts,
+          quickMatch: true,
+        });
       } else {
+        quickMatchSeq += 1;
         createRoomForClient(client, {
-          name: msg.name,
-          loadout: msg.loadout,
+          ...playerOpts,
+          roomName: `Arena Cepat #${quickMatchSeq}`,
           stage: wantedStage || 'colosseum',
           mode: wantedMode || 'ffa',
           isPublic: true,
+          initialBots: 1,
+          autoFillInSec: 12,
+          quickMatch: true,
         });
       }
       return;

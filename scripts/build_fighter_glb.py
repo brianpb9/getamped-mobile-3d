@@ -607,6 +607,239 @@ def build_torso(mat):
     return finalize_mesh(obj, subsurf_levels=2, uv_mode="cylindrical_front", auto_smooth_deg=70.0)
 
 
+def build_torso_mecha(mat):
+    """
+    TorsoMecha: Beveled futuristic Iron-Reactor chest armor plate with recessed glowing
+    circular chest core rim & angular layered shoulder pauldrons!
+    Same pivot (0,0,0) and envelope as Torso; single mesh, cylindrical_front UVs.
+    """
+    bm = bmesh.new()
+    n_seg = 8
+
+    # Core armored mecha cuirass loft (angular broad chest, tapered armored abdomen)
+    levels = [
+        (-8.4, 6.7, 5.4,  0.10, 0.00, 0.00),  # Armored pelvis/waist hem
+        (-4.4, 6.8, 5.5,  0.05, 0.10, 0.00),  # Tapered reactor waist
+        ( 1.6, 9.6, 6.9, -0.35, 0.95, 0.45),  # Bold faceted mecha pectoral cuirass
+        ( 6.8, 8.7, 6.1, -0.10, 0.35, 0.70),  # Upper clavicle armor plate
+        ( 9.8, 5.7, 5.1,  0.15, 0.00, 0.00),  # Raised armored tech neck collar
+    ]
+    rings = []
+    for z_val, rx, ry, y_off, chest_b, sh_lift in levels:
+        ring = []
+        for i in range(n_seg):
+            ang = (2.0 * math.pi * i) / n_seg - math.pi / 2.0
+            ca, sa = math.cos(ang), math.sin(ang)
+            front = max(0.0, -sa)
+            back = max(0.0, sa)
+            side_amt = abs(ca)
+
+            x = ca * rx
+            y = sa * ry + y_off
+            z = z_val
+            if chest_b > 0.0:
+                y -= chest_b * (front ** 1.25)
+                y += chest_b * 0.42 * (back ** 1.4)
+            if sh_lift > 0.0:
+                z += sh_lift * (side_amt ** 1.8)
+            ring.append((x, y, z))
+        rings.append(ring)
+
+    inner_neck = [
+        (math.cos((2.0 * math.pi * i) / n_seg - math.pi / 2.0) * 4.1,
+         math.sin((2.0 * math.pi * i) / n_seg - math.pi / 2.0) * 3.8 + 0.15,
+         8.0)
+        for i in range(n_seg)
+    ]
+    rings.append(inner_neck)
+    loft_rings(bm, rings, close_bottom=True, close_top=True, cap_pole_offset=(0.0, 0.0))
+
+    # Beveled sculpted front chest armor carapace & stepped abs plate
+    add_chamfered_box(bm, size=(12.4, 2.3, 7.8), center=(0.0, -5.85, 2.55),
+                      rot_euler=(0.10, 0.0, 0.0), bevel_amt=0.0)
+    add_chamfered_box(bm, size=(7.8, 1.5, 3.9), center=(0.0, -5.45, -3.55),
+                      rot_euler=(-0.08, 0.0, 0.0), bevel_amt=0.0)
+
+    # Recessed circular chest reactor housing rim + inner glowing core disc (-Y front / +Z glTF)
+    add_torus_part(bm, major_r=3.05, minor_r=0.76, major_seg=8, minor_seg=4,
+                   center=(0.0, -6.95, 2.65), rot_euler=(math.pi / 2.0, 0.0, 0.0))
+    add_cylinder_part(bm, radius1=2.35, radius2=2.05, depth=0.75, segments=8,
+                      center=(0.0, -6.68, 2.65), rot_euler=(math.pi / 2.0, 0.0, 0.0))
+
+    # Angular layered shoulder pauldrons (+/-X) + sleek rear thruster armor pods (+Y)
+    for side in (-1.0, 1.0):
+        add_chamfered_box(bm, size=(5.6, 8.8, 3.0), center=(side * 9.0, -0.1, 6.85),
+                          rot_euler=(0.0, side * 0.42, side * -0.10), bevel_amt=0.0)
+        add_chamfered_box(bm, size=(4.5, 7.4, 2.2), center=(side * 10.2, 0.1, 4.35),
+                          rot_euler=(0.0, side * 0.72, side * -0.08), bevel_amt=0.0)
+        add_chamfered_box(bm, size=(3.3, 2.5, 6.4), center=(side * 3.55, 5.75, 2.9),
+                          rot_euler=(-0.18, 0.0, side * -0.12), bevel_amt=0.0)
+
+    obj = create_object_from_bmesh("TorsoMecha", bm, mat)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="cylindrical_front", auto_smooth_deg=54.0)
+
+
+def build_torso_ninja(mat):
+    """
+    TorsoNinja: High-collar stealth shinobi combat vest with sculpted cross-chest straps
+    & dynamic collar flaps!
+    Same pivot (0,0,0) and envelope as Torso; single mesh, cylindrical_front UVs.
+    """
+    bm = bmesh.new()
+    n_seg = 8
+
+    # Fitted stealth shinobi vest with dramatic high wrap-around collar
+    levels = [
+        (-8.4, 6.6, 5.3,  0.10, 0.00, 0.00),  # Fitted tunic hem
+        (-4.5, 6.7, 5.4,  0.04, 0.10, 0.00),  # Lean shinobi waist
+        ( 2.0, 8.9, 6.4, -0.18, 0.55, 0.00),  # Athletic padded combat vest chest
+        ( 7.0, 8.1, 5.9, -0.02, 0.18, 0.00),  # Shoulder yoke
+        (10.8, 6.3, 5.7,  0.22, 0.00, 1.00),  # High upturned shinobi collar rim
+    ]
+    rings = []
+    for z_val, rx, ry, y_off, chest_b, col_flag in levels:
+        ring = []
+        for i in range(n_seg):
+            ang = (2.0 * math.pi * i) / n_seg - math.pi / 2.0
+            ca, sa = math.cos(ang), math.sin(ang)
+            front = max(0.0, -sa)
+            back = max(0.0, sa)
+            side_amt = abs(ca)
+
+            x = ca * rx
+            y = sa * ry + y_off
+            z = z_val
+            if chest_b > 0.0:
+                y -= chest_b * (front ** 1.35)
+                y += chest_b * 0.30 * (back ** 1.4)
+            if col_flag > 0.0:
+                # High wrap-around collar on sides & back, sharp V-notch drop in front
+                z += 0.90 * back + 0.60 * side_amt - 3.15 * (front ** 1.65)
+                x *= 1.0 + 0.12 * side_amt
+                y += 0.50 * back - 0.35 * front
+            ring.append((x, y, z))
+        rings.append(ring)
+
+    inner_neck = [
+        (math.cos((2.0 * math.pi * i) / n_seg - math.pi / 2.0) * 4.2,
+         math.sin((2.0 * math.pi * i) / n_seg - math.pi / 2.0) * 3.9 + 0.18,
+         8.1)
+        for i in range(n_seg)
+    ]
+    rings.append(inner_neck)
+    loft_rings(bm, rings, close_bottom=True, close_top=True, cap_pole_offset=(0.0, 0.0))
+
+    # Sculpted Cross-Chest X-Harness Straps (front -Y and back +Y) + dynamic collar & shoulder flaps
+    for side in (-1.0, 1.0):
+        add_chamfered_box(bm, size=(2.2, 1.25, 16.6), center=(0.0, -6.15, 0.35),
+                          rot_euler=(0.04, side * 0.62, 0.0), bevel_amt=0.0)
+        add_chamfered_box(bm, size=(2.1, 1.20, 16.0), center=(0.0, 5.70, 0.45),
+                          rot_euler=(-0.04, side * 0.62, 0.0), bevel_amt=0.0)
+        add_chamfered_box(bm, size=(3.6, 5.8, 4.5), center=(side * 5.8, -1.8, 9.2),
+                          rot_euler=(0.24, side * -0.45, side * -0.32), bevel_amt=0.0)
+        add_chamfered_box(bm, size=(4.4, 7.0, 1.6), center=(side * 8.6, 0.0, 6.1),
+                          rot_euler=(0.0, side * 0.52, side * -0.06), bevel_amt=0.0)
+
+    # Center front shinobi harness buckle clasp & kunai chest pouch accents
+    add_chamfered_box(bm, size=(3.6, 1.45, 3.2), center=(0.0, -6.55, 0.9), bevel_amt=0.0)
+    for side in (-1.0, 1.0):
+        add_chamfered_box(bm, size=(2.5, 1.55, 3.2), center=(side * 4.5, -5.65, -4.4),
+                          rot_euler=(0.0, 0.0, side * 0.18), bevel_amt=0.0)
+
+    obj = create_object_from_bmesh("TorsoNinja", bm, mat)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="cylindrical_front", auto_smooth_deg=60.0)
+
+
+def build_torso_hero(mat):
+    """
+    TorsoHero: Heroic sculpted chest plate with raised central diamond crest emblem
+    & broad athletic cape-clasp shoulders!
+    Same pivot (0,0,0) and envelope as Torso; single mesh, cylindrical_front UVs.
+    """
+    bm = bmesh.new()
+    n_seg = 8
+
+    # Broad V-taper heroic sculpted chest cuirass
+    levels = [
+        (-8.4, 6.6, 5.4,  0.08, 0.00, 0.00),  # Trim heroic waist hem
+        (-4.5, 6.9, 5.6,  0.00, 0.18, 0.00),  # Tapered athletic abs
+        ( 2.2, 9.9, 7.1, -0.30, 0.92, 0.55),  # Heroic broad pectoral breastplate
+        ( 7.2, 9.0, 6.2, -0.06, 0.30, 0.85),  # Broad athletic cape-yoke shoulders
+        ( 9.9, 5.6, 5.0,  0.18, 0.00, 0.00),  # Sculpted heroic neckline collar
+    ]
+    rings = []
+    for z_val, rx, ry, y_off, chest_b, sh_lift in levels:
+        ring = []
+        for i in range(n_seg):
+            ang = (2.0 * math.pi * i) / n_seg - math.pi / 2.0
+            ca, sa = math.cos(ang), math.sin(ang)
+            front = max(0.0, -sa)
+            back = max(0.0, sa)
+            side_amt = abs(ca)
+
+            x = ca * rx
+            y = sa * ry + y_off
+            z = z_val
+            if chest_b > 0.0:
+                pec = (front ** 1.30) * (0.72 + 0.28 * math.sin(side_amt * math.pi))
+                y -= chest_b * pec
+                y += chest_b * 0.36 * (back ** 1.5)
+            if sh_lift > 0.0:
+                z += sh_lift * (side_amt ** 1.85)
+                x *= 1.0 + 0.06 * sh_lift * (side_amt ** 1.9)
+            ring.append((x, y, z))
+        rings.append(ring)
+
+    inner_neck = [
+        (math.cos((2.0 * math.pi * i) / n_seg - math.pi / 2.0) * 4.0,
+         math.sin((2.0 * math.pi * i) / n_seg - math.pi / 2.0) * 3.7 + 0.15,
+         8.1)
+        for i in range(n_seg)
+    ]
+    rings.append(inner_neck)
+    loft_rings(bm, rings, close_bottom=True, close_top=True, cap_pole_offset=(0.0, 0.0))
+
+    # Raised Central Sculpted Diamond Crest Emblem on front sternum (-Y Blender / +Z glTF)
+    crest_outer = [
+        Vector(( 0.0, -6.55,  5.55)),
+        Vector(( 3.45, -6.30,  3.60)),
+        Vector(( 2.45, -6.45,  0.85)),
+        Vector(( 0.0, -6.60, -1.25)),
+        Vector((-2.45, -6.45,  0.85)),
+        Vector((-3.45, -6.30,  3.60)),
+    ]
+    crest_inner = [
+        Vector(( 0.0, -7.45,  4.85)),
+        Vector(( 2.55, -7.25,  3.30)),
+        Vector(( 1.80, -7.35,  1.25)),
+        Vector(( 0.0, -7.50, -0.35)),
+        Vector((-1.80, -7.35,  1.25)),
+        Vector((-2.55, -7.25,  3.30)),
+    ]
+    vo = [bm.verts.new(p) for p in crest_outer]
+    vi = [bm.verts.new(p) for p in crest_inner]
+    v_peak = bm.verts.new(Vector((0.0, -7.85, 2.35)))
+    v_back = bm.verts.new(Vector((0.0, -5.85, 2.35)))
+    for i in range(6):
+        j = (i + 1) % 6
+        bm.faces.new((vo[i], vo[j], vi[j], vi[i]))
+        bm.faces.new((vi[i], vi[j], v_peak))
+        bm.faces.new((vo[j], vo[i], v_back))
+
+    # Broad athletic shoulder caps + Twin Sculpted Hero Cape-Clasp Medallions + cape yoke bar
+    for side in (-1.0, 1.0):
+        add_chamfered_box(bm, size=(5.4, 8.4, 3.2), center=(side * 9.0, -0.1, 6.75),
+                          rot_euler=(0.0, side * 0.36, 0.0), bevel_amt=0.0)
+        add_cylinder_part(bm, radius1=2.15, radius2=1.75, depth=1.25, segments=8,
+                          center=(side * 5.65, -4.65, 7.15),
+                          rot_euler=(math.pi / 2.0 - 0.32, 0.0, side * -0.25))
+
+    add_chamfered_box(bm, size=(12.6, 2.3, 2.4), center=(0.0, 4.95, 7.45), bevel_amt=0.0)
+
+    obj = create_object_from_bmesh("TorsoHero", bm, mat)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="cylindrical_front", auto_smooth_deg=62.0)
+
+
 def build_belt(mat):
     """
     Sculpted contoured hero waist belt + beveled metallic buckle plate.
@@ -912,6 +1145,9 @@ def generate_fighter_glb():
         build_ear("EarL", -1, skin_mat),
         build_ear("EarR",  1, skin_mat),
         build_torso(torso_mat),
+        build_torso_mecha(torso_mat),
+        build_torso_ninja(torso_mat),
+        build_torso_hero(torso_mat),
         build_belt(belt_mat),
         build_arm("ArmL", -1, arm_mat),
         build_arm("ArmR",  1, arm_mat),

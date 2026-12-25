@@ -563,17 +563,107 @@ export class MultiplayerClient {
     return this._sendRaw({ type: 'join_room', code, name, loadout }, true);
   }
 
-  quickMatch(opts = {}) {
-    return this._sendRaw(
-      {
-        type: 'quick_match',
-        name: opts.name,
-        loadout: opts.loadout,
-        stage: opts.stage,
-        mode: opts.mode,
-      },
-      true
+  /**
+   * 1-Tap Smart Quick-Match Auto-Queue.
+   * Accepts either a player `profile` object or `{ profile, name, loadout, stage, mode, timeoutMs }`.
+   * Sends `{ type: 'quick_match', profile, ... }` and resolves with `{ room }` upon `room_joined`.
+   * @param {object} [profileOrOpts]
+   * @param {object} [extraOpts]
+   * @returns {Promise<{ room: object }>}
+   */
+  quickMatch(profileOrOpts = {}, extraOpts = {}) {
+    const input = profileOrOpts && typeof profileOrOpts === 'object' ? profileOrOpts : {};
+    const opts = extraOpts && typeof extraOpts === 'object' ? extraOpts : {};
+    const isDirectProfile = Boolean(
+      input.nickname !== undefined ||
+      input.equipped !== undefined ||
+      (typeof input.id === 'string' && input.id.startsWith('BK-'))
     );
+
+    const rawProfile = input.profile && typeof input.profile === 'object'
+      ? input.profile
+      : (isDirectProfile ? input : null);
+
+    const name = input.name ?? rawProfile?.nickname ?? rawProfile?.name;
+    const loadout = input.loadout ?? rawProfile?.loadout ?? (rawProfile?.equipped
+      ? {
+          style: rawProfile.equipped.style,
+          accessory: rawProfile.equipped.accessory,
+          palette: rawProfile.equipped.palette,
+          trail: rawProfile.equipped.trail,
+          title: rawProfile.equipped.title ?? rawProfile.title,
+        }
+      : undefined);
+
+    const profilePayload = rawProfile
+      ? {
+          id: rawProfile.id,
+          nickname: rawProfile.nickname ?? name,
+          title: rawProfile.title ?? rawProfile.equipped?.title,
+          rankPoints: rawProfile.rankPoints,
+          equipped: rawProfile.equipped ?? loadout,
+        }
+      : {
+          nickname: name,
+          equipped: loadout,
+        };
+
+    const payload = {
+      type: 'quick_match',
+      profile: profilePayload,
+      ...(name !== undefined ? { name } : {}),
+      ...(loadout !== undefined ? { loadout } : {}),
+      ...((input.stage ?? opts.stage) !== undefined ? { stage: input.stage ?? opts.stage } : {}),
+      ...((input.mode ?? opts.mode) !== undefined ? { mode: input.mode ?? opts.mode } : {}),
+    };
+
+    const timeoutMs = Number(input.timeoutMs ?? opts.timeoutMs) || 10000;
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let timer = null;
+      let offJoined = () => {};
+      let offError = () => {};
+      let offDisc = () => {};
+
+      const cleanup = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        offJoined();
+        offError();
+        offDisc();
+      };
+
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        fn(value);
+      };
+
+      offJoined = this.once('room_joined', (msg) => {
+        finish(resolve, {
+          ...msg,
+          room: msg?.room || this.room,
+        });
+      });
+
+      offError = this.once('error', (msg) => {
+        finish(reject, new Error(msg?.message || 'Quick match failed.'));
+      });
+
+      offDisc = this.once('disconnected', () => {
+        finish(reject, new Error('Disconnected before quick match completed.'));
+      });
+
+      timer = setTimeout(() => {
+        finish(reject, new Error('Quick match timed out.'));
+      }, timeoutMs);
+
+      this._sendRaw(payload, true);
+    });
   }
 
   toggleReady(ready) {

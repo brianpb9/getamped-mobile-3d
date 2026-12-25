@@ -1715,5 +1715,206 @@ export function buildArenaDecor(THREE, stage, envGroup, stageGroup) {
     }
   }
 
+  // Also mount sculpted Blender arena landmarks immediately if arena_props.glb is already loaded
+  const propAnims = buildBlenderStageProps(THREE, stage, envGroup, targetStageGroup);
+  if (propAnims.length) animated.push(...propAnims);
+
   return animated;
 }
+
+// =========================================================================
+// SCULPTED BLENDER 4.0 ARENA LANDMARK REGISTRY (`/models/arena_props.glb`)
+// =========================================================================
+let BLENDER_ARENA_PROPS = null;
+let BLENDER_PROP_TOON_GRAD = null;
+let BLENDER_PROP_OUTLINE_MAT = null;
+
+/**
+ * Registers sculpted Blender arena landmark BufferGeometries loaded from `/models/arena_props.glb`
+ * (`ColosseumPillar`, `ToriiGate`, `StoneLantern`, `MagmaTurbine`, `ShipCannon`, `SciFiPylon`, `CyberBillboard`).
+ */
+export function registerBlenderArenaProps(propGeoms, toonGradient = null, outlineMat = null) {
+  if (!propGeoms || typeof propGeoms !== 'object') return;
+  BLENDER_ARENA_PROPS = { ...(BLENDER_ARENA_PROPS || {}), ...propGeoms };
+  if (toonGradient) BLENDER_PROP_TOON_GRAD = toonGradient;
+  if (outlineMat) BLENDER_PROP_OUTLINE_MAT = outlineMat;
+}
+
+export function getBlenderArenaProps() {
+  return BLENDER_ARENA_PROPS;
+}
+
+function _makeBlenderPropMesh(THREE, geomName, opts = {}) {
+  const geo = BLENDER_ARENA_PROPS?.[geomName];
+  if (!geo) return null;
+
+  const hasVertexColors = Boolean(geo.attributes && geo.attributes.color);
+  const metallic = Boolean(opts.metallic);
+  const mat = metallic
+    ? new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: hasVertexColors,
+        metalness: opts.metalness ?? 0.58,
+        roughness: opts.roughness ?? 0.28
+      })
+    : new THREE.MeshToonMaterial({
+        color: 0xffffff,
+        vertexColors: hasVertexColors,
+        gradientMap: BLENDER_PROP_TOON_GRAD || null
+      });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  // Bold comic ink BackSide outline matching fighter & weapon art style
+  const outlineMat = BLENDER_PROP_OUTLINE_MAT || new THREE.MeshBasicMaterial({
+    color: 0x090d1a,
+    side: THREE.BackSide
+  });
+  const outline = new THREE.Mesh(geo, outlineMat);
+  outline.scale.setScalar(opts.outlineScale ?? 1.032);
+  outline.userData.isOutline = true;
+  mesh.add(outline);
+  return mesh;
+}
+
+/**
+ * Builds & mounts sculpted Blender arena landmarks onto outer corners/background pedestals
+ * for any of the 6 stages (never blocking combat paths!). Idempotent: replaces existing
+ * `__blender_arena_props__` container on hot-load so props never duplicate.
+ */
+export function buildBlenderStageProps(THREE, stage, envGroup, stageGroup) {
+  const animated = [];
+  if (!THREE || !stage || !envGroup || !BLENDER_ARENA_PROPS) return animated;
+
+  const containerName = '__blender_arena_props__';
+  const prev = envGroup.getObjectByName(containerName);
+  if (prev) envGroup.remove(prev);
+
+  const root = new THREE.Group();
+  root.name = containerName;
+  root.userData.stageId = stage.id;
+
+  const stageId = stage.id || '';
+  const theme = stage.theme || '';
+
+  const addPedestal = (x, topY, z, w, h, d, col = 0x334155, metalness = 0.35, roughness = 0.55) => {
+    const ped = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshStandardMaterial({ color: col, metalness, roughness })
+    );
+    ped.position.set(x, topY - h * 0.5, z);
+    ped.castShadow = true;
+    ped.receiveShadow = true;
+    root.add(ped);
+    return ped;
+  };
+
+  const placeProp = (geomName, x, y, z, scale = 1, ry = 0, opts = {}) => {
+    const m = _makeBlenderPropMesh(THREE, geomName, opts);
+    if (!m) return null;
+    m.position.set(x, y, z);
+    m.rotation.y = ry;
+    if (typeof scale === 'number') m.scale.setScalar(scale);
+    else if (Array.isArray(scale)) m.scale.set(scale[0], scale[1], scale[2]);
+    root.add(m);
+    return m;
+  };
+
+  if (stageId === 'colosseum' || theme === 'sky') {
+    // 4 Grand Sculpted Colosseum Marble Columns on outer corner pedestals framing the arena
+    const spots = [
+      { x: -468, y: -6, z: -332, s: 2.35, ry: 0.35 },
+      { x:  468, y: -6, z: -332, s: 2.35, ry: -0.35 },
+      { x: -474, y: -12, z: 120, s: 2.05, ry: 0.2 },
+      { x:  474, y: -12, z: 120, s: 2.05, ry: -0.2 }
+    ];
+    for (const sp of spots) {
+      addPedestal(sp.x, sp.y, sp.z, 54, 48, 54, 0xe7dfd0, 0.14, 0.45);
+      placeProp('ColosseumPillar', sp.x, sp.y, sp.z, sp.s, sp.ry, { metallic: false, outlineScale: 1.03 });
+    }
+  } else if (stageId === 'dojo' || theme === 'dojo') {
+    // Heroic Sculpted Torii Gate framing the north mountain vista + 4 Sculpted Stone Lanterns on outer perimeter corners
+    addPedestal(0, -4, -384, 240, 44, 52, 0x57534e, 0.12, 0.72);
+    placeProp('ToriiGate', 0, -4, -384, 2.35, 0, { metallic: false, outlineScale: 1.025 });
+
+    const lanternSpots = [
+      { x: -458, y: -4, z: -318, ry: 0.42 },
+      { x:  458, y: -4, z: -318, ry: -0.42 },
+      { x: -458, y: -4, z:  280, ry: -0.35 },
+      { x:  458, y: -4, z:  280, ry:  0.35 }
+    ];
+    const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.55, 0.45) });
+    for (const sp of lanternSpots) {
+      addPedestal(sp.x, sp.y, sp.z, 38, 40, 38, 0x6b7280, 0.1, 0.8);
+      const ln = placeProp('StoneLantern', sp.x, sp.y, sp.z, 1.55, sp.ry, { metallic: false, outlineScale: 1.035 });
+      if (ln) {
+        const flame = new THREE.Mesh(new THREE.SphereGeometry(3.2, 8, 6), glowMat);
+        flame.position.set(0, 29.5, 0);
+        ln.add(flame);
+        animated.push({ type: 'pulse', mesh: flame, phase: sp.x * 0.02 + sp.z * 0.01 });
+      }
+    }
+  } else if (stageId === 'magma' || theme === 'lava') {
+    // 4 Sculpted Armored Magma Turbines flanking the volcanic bunker chasms on steel gantry pedestals
+    const spots = [
+      { x: -278, y: -8, z: -302, s: 2.25, ry: 0.35 },
+      { x:  278, y: -8, z: -302, s: 2.25, ry: -0.35 },
+      { x: -535, y: -12, z: -158, s: 2.05, ry: 0.75 },
+      { x:  535, y: -12, z: -158, s: 2.05, ry: -0.75 }
+    ];
+    for (const sp of spots) {
+      addPedestal(sp.x, sp.y, sp.z, 68, 92, 68, 0x27272a, 0.72, 0.38);
+      const tb = placeProp('MagmaTurbine', sp.x, sp.y, sp.z, sp.s, sp.ry, { metallic: true, metalness: 0.65, roughness: 0.3, outlineScale: 1.03 });
+      if (tb) {
+        animated.push({ type: 'spinY', mesh: tb, speed: (sp.x < 0 ? 0.32 : -0.32) });
+      }
+    }
+  } else if (stageId === 'harbor' || theme === 'harbor') {
+    // 4 Sculpted Pirate Ship Cannons mounted on outer wooden gunwale sponsons pointing over the ocean
+    const spots = [
+      { x: -215, y: 0, z: -292, ry: Math.PI },
+      { x:  175, y: 0, z: -292, ry: Math.PI },
+      { x: -215, y: 0, z:  292, ry: 0 },
+      { x:  175, y: 0, z:  292, ry: 0 }
+    ];
+    for (const sp of spots) {
+      addPedestal(sp.x, sp.y, sp.z, 54, 42, 64, 0x7c2d12, 0.16, 0.72);
+      placeProp('ShipCannon', sp.x, sp.y, sp.z, 1.48, sp.ry, { metallic: true, metalness: 0.62, roughness: 0.34, outlineScale: 1.035 });
+    }
+  } else if (stageId === 'station' || theme === 'space') {
+    // 4 Sculpted Sci-Fi Energy Pylons mounted on outer diagonal orbital pods outside the cross-deck
+    const spots = [
+      { x: -365, y: -10, z: -365, ry:  Math.PI * 0.25 },
+      { x:  365, y: -10, z: -365, ry: -Math.PI * 0.25 },
+      { x: -365, y: -10, z:  365, ry:  Math.PI * 0.75 },
+      { x:  365, y: -10, z:  365, ry: -Math.PI * 0.75 }
+    ];
+    for (const sp of spots) {
+      addPedestal(sp.x, sp.y, sp.z, 62, 54, 62, 0x1e293b, 0.78, 0.26);
+      placeProp('SciFiPylon', sp.x, sp.y, sp.z, 2.25, sp.ry, { metallic: true, metalness: 0.68, roughness: 0.24, outlineScale: 1.03 });
+    }
+  } else if (stageId === 'rooftop' || theme === 'cyber') {
+    // 4 Sculpted Neon Cyber Billboards anchored on outer rooftop outrigger pylons
+    const spots = [
+      { x: -482, y: -8, z: -290, s: 2.25, ry:  0.48 },
+      { x:  482, y: -8, z: -290, s: 2.25, ry: -0.48 },
+      { x: -488, y: -10, z:  125, s: 1.95, ry:  1.18 },
+      { x:  488, y: -10, z:  125, s: 1.95, ry: -1.18 }
+    ];
+    for (const sp of spots) {
+      addPedestal(sp.x, sp.y, sp.z, 78, 64, 40, 0x0f172a, 0.72, 0.3);
+      const bb = placeProp('CyberBillboard', sp.x, sp.y, sp.z, sp.s, sp.ry, { metallic: true, metalness: 0.56, roughness: 0.26, outlineScale: 1.03 });
+      if (bb) {
+        animated.push({ type: 'bob', mesh: bb, baseY: sp.y, amp: 3.5, speed: 1.4, phase: sp.x * 0.01 });
+      }
+    }
+  }
+
+  if (root.children.length > 0) {
+    envGroup.add(root);
+  }
+  return animated;
+}
+

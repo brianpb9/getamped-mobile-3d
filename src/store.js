@@ -1201,9 +1201,27 @@ function uniqueArray(arr, fallback) {
   return Array.from(new Set(merged.filter((v) => typeof v === 'string' && v.length > 0)));
 }
 
+function normalizeRecoveryCode(raw) {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '');
+  if (!cleaned) return '';
+  const stripped = cleaned.replace(/-/g, '');
+  if (stripped.length === 6) {
+    return `${stripped.slice(0, 3)}-${stripped.slice(3)}`;
+  }
+  if (cleaned.length >= 4 && cleaned.length <= 16) {
+    return cleaned;
+  }
+  return '';
+}
+
 function createDefaultProfile() {
   return {
     id: generatePlayerId(),
+    recoveryCode: '',
+    tutorialDone: false,
     nickname: 'Fighter',
     coins: 500,
     gems: 50,
@@ -1250,6 +1268,8 @@ function createDefaultProfile() {
  * Frozen reference template of the default all-unlocked profile.
  */
 export const DEFAULT_PROFILE = Object.freeze({
+  recoveryCode: '',
+  tutorialDone: false,
   nickname: 'Fighter',
   coins: 500,
   gems: 50,
@@ -1349,8 +1369,15 @@ function normalizeProfile(raw) {
     ? raw.nickname.trim().slice(0, 18)
     : def.nickname;
 
+  const cleanId =
+    typeof raw.id === 'string' && /^BK-[A-Za-z0-9_-]{3,32}$/.test(raw.id.trim())
+      ? raw.id.trim()
+      : def.id;
+
   return {
-    id: typeof raw.id === 'string' && /^BK-[A-F0-9]{8}$/.test(raw.id) ? raw.id : def.id,
+    id: cleanId,
+    recoveryCode: normalizeRecoveryCode(raw.recoveryCode),
+    tutorialDone: Boolean(raw.tutorialDone),
     nickname: cleanNick,
     coins: Math.max(0, Math.floor(Number.isFinite(Number(raw.coins)) ? Number(raw.coins) : def.coins)),
     gems: Math.max(0, Math.floor(Number.isFinite(Number(raw.gems)) ? Number(raw.gems) : def.gems)),
@@ -1371,6 +1398,7 @@ function normalizeProfile(raw) {
 
 function needsUnlockMigration(parsed, profile) {
   if (!parsed || !parsed.owned || !parsed.settings || !parsed.equipped) return true;
+  if (parsed.tutorialDone === undefined || parsed.recoveryCode === undefined) return true;
   const parsedPalettes = Array.isArray(parsed.owned.palettes) ? parsed.owned.palettes : [];
   const parsedAccessories = Array.isArray(parsed.owned.accessories) ? parsed.owned.accessories : [];
   if (parsedPalettes.length < profile.owned.palettes.length) return true;
@@ -1425,7 +1453,36 @@ export function setNickname(nickname) {
   }
   p.nickname = cleaned;
   const saved = saveProfile(p);
+  if (typeof window !== 'undefined' && typeof fetch === 'function') {
+    syncProfileToCloud(saved).catch(() => {});
+  }
   return { ok: true, profile: saved };
+}
+
+export function markTutorialDone(opts = {}) {
+  const p = loadProfile();
+  if (p.tutorialDone) {
+    return {
+      ok: true,
+      alreadyDone: true,
+      bonusCoins: 0,
+      message: 'Tutorial sudah selesai sebelumnya.',
+      profile: p
+    };
+  }
+  p.tutorialDone = true;
+  p.coins += 500;
+  const saved = saveProfile(p);
+  if (opts.sync !== false && typeof window !== 'undefined' && typeof fetch === 'function') {
+    syncProfileToCloud(saved).catch(() => {});
+  }
+  return {
+    ok: true,
+    alreadyDone: false,
+    bonusCoins: 500,
+    message: 'Tutorial selesai! +500 Bonus Coins!',
+    profile: saved
+  };
 }
 
 export function getSettings(profile = null) {
@@ -1853,9 +1910,10 @@ export function recordMatchResult({
 
   const saved = saveProfile(profile);
 
-  // Fire-and-forget cloud leaderboard sync in browser environments
+  // Fire-and-forget cloud leaderboard & cloud profile sync in browser environments
   if (typeof window !== 'undefined' && typeof fetch === 'function') {
     syncGlobalLeaderboard(saved).catch(() => {});
+    syncProfileToCloud(saved).catch(() => {});
   }
 
   return {
@@ -1876,11 +1934,16 @@ export function recordMatchResult({
 }
 
 // =========================================================================
-// LIVE + OFFLINE FALLBACK GLOBAL LEADERBOARD
+// LIVE + OFFLINE FALLBACK GLOBAL LEADERBOARD & CLOUD PROFILE SYNC
 // =========================================================================
-const LEADERBOARD_ENDPOINT = (typeof location !== 'undefined' && location.hostname && location.hostname.endsWith('.vercel.app'))
-  ? 'https://getamped-mobile-3d-816019241839.asia-southeast1.run.app/api/leaderboard'
+const CLOUD_RUN_API_ORIGIN = 'https://getamped-mobile-3d-816019241839.asia-southeast1.run.app';
+const IS_VERCEL_HOST = typeof location !== 'undefined' && Boolean(location.hostname && location.hostname.endsWith('.vercel.app'));
+const LEADERBOARD_ENDPOINT = IS_VERCEL_HOST
+  ? `${CLOUD_RUN_API_ORIGIN}/api/leaderboard`
   : '/api/leaderboard';
+const PROFILE_ENDPOINT = IS_VERCEL_HOST
+  ? `${CLOUD_RUN_API_ORIGIN}/api/profile`
+  : '/api/profile';
 let cachedGlobalLeaderboard = null;
 
 const GLOBAL_LEADERBOARD_SEEDS = [
@@ -2078,6 +2141,241 @@ export async function fetchGlobalLeaderboard(profile = null, opts = {}) {
 }
 
 // =========================================================================
+// PERSISTENT CLOUD PROFILE SYNC & RECOVERY CODE RESTORE
+// =========================================================================
+let _profileSyncTimer = null;
+let _profileSyncResolvers = [];
+let _profileSyncLatestArgs = null;
+
+function buildCloudProfilePayload(p) {
+  return {
+    id: p.id,
+    recoveryCode: p.recoveryCode || '',
+    nickname: p.nickname,
+    title: p.equipped?.title || 'Rookie Brawler',
+    rankPoints: p.rankPoints,
+    wins: p.stats?.wins || 0,
+    matches: p.stats?.matches || 0,
+    kos: p.stats?.kos || 0,
+    ringOuts: p.stats?.ringOuts || 0,
+    maxCombo: p.stats?.maxCombo || 0,
+    bottlesShattered: p.stats?.bottlesShattered || 0,
+    onlineMatches: p.stats?.onlineMatches || 0,
+    coins: p.coins,
+    gems: p.gems,
+    xp: p.xp,
+    level: p.level,
+    equipped: { ...p.equipped },
+    tutorialDone: Boolean(p.tutorialDone)
+  };
+}
+
+async function performProfileCloudSync(profile = null, opts = {}) {
+  const p = profile ? normalizeProfile(profile) : loadProfile();
+  const endpoint = opts.endpoint || PROFILE_ENDPOINT;
+  const payload = buildCloudProfilePayload(p);
+
+  try {
+    const res = await fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload)
+      },
+      opts.timeoutMs || 5000
+    );
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    const returnedCode = normalizeRecoveryCode(data?.recoveryCode || data?.profile?.recoveryCode);
+
+    // Persist newly issued recovery code into localStorage cleanly
+    let localProfile = loadProfile();
+    if (returnedCode && localProfile.id === p.id && localProfile.recoveryCode !== returnedCode) {
+      localProfile = saveProfile({
+        ...localProfile,
+        recoveryCode: returnedCode
+      });
+    } else if (returnedCode && !localProfile.recoveryCode) {
+      localProfile = saveProfile({
+        ...localProfile,
+        recoveryCode: returnedCode
+      });
+    }
+
+    return {
+      ok: true,
+      online: true,
+      offline: false,
+      recoveryCode: returnedCode || localProfile.recoveryCode,
+      cloudProfile: data?.profile || null,
+      profile: localProfile
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      online: false,
+      offline: true,
+      recoveryCode: p.recoveryCode || '',
+      profile: p,
+      error: err?.message || 'offline'
+    };
+  }
+}
+
+/**
+ * Debounced, safe non-blocking POST to `/api/profile` (bridged to Cloud Run on `*.vercel.app`).
+ * Pass `{ immediate: true }` or an explicit `{ endpoint }` to bypass debounce.
+ * @param {object | null} [profile]
+ * @param {object} [opts]
+ */
+export function syncProfileToCloud(profile = null, opts = {}) {
+  const options = opts && typeof opts === 'object' ? opts : {};
+  const debounceMs = options.immediate || options.endpoint
+    ? 0
+    : Math.max(0, Number(options.debounceMs ?? 500) || 0);
+
+  if (debounceMs === 0) {
+    return performProfileCloudSync(profile, options);
+  }
+
+  _profileSyncLatestArgs = { profile, opts: options };
+  return new Promise((resolve) => {
+    _profileSyncResolvers.push(resolve);
+    if (_profileSyncTimer) {
+      clearTimeout(_profileSyncTimer);
+    }
+    _profileSyncTimer = setTimeout(async () => {
+      _profileSyncTimer = null;
+      const args = _profileSyncLatestArgs;
+      const resolvers = _profileSyncResolvers;
+      _profileSyncLatestArgs = null;
+      _profileSyncResolvers = [];
+
+      const result = await performProfileCloudSync(args?.profile || null, args?.opts || {});
+      for (const fn of resolvers) {
+        try {
+          fn(result);
+        } catch (_) {}
+      }
+    }, debounceMs);
+  });
+}
+
+/**
+ * Restore a saved cloud profile by recovery code (e.g. `AMP-7K2`) and merge it into localStorage,
+ * preserving Unlock-All (all 24 skins, 16 accessories, trails, KO effects, emotes, titles).
+ * @param {string} code
+ * @param {object} [opts]
+ */
+export async function restoreProfileByCode(code, opts = {}) {
+  const options = opts && typeof opts === 'object' ? opts : {};
+  const cleanCode = normalizeRecoveryCode(code);
+  if (!cleanCode) {
+    return {
+      ok: false,
+      reason: 'invalid_code',
+      message: 'Kode recovery tidak valid. Contoh: AMP-7K2',
+      profile: loadProfile()
+    };
+  }
+
+  const endpoint = options.endpoint || PROFILE_ENDPOINT;
+  const separator = endpoint.includes('?') ? '&' : '?';
+  const url = `${endpoint}${separator}code=${encodeURIComponent(cleanCode)}`;
+
+  try {
+    const res = await fetchWithTimeout(
+      url,
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store'
+      },
+      options.timeoutMs || 5000
+    );
+
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (_) {
+      data = null;
+    }
+
+    if (res.status === 404 || !data?.ok || !data?.profile) {
+      return {
+        ok: false,
+        reason: res.status === 404 ? 'not_found' : 'server_error',
+        message: data?.error || 'Kode recovery tidak ditemukan di server.',
+        profile: loadProfile()
+      };
+    }
+
+    const cloud = data.profile;
+    const local = loadProfile();
+
+    const mergedRaw = {
+      ...local,
+      id: typeof cloud.id === 'string' && cloud.id.trim() ? cloud.id.trim() : local.id,
+      recoveryCode: normalizeRecoveryCode(data.recoveryCode || cloud.recoveryCode || cleanCode),
+      nickname: cloud.nickname || local.nickname,
+      rankPoints: cloud.rankPoints !== undefined ? cloud.rankPoints : local.rankPoints,
+      coins: cloud.coins !== undefined ? cloud.coins : local.coins,
+      gems: cloud.gems !== undefined ? cloud.gems : local.gems,
+      xp: cloud.xp !== undefined ? cloud.xp : local.xp,
+      level: cloud.level !== undefined ? cloud.level : local.level,
+      tutorialDone: Boolean(cloud.tutorialDone),
+      stats: {
+        ...local.stats,
+        matches: cloud.matches !== undefined ? cloud.matches : local.stats.matches,
+        wins: cloud.wins !== undefined ? cloud.wins : local.stats.wins,
+        kos: cloud.kos !== undefined ? cloud.kos : local.stats.kos,
+        ringOuts: cloud.ringOuts !== undefined ? cloud.ringOuts : local.stats.ringOuts,
+        maxCombo: cloud.maxCombo !== undefined ? cloud.maxCombo : local.stats.maxCombo,
+        bottlesShattered: cloud.bottlesShattered !== undefined ? cloud.bottlesShattered : local.stats.bottlesShattered,
+        onlineMatches: cloud.onlineMatches !== undefined ? cloud.onlineMatches : local.stats.onlineMatches
+      },
+      equipped: {
+        ...local.equipped,
+        ...(cloud.equipped && typeof cloud.equipped === 'object' ? cloud.equipped : {}),
+        ...(cloud.title ? { title: cloud.title } : {})
+      },
+      // Preserve Unlock-All across every cosmetic category
+      owned: {
+        styles: [...ALL_STYLE_IDS],
+        palettes: [...ALL_SKIN_IDS],
+        accessories: [...ALL_ACCESSORY_IDS],
+        trails: [...ALL_TRAIL_IDS],
+        koEffects: [...ALL_KO_EFFECT_IDS],
+        emotes: [...ALL_EMOTE_IDS],
+        titles: [...ALL_TITLE_IDS]
+      }
+    };
+
+    const saved = saveProfile(mergedRaw);
+    return {
+      ok: true,
+      online: true,
+      recoveryCode: saved.recoveryCode,
+      profile: saved,
+      message: `Profil ${saved.nickname} (${saved.recoveryCode}) berhasil dipulihkan!`
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      online: false,
+      offline: true,
+      reason: 'network_error',
+      message: 'Gagal menghubungi server Cloud Sync. Cek koneksimu!',
+      error: err?.message || 'offline',
+      profile: loadProfile()
+    };
+  }
+}
+
+// =========================================================================
 // UNIFIED PROFILE STORE FACADE
 // =========================================================================
 export const ProfileStore = {
@@ -2104,6 +2402,9 @@ export const ProfileStore = {
   loadProfile,
   saveProfile,
   setNickname,
+  markTutorialDone,
+  syncProfileToCloud,
+  restoreProfileByCode,
   getSettings,
   updateSettings,
   getHapticsEnabled,

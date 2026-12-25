@@ -377,6 +377,45 @@ export function initBrawlKuyUI(ctx) {
   // =========================================================================
   // PROFILE, LIVE GLOBAL RANKS, DAILY & ACHIEVEMENTS, SETTINGS MODALS
   // =========================================================================
+  function renderCloudRecoveryStatus(code, state = 'syncing') {
+    const codeEl = $('profRecoveryCode');
+    const stEl = $('profCloudStatus');
+    if (codeEl) {
+      codeEl.textContent = code || (state === 'offline' ? 'OFFLINE' : 'SYNC...');
+    }
+    if (stEl) {
+      stEl.classList.remove('is-synced', 'is-offline');
+      if (state === 'synced') {
+        stEl.textContent = 'TERSIMPAN';
+        stEl.classList.add('is-synced');
+      } else if (state === 'offline') {
+        stEl.textContent = code ? 'LOKAL' : 'OFFLINE';
+        stEl.classList.add('is-offline');
+      } else {
+        stEl.textContent = 'SYNC...';
+      }
+    }
+  }
+
+  function syncCloudRecoveryUI(profile = null, opts = {}) {
+    const p = profile || ProfileStore.loadProfile();
+    renderCloudRecoveryStatus(p.recoveryCode || '', p.recoveryCode ? 'synced' : 'syncing');
+    if (typeof ProfileStore.syncProfileToCloud !== 'function') return Promise.resolve(null);
+    return ProfileStore.syncProfileToCloud(p, opts).then((res) => {
+      if (res?.ok && res?.recoveryCode) {
+        renderCloudRecoveryStatus(res.recoveryCode, 'synced');
+      } else {
+        const latest = ProfileStore.loadProfile();
+        renderCloudRecoveryStatus(res?.recoveryCode || latest.recoveryCode || '', 'offline');
+      }
+      return res;
+    }).catch(() => {
+      const latest = ProfileStore.loadProfile();
+      renderCloudRecoveryStatus(latest.recoveryCode || '', 'offline');
+      return null;
+    });
+  }
+
   function openProfile() {
     const p = loadProfile();
     const rk = getRankInfo(p.rankPoints);
@@ -385,9 +424,9 @@ export function initBrawlKuyUI(ctx) {
       <div class="prof-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <div>
-            <div style="font-size:18px;font-weight:900;color:#fff;">${p.nickname}</div>
-            <div style="font-size:11px;color:#f5d89a;font-weight:700;">${p.equipped.title} • Level ${lv.level}</div>
-            <div style="font-size:10px;color:#94a3b8;font-family:monospace;margin-top:2px;">ID: ${p.id}</div>
+            <div style="font-size:18px;font-weight:900;color:#fff;">${escHtml(p.nickname)}</div>
+            <div style="font-size:11px;color:#f5d89a;font-weight:700;">${escHtml(p.equipped.title)} • Level ${lv.level}</div>
+            <div style="font-size:10px;color:#94a3b8;font-family:monospace;margin-top:2px;">ID: ${escHtml(p.id)}</div>
           </div>
           <div style="text-align:right;">
             <div style="font-size:14px;font-weight:900;color:${rk.color};">${rk.icon} ${rk.name}</div>
@@ -412,7 +451,7 @@ export function initBrawlKuyUI(ctx) {
         <div class="quest-row">
           <div>
             <div style="font-size:12px;font-weight:800;color:${h.won ? '#4ade80' : '#f87171'};">${h.won ? 'MENANG' : 'SELESAI'} • ${h.mode.toUpperCase()}</div>
-            <div style="font-size:10px;color:#94a3b8;">${h.stage} • KO: ${h.kos} • RO: ${h.ringOuts}</div>
+            <div style="font-size:10px;color:#94a3b8;">${escHtml(h.stage)} • KO: ${h.kos} • RO: ${h.ringOuts}</div>
           </div>
           <div style="font-size:12px;font-weight:900;color:#fde047;">+${h.coinsEarned} C</div>
         </div>`).join('')}
@@ -422,6 +461,7 @@ export function initBrawlKuyUI(ctx) {
       navigator.clipboard?.writeText(p.id).catch(() => {});
       showToast(`ID ${p.id} disalin!`);
     };
+    syncCloudRecoveryUI(p, { immediate: true });
     openModal('profileModal');
   }
 
@@ -1405,7 +1445,9 @@ export function initBrawlKuyUI(ctx) {
       syncVoicePeerStatesFromArray(room.voicePeers);
     }
 
-    $('waitTitle').textContent = isLocal ? '2. Ruang Tunggu (Practice)' : (room.isPublic ? '2. Ruang Tunggu Online' : '2. Room Bareng Teman');
+    $('waitTitle').textContent = isLocal
+      ? '2. Ruang Tunggu (Practice)'
+      : (room.roomName ? `2. ${room.roomName}` : (room.isPublic ? '2. Ruang Tunggu Online' : '2. Room Bareng Teman'));
     $('waitCode').textContent = isLocal ? 'SOLO' : room.code;
     $('btnCopyRoom')?.classList.toggle('hidden', isLocal);
     $('waitSub').textContent = `${totalSeated}/${maxP} terisi (${room.players.length} Pemain • ${bots.length} Bot)`;
@@ -1753,8 +1795,34 @@ export function initBrawlKuyUI(ctx) {
     b.onclick = () => closeModal(b.dataset.close);
   });
 
-  // Step 1 -> Step 2 (Character Select!)
-  $('btnPlayOnline').onclick = () => { AudioEngine.uiClick?.(); openCharSelect('online', false); };
+  // 1-Tap Smart Quick-Match: join active public room OR auto-create "Arena Cepat" + starter bot (fallback to Practice if WS unreachable)
+  let quickMatchInFlight = false;
+  async function runSmartQuickMatch() {
+    if (quickMatchInFlight) return;
+    quickMatchInFlight = true;
+    Flow.entryIntent = 'online';
+    Flow.isLocalRoom = false;
+    const playBtn = $('btnPlayOnline');
+    if (playBtn) playBtn.disabled = true;
+    showToast('Mencari Arena Cepat...');
+    try {
+      const profile = ProfileStore.loadProfile();
+      await mp.quickMatch(profile, {
+        stage: Config.stage,
+        mode: Config.mode,
+        timeoutMs: 4200
+      });
+    } catch (_) {
+      showToast('Server sedang offline — masuk Mode Practice!');
+      openLocalWaitingRoom();
+    } finally {
+      quickMatchInFlight = false;
+      if (playBtn) playBtn.disabled = false;
+    }
+  }
+
+  // Step 1: 1-Tap Smart Quick-Match (ONLINE PLAY) & Offline Practice Character Select
+  $('btnPlayOnline').onclick = () => { AudioEngine.uiClick?.(); runSmartQuickMatch(); };
   $('btnPractice').onclick = () => { AudioEngine.uiClick?.(); openCharSelect('practice', false); };
 
   // Step 2 -> Step 3 (Waiting Room!)
@@ -1787,14 +1855,7 @@ export function initBrawlKuyUI(ctx) {
         }
         return;
       }
-      // Online Quick Match -> Waiting Room (with graceful fallback to Local Waiting Room if offline)
-      try {
-        await mp.connect();
-        mp.quickMatch({ name: Config.nickname, loadout: getLoadout(), stage: Config.stage, mode: Config.mode });
-      } catch (_) {
-        showToast('Mode Lokal aktif — kamu bisa pasang Bot di Ruang Tunggu!');
-        openLocalWaitingRoom();
-      }
+      await runSmartQuickMatch();
     };
   }
 
@@ -2246,6 +2307,315 @@ export function initBrawlKuyUI(ctx) {
   $('btnRestartPause').onclick = startMatch;
   $('btnBackLobbyPause').onclick = () => { cleanupVoiceAll(true); if (mp.inRoom) mp.leaveRoom(); returnToLobby(); };
 
+  // =========================================================================
+  // CLOUD RECOVERY CODE COPY & ACCOUNT RESTORE (#profileModal)
+  // =========================================================================
+  if ($('btnCopyRecovery')) {
+    $('btnCopyRecovery').onclick = () => {
+      AudioEngine.uiClick?.();
+      const code = ($('profRecoveryCode')?.textContent || ProfileStore.loadProfile().recoveryCode || '').trim();
+      if (!code || code === 'AMP-...' || code === 'SYNC...' || code === 'OFFLINE') {
+        showToast('Kode recovery belum siap — coba lagi saat online!');
+        return;
+      }
+      navigator.clipboard?.writeText(code).catch(() => {});
+      showToast(`Kode Recovery ${code} disalin!`);
+    };
+  }
+  const handleRestoreAccount = async () => {
+    const inp = $('inputRestoreCode');
+    const btn = $('btnRestoreAccount');
+    const rawCode = (inp?.value || '').trim().toUpperCase();
+    if (!rawCode) {
+      showToast('Masukkan kode recovery terlebih dahulu (cth: AMP-7K2)');
+      inp?.focus();
+      return;
+    }
+    AudioEngine.uiClick?.();
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Memulihkan...';
+    }
+    try {
+      const res = await ProfileStore.restoreProfileByCode(rawCode);
+      if (res?.ok) {
+        AudioEngine.uiBuy?.() || AudioEngine.pickup?.();
+        if (inp) inp.value = '';
+        refreshDashboard();
+        renderWaitQuickSwitcher();
+        syncRoomProfile();
+        openProfile();
+        showToast(res.message || 'Akun berhasil dipulihkan!');
+      } else {
+        showToast(res?.message || 'Kode recovery tidak ditemukan.');
+      }
+    } catch (_) {
+      showToast('Gagal menghubungi server Cloud Sync.');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Pulihkan';
+      }
+    }
+  };
+  if ($('btnRestoreAccount')) $('btnRestoreAccount').onclick = handleRestoreAccount;
+  if ($('inputRestoreCode')) {
+    $('inputRestoreCode').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') handleRestoreAccount();
+    });
+  }
+
+  // =========================================================================
+  // PWA SERVICE WORKER & PLAY STORE / INSTALL APP PROMPT (#btnInstallApp)
+  // =========================================================================
+  try {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+  } catch (_) {}
+
+  let deferredInstallPrompt = null;
+  function syncInstallAppBtn() {
+    $('btnInstallApp')?.classList.toggle('hidden', !deferredInstallPrompt);
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      syncInstallAppBtn();
+    });
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      syncInstallAppBtn();
+      showToast('Brawl Amped berhasil di-install!');
+    });
+  }
+  if ($('btnInstallApp')) {
+    $('btnInstallApp').onclick = async () => {
+      if (!deferredInstallPrompt) return;
+      AudioEngine.uiClick?.();
+      try {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice?.outcome === 'accepted') {
+          showToast('Menginstall Brawl Amped...');
+        }
+      } catch (_) {}
+      deferredInstallPrompt = null;
+      syncInstallAppBtn();
+    };
+  }
+  syncInstallAppBtn();
+
+  // =========================================================================
+  // ESPORTS BROADCAST BANNER & DRAMATIC FINISH SPEEDLINES OVERLAY
+  // =========================================================================
+  let bannerOutTimer = null;
+  let bannerHideTimer = null;
+
+  function triggerDramaticOverlay(active) {
+    const el = $('dramaticSpeedlines');
+    if (!el) return;
+    if (active) {
+      el.classList.remove('hidden');
+      requestAnimationFrame(() => el.classList.add('active'));
+    } else {
+      el.classList.remove('active');
+      el.classList.add('hidden');
+    }
+  }
+
+  function showMatchBanner(title, sub = '', theme = 'gold', durMs = 1900) {
+    const el = $('esportsBanner');
+    if (!el) return;
+    clearTimeout(bannerOutTimer);
+    clearTimeout(bannerHideTimer);
+    const validTheme = (theme === 'cyan' || theme === 'crimson' || theme === 'gold') ? theme : 'gold';
+    const titleEl = $('esportsBannerTitle');
+    const subEl = $('esportsBannerSub');
+    if (titleEl) titleEl.textContent = String(title || '');
+    if (subEl) {
+      const subStr = String(sub || '').trim();
+      subEl.textContent = subStr;
+      subEl.classList.toggle('hidden', !subStr);
+    }
+    el.classList.remove('theme-gold', 'theme-cyan', 'theme-crimson', 'is-out', 'hidden');
+    el.classList.add(`theme-${validTheme}`);
+    // Force reflow so rapid consecutive banners smoothly replay slam-in
+    void el.offsetWidth;
+    const stayMs = Math.max(400, Number(durMs) || 1900);
+    bannerOutTimer = setTimeout(() => {
+      el.classList.add('is-out');
+      bannerHideTimer = setTimeout(() => {
+        el.classList.add('hidden');
+        el.classList.remove('is-out');
+      }, 240);
+    }, stayMs);
+  }
+
+  if (typeof window !== 'undefined') {
+    window.triggerDramaticOverlay = triggerDramaticOverlay;
+    window.showMatchBanner = showMatchBanner;
+  }
+
+  // =========================================================================
+  // 30-SECOND INTERACTIVE FIRST-TIME TUTORIAL FLOATING PILL (#tutorialHud)
+  // =========================================================================
+  const TUT_STEP_IDS = Object.freeze({
+    jump3:  'tutStepJump3',
+    combo3: 'tutStepCombo3',
+    skill:  'tutStepSkill',
+    tech:   'tutStepTech'
+  });
+  const TUT_KEYS = Object.keys(TUT_STEP_IDS);
+
+  const tutState = {
+    active: false,
+    completed: false,
+    forceReplay: false,
+    dismissedSession: false,
+    hideTimer: null,
+    done: { jump3: false, combo3: false, skill: false, tech: false }
+  };
+
+  function normalizeTutEventKey(raw) {
+    const s = String(raw || '').trim().toLowerCase();
+    if (!s) return null;
+    if (s === 'jump3' || s === 'jump2' || s === 'airjump' || s === 'doublejump' || s === 'triplejump') return 'jump3';
+    if (s === 'combo3' || s === 'combo' || s === 'rush3') return 'combo3';
+    if (s === 'skill' || s === 'special' || s === 'jurus') return 'skill';
+    if (s === 'tech' || s === 'chase_dodge' || s === 'chasedodge' || s === 'recovery' || s === 'gravity_cancel' || s === 'gc') return 'tech';
+    return TUT_STEP_IDS[s] ? s : null;
+  }
+
+  function renderTutorialHudState(justCompletedKey = null) {
+    let doneCount = 0;
+    for (const k of TUT_KEYS) {
+      const isDone = Boolean(tutState.done[k]);
+      if (isDone) doneCount += 1;
+      const row = $(TUT_STEP_IDS[k]);
+      if (!row) continue;
+      row.classList.toggle('is-done', isDone);
+      if (justCompletedKey === k) {
+        row.classList.remove('just-done');
+        void row.offsetWidth;
+        row.classList.add('just-done');
+        setTimeout(() => row.classList.remove('just-done'), 380);
+      }
+    }
+    const pct = Math.round((doneCount / TUT_KEYS.length) * 100);
+    if ($('tutProgressTxt')) $('tutProgressTxt').textContent = `${doneCount}/${TUT_KEYS.length}`;
+    if ($('tutProgressFill')) $('tutProgressFill').style.width = `${pct}%`;
+    $('tutorialHud')?.classList.toggle('is-complete', doneCount >= TUT_KEYS.length);
+    return doneCount;
+  }
+
+  function hideTutorialHud() {
+    clearTimeout(tutState.hideTimer);
+    tutState.hideTimer = null;
+    tutState.active = false;
+    $('tutorialHud')?.classList.add('hidden');
+  }
+
+  function startTutorialHud({ force = false } = {}) {
+    clearTimeout(tutState.hideTimer);
+    tutState.hideTimer = null;
+    if (!force) {
+      const p = ProfileStore.loadProfile();
+      if (p.tutorialDone || tutState.dismissedSession) {
+        hideTutorialHud();
+        return;
+      }
+    }
+    tutState.active = true;
+    tutState.completed = false;
+    for (const k of TUT_KEYS) tutState.done[k] = false;
+    renderTutorialHudState(null);
+    $('tutorialHud')?.classList.remove('hidden');
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('brawl:tut-event', (e) => {
+      if (!tutState.active || tutState.completed) return;
+      const d = e?.detail;
+      const rawKey = typeof d === 'string'
+        ? d
+        : (d?.step || d?.type || d?.id || d?.event || d?.action || '');
+      const key = normalizeTutEventKey(rawKey);
+      if (!key || tutState.done[key]) return;
+
+      tutState.done[key] = true;
+      const doneCount = renderTutorialHudState(key);
+      AudioEngine.pickup?.() || AudioEngine.uiClick?.();
+      haptics?.tap?.();
+
+      if (doneCount >= TUT_KEYS.length) {
+        tutState.completed = true;
+        tutState.forceReplay = false;
+        const res = ProfileStore.markTutorialDone();
+        refreshDashboard();
+        AudioEngine.victory?.() || AudioEngine.uiBuy?.() || AudioEngine.pickup?.();
+        const bannerFn = (typeof window !== 'undefined' && typeof window.showMatchBanner === 'function')
+          ? window.showMatchBanner
+          : showMatchBanner;
+        bannerFn(
+          'TUTORIAL MASTER!',
+          res?.alreadyDone ? 'LATIHAN SEMPURNA!' : '+500 KOIN BONUS!',
+          'gold'
+        );
+        tutState.hideTimer = setTimeout(() => hideTutorialHud(), 1600);
+      }
+    });
+  }
+
+  if ($('btnSkipTutorial')) {
+    $('btnSkipTutorial').onclick = (e) => {
+      e.stopPropagation();
+      AudioEngine.uiClick?.();
+      tutState.dismissedSession = true;
+      tutState.forceReplay = false;
+      hideTutorialHud();
+      showToast('Tutorial dilewati — bisa diulang lewat Panduan Kombo');
+    };
+  }
+
+  if ($('btnReplayTutorial')) {
+    $('btnReplayTutorial').onclick = () => {
+      AudioEngine.uiClick?.();
+      closeModal('comboModal');
+      tutState.forceReplay = true;
+      tutState.dismissedSession = false;
+      if (Game.phase === 'lobby') {
+        startMatch({ botDifficulty: 'easy' });
+      } else {
+        startTutorialHud({ force: true });
+      }
+    };
+  }
+
+  // Sync Tutorial HUD & Dramatic Overlay cleanly with battle lifecycle via #touchHud visibility
+  const touchHudEl = $('touchHud');
+  if (touchHudEl && typeof MutationObserver !== 'undefined') {
+    let wasInBattle = !touchHudEl.classList.contains('hidden');
+    const syncBattleOverlayState = () => {
+      const inBattle = !touchHudEl.classList.contains('hidden');
+      if (inBattle === wasInBattle) return;
+      wasInBattle = inBattle;
+      if (inBattle) {
+        if (!Game.isOnline) {
+          startTutorialHud({ force: tutState.forceReplay });
+        } else {
+          hideTutorialHud();
+        }
+      } else {
+        hideTutorialHud();
+        triggerDramaticOverlay(false);
+      }
+    };
+    const tutObserver = new MutationObserver(syncBattleOverlayState);
+    tutObserver.observe(touchHudEl, { attributes: true, attributeFilter: ['class'] });
+  }
+
   // Check URL ?room=CODE invite deep-link!
   const urlRoom = new URLSearchParams(location.search).get('room');
   if (urlRoom) {
@@ -2259,6 +2629,7 @@ export function initBrawlKuyUI(ctx) {
   renderWaitQuickSwitcher();
   updateVoiceBarUI();
   syncTopUtil();
+  syncCloudRecoveryUI(ProfileStore.loadProfile());
 
   return { refreshDashboard, showToast, applySettings };
 }

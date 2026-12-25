@@ -1,0 +1,26 @@
+{
+  "name": "Brawl Amped: 3D Arena",
+  "short_name": "Brawl Amped",
+  "description": "Game arena fighting 3D mobile terinspirasi GetAmped × Brawlhalla — 24 Skin Gratis, 16 Jurus Pop-Culture, 6 Arena 3D, Voice Call & Multiplayer Online!",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b1528",
+  "theme_color": "#0ea5e9",
+  "categories": ["games", "action"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
