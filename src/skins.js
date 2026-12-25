@@ -623,51 +623,58 @@ function buildShinobiHeadgear(THREE, headGroup, pal, hairMat, toon, glossy) {
     g.add(bang);
   }
 
-  // Navy/black shinobi cloth headband wrapping the forehead
-  const clothMat = toon(pal.sub || '#0f172a');
-  const band = new THREE.Mesh(new THREE.BoxGeometry(19.2, 3.6, 18.2), clothMat);
-  band.position.set(0, 4.7, 0);
-  band.castShadow = true;
-  g.add(band);
+  // Navy/black shinobi cloth headband + brushed-steel forehead plate (preserved with Blender SpikyHair!)
+  const bandGroup = new THREE.Group();
+  bandGroup.name = 'anime_shinobi_plate_band';
+  bandGroup.userData.keepWithBlenderHeadgear = true;
 
-  // Gleaming brushed-steel metal forehead plate
+  const clothMat = toon(pal.sub || '#0f172a');
+  const band = new THREE.Mesh(new THREE.TorusGeometry(11.65, 1.55, 10, 28), clothMat);
+  band.rotation.x = Math.PI / 2;
+  band.scale.set(1.04, 1.02, 1.04);
+  band.position.set(0, 4.6, 0);
+  band.castShadow = true;
+  bandGroup.add(band);
+
+  // Gleaming brushed-steel metal forehead plate curving proudly in front of headband
   const plateMat = glossy('#cbd5e1', 0.85, 0.18);
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(10.6, 3.0, 1.3), plateMat);
-  plate.position.set(0, 4.7, 9.15);
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(10.8, 3.1, 1.3), plateMat);
+  plate.position.set(0, 4.6, 12.15);
   plate.castShadow = true;
-  g.add(plate);
+  bandGroup.add(plate);
 
   // Rivets & etched stylized village crest bar on the metal plate
   const darkMetal = glossy('#334155', 0.75, 0.25);
   for (const rx of [-4.2, 4.2]) {
-    for (const ry of [5.4, 4.0]) {
+    for (const ry of [5.3, 3.9]) {
       const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), darkMetal);
-      rivet.position.set(rx, ry, 9.85);
-      g.add(rivet);
+      rivet.position.set(rx, ry, 12.85);
+      bandGroup.add(rivet);
     }
   }
   const crestRing = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.22, 6, 14), darkMetal);
-  crestRing.position.set(0, 4.7, 9.88);
-  g.add(crestRing);
+  crestRing.position.set(0, 4.6, 12.88);
+  bandGroup.add(crestRing);
   const crestSlash = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.34, 0.2), darkMetal);
-  crestSlash.position.set(0.35, 4.7, 9.9);
+  crestSlash.position.set(0.35, 4.6, 12.92);
   crestSlash.rotation.z = 0.25;
-  g.add(crestSlash);
+  bandGroup.add(crestSlash);
 
   // Trailing twin headband ties (pivoted at back knot so scene3d can flutter `ribbon.rotation.x`)
   const ribbon = new THREE.Group();
-  ribbon.position.set(0, 4.2, -9.0);
+  ribbon.position.set(0, 4.2, -12.3);
   ribbon.name = 'anime_shinobi_ribbon';
-  const knot = new THREE.Mesh(new THREE.SphereGeometry(1.7, 10, 8), clothMat);
+  ribbon.userData.keepWithBlenderHeadgear = true;
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(1.85, 10, 8), clothMat);
   ribbon.add(knot);
   for (const side of [-1, 1]) {
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.2, 10.5), clothMat);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.15, 10.5), clothMat);
     tail.position.set(side * 1.9, -1.2, -5.0);
     tail.rotation.set(-0.22, side * 0.22, 0);
     tail.castShadow = true;
     ribbon.add(tail);
   }
-  headGroup.add(g, ribbon);
+  headGroup.add(g, bandGroup, ribbon);
   return ribbon;
 }
 
@@ -1060,15 +1067,18 @@ function buildSolarCrestHeadgear(THREE, headGroup, body, pal, hairMat, toon, glo
   curl.rotation.z = 0.65;
   g.add(curl);
 
-  // Glowing crimson solar eye gleam
+  // Glowing crimson solar eye gleam (preserved cleanly with Blender SpikyHair!)
+  const eyeGroup = new THREE.Group();
+  eyeGroup.name = 'anime_solar_eyes';
+  eyeGroup.userData.keepWithBlenderHeadgear = true;
   const eyeGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.25, 0.25) });
   for (const side of [-1, 1]) {
     const eye = new THREE.Mesh(new THREE.SphereGeometry(1.15, 10, 8), eyeGlow);
-    eye.position.set(side * 3.5, 1.9, 9.2);
-    eye.scale.set(1.25, 0.65, 0.5);
-    g.add(eye);
+    eye.position.set(side * 3.5, 1.4, 10.35);
+    eye.scale.set(1.25, 0.60, 0.45);
+    eyeGroup.add(eye);
   }
-  headGroup.add(g);
+  headGroup.add(g, eyeGroup);
 
   // Golden diamond chest crest with crimson border + crimson belt
   if (body) {
@@ -1233,11 +1243,14 @@ function buildBlindfoldHeadgear(THREE, headGroup, body, pal, hairMat, toon) {
   const whiteHairMat = toon(pal.hair || '#f8fafc');
   const blindfoldMat = toon('#09090b');
 
-  // Matte black blindfold band wrapping tightly around eyes
-  const blindfold = new THREE.Mesh(new THREE.BoxGeometry(19.4, 5.2, 18.6), blindfoldMat);
-  blindfold.position.set(0, 2.4, 0.2);
+  // Sleek curved matte-black blindfold wrapping tightly around eyes (preserved with Blender SpikyHair!)
+  const blindfold = new THREE.Mesh(new THREE.CylinderGeometry(11.95, 11.75, 4.7, 28), blindfoldMat);
+  blindfold.position.set(0, 2.0, 0.1);
+  blindfold.scale.set(1.03, 1.0, 1.01);
   blindfold.castShadow = true;
-  g.add(blindfold);
+  blindfold.name = 'anime_limitless_band';
+  blindfold.userData.keepWithBlenderHeadgear = true;
+  headGroup.add(blindfold);
 
   // Towering spiky snow-white anime hair rising above the blindfold
   const hairCap = new THREE.Mesh(new THREE.BoxGeometry(18.6, 4.8, 17.6), whiteHairMat);
@@ -2051,11 +2064,24 @@ export function buildAnimeHeadgear(THREE, headGroup, body, styleHeadGear, pal, h
         headGroup.add(backSpike);
       }
     }
-    const band = new THREE.Mesh(new THREE.BoxGeometry(19, 3.6, 18), toon(bandColor));
+    const bandMat = toon(bandColor);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(11.65, 1.45, 10, 28), bandMat);
+    band.rotation.x = Math.PI / 2;
+    band.scale.set(1.04, 1.02, 1.04);
     band.position.set(0, 4.6, 0);
+    band.userData.keepWithBlenderHeadgear = true;
     headGroup.add(band);
-    ribbon = new THREE.Mesh(new THREE.BoxGeometry(4.5, 2.2, 11), toon(bandColor));
-    ribbon.position.set(0, 3.2, -12.5);
+    ribbon = new THREE.Group();
+    ribbon.position.set(0, 4.2, -12.3);
+    ribbon.userData.keepWithBlenderHeadgear = true;
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(1.9, 10, 8), bandMat);
+    ribbon.add(knot);
+    for (const side of [-1, 1]) {
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.05, 10.2), bandMat);
+      tail.position.set(side * 1.7, -1.1, -4.8);
+      tail.rotation.set(-0.2, side * 0.22, 0);
+      ribbon.add(tail);
+    }
     headGroup.add(ribbon);
   } else if (effectiveGear === 'visor') {
     ensureHairTop(THREE, headGroup, hairMat);

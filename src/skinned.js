@@ -121,23 +121,58 @@ export function getSkinnedFighterAsset() {
 
 /**
  * Inverted-hull outline material that also works on SkinnedMesh: pushes vertices
- * along the (skinned) normal in the vertex shader instead of scaling the mesh.
+ * along the (skinned) normal in the vertex shader instead of scaling the mesh,
+ * with polygonOffset to prevent any interior z-fighting scratches.
  */
-export function createSkinnedOutlineMaterial(color = 0x090d1a, thickness = 0.5, opts = {}) {
+export function createSkinnedOutlineMaterial(color = 0x090d1a, thickness = 0.42, opts = {}) {
   const mat = new THREE.MeshBasicMaterial({
     color,
     side: THREE.BackSide,
     transparent: !!opts.transparent,
-    opacity: opts.opacity ?? 1
+    opacity: opts.opacity ?? 1,
+    polygonOffset: true,
+    polygonOffsetFactor: 1.5,
+    polygonOffsetUnits: 1.5
   });
   mat.userData.outlineThickness = { value: thickness };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.outlineThickness = mat.userData.outlineThickness;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float outlineThickness;')
-      .replace('#include <begin_vertex>', 'vec3 transformed = vec3( position ) + normalize( normal ) * outlineThickness;');
+      .replace(
+        '#include <begin_vertex>',
+        'vec3 olN = length( normal ) > 0.0001 ? normalize( normal ) : vec3( 0.0 );\nvec3 transformed = vec3( position ) + olN * outlineThickness;'
+      );
   };
-  mat.customProgramCacheKey = () => 'skinnedOutline';
+  mat.customProgramCacheKey = () => 'skinnedOutlineV2';
+  return mat;
+}
+
+/**
+ * Adds a crisp cel-stepped anime Fresnel rim highlight to a MeshToonMaterial so
+ * skinned fighters pop cleanly against both bright marble and dark cyber floors.
+ */
+function applyAnimeRimToToon(mat, rimStrength = 0.22) {
+  mat.userData.uRimStrength = { value: rimStrength };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRimStrength = mat.userData.uRimStrength;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uRimStrength;')
+      .replace(
+        '#include <opaque_fragment>',
+        `
+        vec3 rimN = normalize( normal );
+        vec3 rimV = normalize( vViewPosition );
+        float rimFresnel = 1.0 - clamp( dot( rimN, rimV ), 0.0, 1.0 );
+        float rimBand = smoothstep( 0.54, 0.72, rimFresnel );
+        float rimUp = smoothstep( -0.25, 0.55, rimN.y );
+        vec3 rimTint = mix( vec3( 0.52, 0.80, 1.0 ), vec3( 1.0, 0.96, 0.86 ), rimUp );
+        outgoingLight += rimTint * rimBand * uRimStrength;
+        #include <opaque_fragment>
+        `
+      );
+  };
+  mat.customProgramCacheKey = () => 'skinnedToonRimV1';
   return mat;
 }
 
@@ -174,6 +209,9 @@ export function createSkinnedInstance(skinColors = {}, opts = {}) {
       m = new THREE.MeshStandardMaterial({ color: col, metalness: 0.72, roughness: 0.24 });
     } else {
       m = new THREE.MeshToonMaterial({ color: col, gradientMap: grad });
+      if (!isClone) {
+        applyAnimeRimToToon(m, slot === 'Skin' ? 0.14 : 0.24);
+      }
     }
     m.name = `skinned_${slot}`;
     if (isClone) {
@@ -187,7 +225,7 @@ export function createSkinnedInstance(skinColors = {}, opts = {}) {
 
   const outlineMat = createSkinnedOutlineMaterial(
     isClone ? 0xf59e0b : (opts.outlineColor ?? 0x090d1a),
-    opts.outlineThickness ?? 0.46,
+    opts.outlineThickness ?? 0.42,
     isClone ? { transparent: true, opacity: 0.62 } : {}
   );
 

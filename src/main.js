@@ -9,19 +9,7 @@ import { ITEM_MAP, pickRandomItemDef } from './items.js';
 import { COMBAT_ICONS, getPunchIconSvg, getSkillIconSvg } from './icons.js';
 import { TRAILS, recordMatchResult, syncGlobalLeaderboard, loadProfile, getSettings } from './store.js';
 import { mp } from './multiplayer.js';
-import { initBrawlKuyUI } from './ui.js';
-
-// Preload/cache Nano Banana 2 painted hero portraits for crisp in-battle HUD cards
-const skinPortraitCache = new Map();
-function getSkinPortraitImg(skinId) {
-  const id = String(skinId || 'crimson').trim().toLowerCase();
-  if (skinPortraitCache.has(id)) return skinPortraitCache.get(id);
-  const img = new Image();
-  img.decoding = 'async';
-  img.src = `/art/skins/${id}.webp`;
-  skinPortraitCache.set(id, img);
-  return img;
-}
+import { initBrawlKuyUI, drawFighterHudCards, preloadHudPortraits } from './ui.js';
 
 function syncAudioHapticsSettings(overrideSettings = null) {
   try {
@@ -1962,6 +1950,7 @@ function syncMobileButtons(f) {
   if (skillRingProgEl) skillRingProgEl.setAttribute('stroke-dashoffset', (196.03 * (1 - batteryRatio)).toFixed(1));
   actSkillEl.classList.toggle('mp-ready', ready);
   actSkillEl.classList.toggle('mp-low', !ready);
+  actSkillEl.style.setProperty('--skill-cd', f.skillCd > 0.05 ? Math.min(1, f.skillCd / Math.max(0.01, f.skillMaxCd)).toFixed(3) : '0'); actSkillEl.classList.toggle('on-cd', f.skillCd > 0.05); // HUD radial sweep hook
   if (skillCdNumEl) {
     if (f.skillCd > 0.05) {
       skillCdNumEl.textContent = Math.ceil(f.skillCd);
@@ -3035,12 +3024,18 @@ function drawHUD() {
     }
   }
 
+  const _popLandscape = canvasW > canvasH;
+  const _popCompact = _popLandscape && canvasH < 480;
+  const _popTopSafe = _popLandscape ? (_popCompact ? 54 : 64) : (Game.fighters.length > 2 ? 154 : 108);
   for (const pop of Game.popups) {
     const p = scene3d.projectToScreen(pop.x, pop.y, pop.z); if (!p) continue;
     uiCtx.save(); uiCtx.globalAlpha = Math.min(1, (pop.life / pop.maxLife) * 1.6);
     uiCtx.font = `900 ${Math.round(17 * pop.scale)}px system-ui, sans-serif`;
+    const halfW = Math.min(canvasW * 0.44, uiCtx.measureText(pop.text).width * 0.5 + 10);
+    const px = Math.max(halfW, Math.min(canvasW - halfW, p.x));
+    const py = Math.max(_popTopSafe, Math.min(canvasH - 84, p.y));
     uiCtx.textAlign = 'center'; uiCtx.lineWidth = 4.5; uiCtx.strokeStyle = 'rgba(15,23,42,0.92)';
-    uiCtx.strokeText(pop.text, p.x, p.y); uiCtx.fillStyle = pop.color; uiCtx.fillText(pop.text, p.x, p.y);
+    uiCtx.strokeText(pop.text, px, py); uiCtx.fillStyle = pop.color; uiCtx.fillText(pop.text, px, py);
     uiCtx.restore();
   }
 
@@ -3108,68 +3103,8 @@ function drawHUD() {
     }
   }
 
-  for (let i = 0; i < count; i++) {
-    const f = Game.fighters[i];
-    const { x, y, w: cardW, h: curH } = cardRects[i];
-    const tier = f.damageTier || getDamageColorTier(f);
-    const pulseWave = tier.pulse ? (0.55 + 0.45 * Math.sin(Game.time * 16)) : 1.0;
-
-    uiCtx.save(); uiCtx.globalAlpha = f.eliminated ? 0.4 : 1;
-    uiCtx.fillStyle = 'rgba(15,23,42,0.86)';
-    uiCtx.strokeStyle = f.ampedTimer > 0 ? '#fde047' : (tier.pulse ? tier.color : (f.isPlayer ? '#facc15' : 'rgba(255,255,255,0.22)'));
-    uiCtx.lineWidth = (f.isPlayer || f.ampedTimer > 0 || tier.pulse) ? 2 : 1;
-    uiCtx.beginPath(); uiCtx.roundRect(x, y, cardW, curH, isCompactLandscape ? 8 : 10); uiCtx.fill(); uiCtx.stroke();
-
-    // Nano Banana 2 Studio-Painted Hero Portrait inside clipped rounded badge + Brawlhalla Damage Border!
-    const aPad = isCompactLandscape ? 4 : 6;
-    const ax = x + aPad, ay = y + aPad, ah = curH - aPad * 2, aw = isCompactLandscape ? Math.min(30, ah) : (isNarrow ? 34 : 38);
-    const pImg = getSkinPortraitImg(f.palette?.id || 'crimson');
-    uiCtx.save();
-    uiCtx.beginPath(); uiCtx.roundRect(ax, ay, aw, ah, 7); uiCtx.clip();
-    uiCtx.fillStyle = f.palette.main || '#1e293b';
-    uiCtx.fillRect(ax, ay, aw, ah);
-    if (pImg && pImg.complete && pImg.naturalWidth > 0) {
-      const ir = pImg.naturalWidth / pImg.naturalHeight, br = aw / ah;
-      let sx = 0, sy = 0, sw = pImg.naturalWidth, sh = pImg.naturalHeight;
-      if (ir > br) { sw = pImg.naturalHeight * br; sx = (pImg.naturalWidth - sw) * 0.5; }
-      else { sh = pImg.naturalWidth / br; sy = (pImg.naturalHeight - sh) * 0.16; }
-      uiCtx.drawImage(pImg, sx, sy, sw, sh, ax, ay, aw, ah);
-    }
-    uiCtx.restore();
-
-    // Live Brawlhalla Damage-Color Portrait Border (White -> Yellow -> Orange -> Red -> Pulsing Deep Crimson)
-    uiCtx.save();
-    uiCtx.strokeStyle = tier.color;
-    uiCtx.lineWidth = tier.pulse ? (2.2 + pulseWave * 1.1) : (tier.smoke ? 2.2 : 1.8);
-    if (tier.smoke || tier.tier === 'yellow') {
-      uiCtx.shadowColor = tier.color;
-      uiCtx.shadowBlur = tier.pulse ? (6 + pulseWave * 8) : (tier.smoke ? 7 : 3);
-    }
-    uiCtx.beginPath(); uiCtx.roundRect(ax, ay, aw, ah, 7); uiCtx.stroke();
-
-    // Crisp Brawlhalla Damage Glow Pill along bottom edge of portrait
-    const pillW = aw - 6, pillH = isCompactLandscape ? 4.5 : 5.5, pillX = ax + 3, pillY = ay + ah - pillH - 1.5;
-    uiCtx.fillStyle = 'rgba(15,23,42,0.82)';
-    uiCtx.beginPath(); uiCtx.roundRect(pillX - 1, pillY - 1, pillW + 2, pillH + 2, 3.5); uiCtx.fill();
-    uiCtx.globalAlpha = (f.eliminated ? 0.4 : 1) * (tier.pulse ? (0.65 + 0.35 * pulseWave) : 1);
-    uiCtx.fillStyle = tier.color;
-    uiCtx.beginPath(); uiCtx.roundRect(pillX, pillY, pillW, pillH, 3); uiCtx.fill();
-    uiCtx.restore();
-
-    const bx = ax + aw + (isCompactLandscape ? 6 : 7), bw = Math.max(24, x + cardW - bx - 6);
-    const nameY = y + (isCompactLandscape ? 14 : 17);
-    const hpY = y + (isCompactLandscape ? 19 : 23), hpH = isCompactLandscape ? 6.5 : 8;
-    const mpY = y + (isCompactLandscape ? 29 : 35), mpH = isCompactLandscape ? 3.8 : 4.5;
-    uiCtx.fillStyle = '#ffffff'; uiCtx.font = `800 ${isCompactLandscape ? 10 : 11}px system-ui, sans-serif`; uiCtx.textAlign = 'left'; uiCtx.fillText(f.name, bx, nameY);
-    uiCtx.fillStyle = '#facc15'; uiCtx.textAlign = 'right'; uiCtx.font = `700 ${isCompactLandscape ? 10 : 11}px system-ui, sans-serif`; uiCtx.fillText(f.lives > 0 ? '★'.repeat(f.lives) : 'KO', x + cardW - 6, nameY);
-
-    uiCtx.fillStyle = 'rgba(255,255,255,0.16)'; uiCtx.fillRect(bx, hpY, bw, hpH);
-    uiCtx.fillStyle = '#fef08a'; uiCtx.fillRect(bx, hpY, bw*(f.hpGhost/f.maxHp), hpH);
-    const hr = f.hp / f.maxHp; uiCtx.fillStyle = tier.tier === 'white' ? '#22c55e' : tier.color; uiCtx.fillRect(bx, hpY, bw*hr, hpH);
-    uiCtx.fillStyle = 'rgba(255,255,255,0.16)'; uiCtx.fillRect(bx, mpY, bw, mpH);
-    uiCtx.fillStyle = f.mp >= f.accessory.mpCost ? '#38bdf8' : '#64748b'; uiCtx.fillRect(bx, mpY, bw*(f.mp/f.maxMp), mpH);
-    uiCtx.restore();
-  }
+  // Fighter status cards (portrait w/ fallback, stocks, HP%, MP, low-HP pulse) live in ui.js
+  drawFighterHudCards(uiCtx, { fighters: Game.fighters, rects: cardRects, time: Game.time, compact: isCompactLandscape, narrow: isNarrow, getTier: getDamageColorTier, canvasW, canvasH });
 
   const hudRows = isLandscape ? 1 : Math.ceil(count / cols);
   const hudBottom = topPad + hudRows * (cardH + 5) + 6;
@@ -3228,43 +3163,136 @@ function updateCamera(dt) {
   if (Game.phase === 'lobby') {
     const p1 = Game.fighters[0];
     if (p1) { if (Game.lobbyAutoSpin) Game.lobbySpin = Math.sin(Game.time * 0.8) * 0.85; p1.facing = Game.lobbySpin; updateFighterPose(p1, dt); }
+    Cam.framed = false; // re-snap the battle framing camera on the next match
     Cam.tx = 0; Cam.ty = portrait ? -16 : 6; Cam.tz = 10;
     Cam.x += (Math.sin(Game.time * 0.35)*18 - Cam.x)*Math.min(1, dt*4);
     Cam.y += ((portrait ? 86 : 78) - Cam.y)*Math.min(1, dt*4);
     Cam.z += ((portrait ? 195 : 172) - Cam.z)*Math.min(1, dt*4);
   } else {
-    const p1 = Game.fighters[0];
-    let cx = 0, cz = 0, distToNearest = 180;
-    if (p1 && !p1.eliminated && p1.state !== 'dead') {
-      const near = findLockTarget(p1, 900);
-      if (near) {
-        distToNearest = Math.hypot(near.x - p1.x, near.z - p1.z);
-        // In 16:9 landscape, frame BOTH players cleanly with wider enemy weight; in portrait follow player closely
-        const wEnemy = isLandscape
-          ? (distToNearest < 340 ? 0.38 : 0.22)
-          : (distToNearest < 280 ? 0.28 : 0.14);
-        cx = p1.x * (1 - wEnemy) + near.x * wEnemy;
-        cz = p1.z * (1 - wEnemy) + near.z * wEnemy;
-      } else {
-        cx = p1.x; cz = p1.z;
-      }
-    } else {
-      let sx = 0, sz = 0, cnt = 0;
-      for (const f of Game.fighters) { if (!f.eliminated && f.state !== 'dead') { sx += f.x; sz += f.z; cnt++; } }
-      if (cnt > 0) { cx = sx / cnt; cz = sz / cnt; }
-    }
-    const clampedDist = Math.max(120, Math.min(isLandscape ? 400 : 340, distToNearest));
-    const zoom = (portrait ? 1.12 : 0.86) + ((clampedDist - 120) / 360) * (portrait ? 0.36 : 0.34);
-    Cam.tx += (cx - Cam.tx)*Math.min(1, dt*6.5);
-    Cam.ty += ((portrait ? -12 : -14) - Cam.ty)*Math.min(1, dt*6.5);
-    Cam.tz += (cz - Cam.tz)*Math.min(1, dt*6.5);
-    Cam.x += (Cam.tx - Cam.x)*Math.min(1, dt*6.5);
-    Cam.y += (((isLandscape ? 212 : 275)*zoom) - Cam.y)*Math.min(1, dt*6.5);
-    Cam.z += ((Cam.tz + (isLandscape ? 420 : 410)*zoom) - Cam.z)*Math.min(1, dt*6.5);
+    updateBattleFramingCamera(dt, isLandscape);
   }
-  if (Cam.shake > 0.1) { Cam.shakeX = (Math.random()-0.5)*Cam.shake*2.2; Cam.shakeY = (Math.random()-0.5)*Cam.shake*2.2; Cam.shake *= Math.pow(0.008, dt); }
+  // Shake / kick amplitudes were authored for a ~520u camera distance; scale with the (now much closer)
+  // framing distance so angular shake stays consistent instead of becoming violent at close zoom.
+  const shakeScale = Cam.framed ? Math.max(0.42, Math.min(1, Cam.dist / 520)) : 1;
+  if (Cam.shake > 0.1) { Cam.shakeX = (Math.random()-0.5)*Cam.shake*2.2*shakeScale; Cam.shakeY = (Math.random()-0.5)*Cam.shake*2.2*shakeScale; Cam.shake *= Math.pow(0.008, dt); }
   else { Cam.shake = 0; Cam.shakeX = 0; Cam.shakeY = 0; }
-  if (vfx.kickX || vfx.kickY) { Cam.shakeX += vfx.kickX; Cam.shakeY += vfx.kickY; } // directional hit kick
+  if (vfx.kickX || vfx.kickY) { Cam.shakeX += vfx.kickX * shakeScale; Cam.shakeY += vfx.kickY * shakeScale; } // directional hit kick
+}
+
+// -------------------------------------------------------------------------
+// SMASH / BRAWLHALLA-STYLE DYNAMIC FRAMING CAMERA
+// Fits the bounding volume of all alive fighters (feet → head) into the HUD-free
+// "safe window" of the screen, with damped pan + asymmetric damped zoom
+// (zoom-out fast so nobody leaves the frame, zoom-in slow for a calm feel).
+// -------------------------------------------------------------------------
+const FRAMING = {
+  landscape: {
+    pitchDeg: 22,          // lower, more heroic angle (was ~27°)
+    minDist: 225,          // ≈28% of screen height for a 48u fighter at fov 42
+    maxDist: 560,
+    // HUD-free safe window in NDC (-1..1): joystick bottom-left, skill buttons bottom-right,
+    // player/enemy cards + timer on top. Fighters are kept inside this rectangle.
+    safe: { left: -0.60, right: 0.60, bottom: -0.42, top: 0.62 },
+    margin: 26,            // world-unit padding around each fighter
+    lookAhead: 0.0
+  },
+  portrait: {
+    pitchDeg: 30,
+    minDist: 250,
+    maxDist: 760,
+    safe: { left: -0.84, right: 0.84, bottom: -0.30, top: 0.66 },
+    margin: 22,
+    lookAhead: 0.0
+  },
+  fighterHeight: 50,
+  panRate: 5.2,
+  zoomOutRate: 5.5,
+  zoomInRate: 2.0
+};
+
+function updateBattleFramingCamera(dt, isLandscape) {
+  const cfg = isLandscape ? FRAMING.landscape : FRAMING.portrait;
+  const fovDeg = scene3d?._baseFov || (isLandscape ? 42 : 52);
+  const aspect = canvasW / Math.max(1, canvasH);
+  const tanV = Math.tan(fovDeg * Math.PI / 360);
+  const tanH = tanV * aspect;
+  const pitch = cfg.pitchDeg * Math.PI / 180;
+  const sinP = Math.sin(pitch), cosP = Math.cos(pitch);
+  // Camera basis (fixed yaw, looking toward -Z): forward f, up u, right r=(1,0,0)
+  const fY = -sinP, fZ = -cosP;
+  const uY = cosP, uZ = -sinP;
+
+  const alive = Game.fighters.filter(f => !f.eliminated && f.state !== 'dead');
+  const p1 = Game.fighters[0];
+  const p1Alive = p1 && !p1.eliminated && p1.state !== 'dead';
+
+  // Build the subject set: all alive fighters; if that doesn't fit within maxDist, fall back to
+  // the local player + their nearest opponent (classic 2-shot) so they never shrink to specks.
+  const solve = (subjects) => {
+    if (!subjects.length) return null;
+    const H = FRAMING.fighterHeight, m = cfg.margin;
+    // World-space bounds of the subjects (feet minus margin → head plus margin)
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const f of subjects) {
+      const y = Number.isFinite(f.y) ? Math.max(-40, Math.min(220, f.y)) : 0; // ignore deep ring-out falls
+      minX = Math.min(minX, f.x); maxX = Math.max(maxX, f.x);
+      minZ = Math.min(minZ, f.z); maxZ = Math.max(maxZ, f.z);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y + H);
+    }
+    const cX = (minX + maxX) / 2, cZ = (minZ + maxZ) / 2, cY = (minY + maxY) / 2;
+    // Sample the corners of each fighter's padded capsule-box, relative to the bounds center
+    const pts = [];
+    for (const f of subjects) {
+      const y = Number.isFinite(f.y) ? Math.max(-40, Math.min(220, f.y)) : 0; // ignore deep ring-out falls
+      for (const dx of [-m, m]) for (const dz of [-m * 0.6, m * 0.6]) {
+        pts.push([f.x + dx - cX, y - 4 - cY, f.z + dz - cZ]);
+        pts.push([f.x + dx - cX, y + H + m * 0.5 - cY, f.z + dz - cZ]);
+      }
+    }
+    // Safe window center/half-extents in NDC → place the subject center at the window's center
+    const s = cfg.safe;
+    const ncx = (s.left + s.right) / 2, ncy = (s.bottom + s.top) / 2;
+    const hwx = (s.right - s.left) / 2, hwy = (s.top - s.bottom) / 2;
+    // Required distance so every sample point projects inside the half-window
+    let d = cfg.minDist;
+    for (const [px, py, pz] of pts) {
+      const h = px;                        // · right
+      const v = py * uY + pz * uZ;         // · up
+      const depthOff = py * fY + pz * fZ;  // · forward
+      d = Math.max(d, Math.abs(h) / (tanH * hwx) - depthOff, Math.abs(v) / (tanV * hwy) - depthOff);
+    }
+    return { d, cX, cY, cZ, ncx, ncy };
+  };
+
+  let sol = solve(alive);
+  if (sol && sol.d > cfg.maxDist && p1Alive) {
+    const near = findLockTarget(p1, 900);
+    sol = solve(near ? [p1, near] : [p1]);
+  }
+  if (!sol) sol = { d: cfg.minDist, cX: Cam.tx || 0, cY: 24, cZ: Cam.tz || 0, ncx: 0, ncy: 0 };
+  const targetDist = Math.min(cfg.maxDist, sol.d);
+
+  // Damped zoom (fast out, slow in) and damped pan
+  if (!Cam.framed || !Number.isFinite(Cam.dist)) {
+    Cam.dist = targetDist; Cam.fx = sol.cX; Cam.fy = sol.cY; Cam.fz = sol.cZ; Cam.framed = true;
+  } else {
+    const zr = targetDist > Cam.dist ? FRAMING.zoomOutRate : FRAMING.zoomInRate;
+    Cam.dist += (targetDist - Cam.dist) * (1 - Math.exp(-zr * dt));
+    const pk = 1 - Math.exp(-FRAMING.panRate * dt);
+    Cam.fx += (sol.cX - Cam.fx) * pk;
+    Cam.fy += (sol.cY - Cam.fy) * pk;
+    Cam.fz += (sol.cZ - Cam.fz) * pk;
+  }
+  const d = Cam.dist;
+  // Offset the look-at point so the subject center lands on the safe window's center (not screen center)
+  const offR = -sol.ncx * d * tanH;   // along right
+  const offU = -sol.ncy * d * tanV;   // along up
+  Cam.tx = Cam.fx + offR;
+  Cam.ty = Cam.fy + offU * uY;
+  Cam.tz = Cam.fz + offU * uZ;
+  Cam.x = Cam.tx;                     // fixed yaw: forward has no X component
+  Cam.y = Cam.ty - fY * d;
+  Cam.z = Cam.tz - fZ * d;
 }
 
 function buildLobbyPreview() {
@@ -3287,6 +3315,7 @@ function enterBattleUI(player) {
   document.getElementById('touchHud').classList.remove('hidden');
   document.getElementById('battleTopBar').classList.remove('hidden');
   AudioEngine.setBgmMode('battle');
+  preloadHudPortraits(Game.fighters.map((x) => x.skinId));
   // Drop a Health Bottle + random arena weapon early so players immediately experience 2-tile pickup!
   spawnRandomItem('bottle');
   spawnRandomItem();

@@ -2633,3 +2633,299 @@ export function initBrawlKuyUI(ctx) {
 
   return { refreshDashboard, showToast, applySettings };
 }
+
+// =========================================================================
+// IN-BATTLE HUD CARDS (drawn on #hudCanvas by main.js drawHUD())
+// Painted skin portrait (+ never-blank fallback emblem), stock hearts,
+// readable HP% bar with ghost damage, MP bar, low-HP pulse & hit shake.
+// =========================================================================
+const hudPortraitCache = new Map();
+let hudCardsBottomPx = -1;
+
+function normHudSkinId(id) {
+  return String(id || 'crimson').trim().toLowerCase().replace(/^skin_/, '');
+}
+
+/**
+ * Cached portrait loader for every fighter (player, bots & remote players).
+ * Retries twice with a cache-buster before falling back to the drawn emblem.
+ * @param {string} skinId
+ */
+export function getHudPortrait(skinId) {
+  const id = normHudSkinId(skinId);
+  let entry = hudPortraitCache.get(id);
+  if (entry) return entry;
+  const img = new Image();
+  entry = { id, img, ok: false, failed: false, tries: 0 };
+  const load = () => {
+    entry.tries++;
+    const url = getSkinArtUrl(id);
+    img.src = entry.tries > 1 ? `${url}?r=${entry.tries}` : url;
+  };
+  img.decoding = 'async';
+  img.onload = () => { entry.ok = img.naturalWidth > 0; entry.failed = !entry.ok; };
+  img.onerror = () => {
+    entry.ok = false;
+    if (entry.tries < 3) setTimeout(load, 700 * entry.tries);
+    else entry.failed = true;
+  };
+  hudPortraitCache.set(id, entry);
+  load();
+  return entry;
+}
+
+/** Warm the portrait cache (e.g. on the VS loading screen). */
+export function preloadHudPortraits(ids) {
+  for (const id of ids || []) getHudPortrait(id);
+}
+
+function hudShortName(name) {
+  return String(name || '?').replace(/^(BOT|CPU|AI)\s+/i, '').trim() || '?';
+}
+
+function fitHudText(ctx, text, maxW) {
+  let t = String(text || '');
+  if (ctx.measureText(t).width <= maxW) return t;
+  while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+  return t + '…';
+}
+
+function drawHudPortrait(ctx, f, ax, ay, aw, ah, r) {
+  const pal = f.palette || {};
+  const entry = getHudPortrait(pal.id || 'crimson');
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(ax, ay, aw, ah, r); ctx.clip();
+  // Fallback emblem (also the backdrop while the WebP streams in): never a blank box
+  const g = ctx.createLinearGradient(ax, ay, ax + aw, ay + ah);
+  g.addColorStop(0, pal.main || '#334155');
+  g.addColorStop(1, pal.sub || '#0f172a');
+  ctx.fillStyle = g; ctx.fillRect(ax, ay, aw, ah);
+  const img = entry.img;
+  if (entry.ok && img.complete && img.naturalWidth > 0) {
+    const ir = img.naturalWidth / img.naturalHeight, br = aw / ah;
+    let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
+    if (ir > br) { sw = img.naturalHeight * br; sx = (img.naturalWidth - sw) * 0.5; }
+    else { sh = img.naturalWidth / br; sy = (img.naturalHeight - sh) * 0.16; }
+    ctx.drawImage(img, sx, sy, sw, sh, ax, ay, aw, ah);
+  } else {
+    ctx.fillStyle = pal.trim || 'rgba(255,255,255,0.35)';
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath(); ctx.moveTo(ax, ay + ah * 0.72); ctx.lineTo(ax + aw, ay + ah * 0.38); ctx.lineTo(ax + aw, ay + ah * 0.52); ctx.lineTo(ax, ay + ah * 0.86); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `900 ${Math.round(ah * 0.56)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 4;
+    ctx.fillText(hudShortName(f.name).charAt(0).toUpperCase(), ax + aw * 0.5, ay + ah * 0.52);
+  }
+  if (f.eliminated) {
+    ctx.fillStyle = 'rgba(2,6,15,0.62)'; ctx.fillRect(ax, ay, aw, ah);
+    ctx.fillStyle = '#f87171'; ctx.font = `900 ${Math.round(ah * 0.38)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.shadowBlur = 0;
+    ctx.fillText('KO', ax + aw * 0.5, ay + ah * 0.52);
+  }
+  ctx.restore();
+}
+
+function heartPath(ctx, cx, cy, s) {
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + s * 0.42);
+  ctx.bezierCurveTo(cx - s * 0.62, cy - s * 0.02, cx - s * 0.36, cy - s * 0.58, cx, cy - s * 0.2);
+  ctx.bezierCurveTo(cx + s * 0.36, cy - s * 0.58, cx + s * 0.62, cy - s * 0.02, cx, cy + s * 0.42);
+  ctx.closePath();
+}
+
+/** Returns the drawn width. Hearts right-aligned at `right`. */
+function drawStocks(ctx, f, right, cy, s, time) {
+  const lives = Math.max(0, f.lives | 0);
+  const maxLives = Math.max(lives, f.maxLives | 0, 3);
+  const step = s + 2;
+  if (maxLives > 5) {
+    ctx.font = `900 ${Math.round(s * 1.05)}px system-ui, sans-serif`;
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    const label = `×${lives}`;
+    ctx.fillStyle = '#fecdd3'; ctx.fillText(label, right, cy + 0.5);
+    const tw = ctx.measureText(label).width;
+    heartPath(ctx, right - tw - s * 0.6, cy, s);
+    ctx.fillStyle = '#f43f5e'; ctx.fill();
+    return tw + s * 1.3;
+  }
+  for (let i = 0; i < maxLives; i++) {
+    const cx = right - s * 0.5 - (maxLives - 1 - i) * step;
+    const alive = i < lives;
+    const last = alive && lives === 1 && !f.eliminated;
+    const sc = last ? s * (1 + 0.14 * Math.sin(time * 10)) : s;
+    heartPath(ctx, cx, cy, sc);
+    if (alive) {
+      ctx.fillStyle = last ? '#fb7185' : '#f43f5e'; ctx.fill();
+      ctx.strokeStyle = 'rgba(15,23,42,0.9)'; ctx.lineWidth = 1; ctx.stroke();
+    } else {
+      ctx.strokeStyle = 'rgba(226,232,240,0.32)'; ctx.lineWidth = 1.1; ctx.stroke();
+    }
+  }
+  return maxLives * step;
+}
+
+function drawLowHpVignette(ctx, f, time, W, H) {
+  if (!f || f.eliminated || f.state === 'dead') return;
+  const hr = Math.max(0, f.hp / Math.max(1, f.maxHp));
+  if (hr > 0.3) return;
+  const sev = 1 - hr / 0.3; // 0..1
+  const pulse = 0.5 + 0.5 * Math.sin(time * (6 + sev * 6));
+  const a = (0.16 + sev * 0.2) * (0.55 + 0.45 * pulse);
+  ctx.save();
+  const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.36, W / 2, H / 2, Math.max(W, H) * 0.7);
+  vg.addColorStop(0, 'rgba(220,38,38,0)');
+  vg.addColorStop(1, `rgba(220,38,38,${a.toFixed(3)})`);
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+/**
+ * Draws all fighter status cards.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{fighters:any[], rects:{x:number,y:number,w:number,h:number}[], time:number, compact:boolean,
+ *   narrow:boolean, getTier:(f:any)=>any, canvasW:number, canvasH:number}} o
+ */
+export function drawFighterHudCards(ctx, o) {
+  const { fighters, rects, time = 0, compact = false, getTier, canvasW = 0, canvasH = 0 } = o;
+  if (!fighters || !rects) return;
+  drawLowHpVignette(ctx, fighters.find((f) => f.isPlayer), time, canvasW, canvasH);
+
+  let bottom = 0;
+  for (let i = 0; i < fighters.length; i++) {
+    const f = fighters[i], rect = rects[i];
+    if (!f || !rect) continue;
+    const { y, w, h } = rect;
+    bottom = Math.max(bottom, y + h);
+    const tier = f.damageTier || (getTier ? getTier(f) : { color: '#f8fafc', tier: 'white' });
+    const hr = Math.max(0, Math.min(1, f.hp / Math.max(1, f.maxHp)));
+    const ghostR = Math.max(hr, Math.min(1, (f.hpGhost ?? f.hp) / Math.max(1, f.maxHp)));
+    const low = !f.eliminated && hr <= 0.3;
+    const pulse = 0.5 + 0.5 * Math.sin(time * (hr <= 0.15 ? 14 : 9));
+    // Fresh-damage shake (decays as the ghost bar catches up)
+    const dmgGap = ghostR - hr;
+    const shake = dmgGap > 0.01 && !f.eliminated ? Math.min(2.6, dmgGap * 40) * Math.sin(time * 85 + i) : 0;
+    const x = rect.x + shake;
+    const r = compact ? 9 : 11;
+
+    ctx.save();
+    ctx.globalAlpha = f.eliminated ? 0.5 : 1;
+
+    // Card body
+    const bg = ctx.createLinearGradient(x, y, x, y + h);
+    bg.addColorStop(0, 'rgba(22,32,54,0.92)');
+    bg.addColorStop(1, 'rgba(8,13,26,0.9)');
+    ctx.fillStyle = bg;
+    if (low) { ctx.shadowColor = 'rgba(239,68,68,0.9)'; ctx.shadowBlur = 6 + pulse * 10; }
+    else if (f.ampedTimer > 0) { ctx.shadowColor = 'rgba(253,224,71,0.85)'; ctx.shadowBlur = 10; }
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = f.ampedTimer > 0 ? '#fde047'
+      : low ? `rgba(248,113,113,${(0.55 + 0.45 * pulse).toFixed(2)})`
+      : f.isPlayer ? '#facc15' : 'rgba(255,255,255,0.2)';
+    ctx.lineWidth = (f.isPlayer || low || f.ampedTimer > 0) ? 2 : 1;
+    ctx.stroke();
+    // Palette accent strip on the inner top edge
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.clip();
+    ctx.fillStyle = f.palette?.main || '#64748b';
+    ctx.globalAlpha *= 0.85; ctx.fillRect(x, y, w, 2);
+    if (f.flashTimer > 0 && !f.eliminated) {
+      ctx.globalAlpha = Math.min(0.35, f.flashTimer * 3);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y, w, h);
+    }
+    ctx.restore();
+
+    // Portrait
+    const pad = compact ? 4 : 5;
+    const ah = h - pad * 2, aw = ah;
+    const ax = x + pad, ay = y + pad;
+    drawHudPortrait(ctx, f, ax, ay, aw, ah, compact ? 7 : 8);
+    ctx.save();
+    ctx.strokeStyle = tier.color; ctx.lineWidth = tier.pulse ? 2 + pulse : 1.8;
+    if (tier.smoke) { ctx.shadowColor = tier.color; ctx.shadowBlur = tier.pulse ? 5 + pulse * 7 : 5; }
+    ctx.beginPath(); ctx.roundRect(ax, ay, aw, ah, compact ? 7 : 8); ctx.stroke();
+    ctx.restore();
+
+    // Text + bars column
+    const bx = ax + aw + (compact ? 6 : 7);
+    const bw = Math.max(30, x + w - bx - (compact ? 6 : 7));
+    const nameY = y + h * 0.3;
+    const hpY = y + h * 0.42, hpH = Math.max(10, Math.round(h * 0.24));
+    const mpY = hpY + hpH + 3.5, mpH = Math.max(3.5, h * 0.085);
+
+    const heartS = compact ? 7.5 : 8.5;
+    const stocksW = drawStocks(ctx, f, x + w - (compact ? 6 : 7), nameY - 0.5, heartS, time);
+    ctx.fillStyle = f.isPlayer ? '#fde68a' : '#ffffff';
+    ctx.font = `800 ${compact ? 10 : 11}px system-ui, sans-serif`;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(fitHudText(ctx, f.name, bw - stocksW - 6), bx, nameY);
+
+    // HP bar
+    const br = hpH * 0.45;
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(bx, hpY, bw, hpH, br); ctx.clip();
+    ctx.fillStyle = 'rgba(2,6,15,0.78)'; ctx.fillRect(bx, hpY, bw, hpH);
+    ctx.fillStyle = 'rgba(254,240,138,0.92)'; ctx.fillRect(bx, hpY, bw * ghostR, hpH);
+    const hpCol = hr > 0.75 ? '#22c55e' : hr > 0.5 ? '#facc15' : hr > 0.3 ? '#fb923c' : '#ef4444';
+    const hg = ctx.createLinearGradient(0, hpY, 0, hpY + hpH);
+    hg.addColorStop(0, '#ffffff'); hg.addColorStop(0.18, hpCol); hg.addColorStop(1, hpCol);
+    ctx.fillStyle = hg;
+    if (low) ctx.globalAlpha *= 0.7 + 0.3 * pulse;
+    ctx.fillRect(bx, hpY, bw * hr, hpH);
+    ctx.globalAlpha = f.eliminated ? 0.5 : 1;
+    ctx.fillStyle = 'rgba(2,6,15,0.55)';
+    for (let t = 1; t < 4; t++) ctx.fillRect(Math.round(bx + bw * t * 0.25), hpY, 1, hpH);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(bx, hpY + hpH - 2, bw * hr, 2);
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(bx, hpY, bw, hpH, br); ctx.stroke();
+    // HP% readout inside the bar
+    const pct = f.eliminated ? 'KO' : `${Math.ceil(hr * 100)}%`;
+    ctx.font = `900 ${Math.max(9, Math.round(hpH * 0.82))}px system-ui, sans-serif`;
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(2,6,15,0.92)'; ctx.lineJoin = 'round';
+    ctx.strokeText(pct, bx + bw - 3, hpY + hpH * 0.54);
+    ctx.fillStyle = low ? '#fecaca' : '#ffffff';
+    ctx.fillText(pct, bx + bw - 3, hpY + hpH * 0.54);
+
+    // MP / skill energy bar
+    const mpR = Math.max(0, Math.min(1, f.mp / Math.max(1, f.maxMp)));
+    const canSkill = f.accessory && f.mp >= f.accessory.mpCost;
+    ctx.fillStyle = 'rgba(2,6,15,0.72)';
+    ctx.beginPath(); ctx.roundRect(bx, mpY, bw, mpH, mpH / 2); ctx.fill();
+    if (mpR > 0) {
+      ctx.fillStyle = canSkill ? '#38bdf8' : '#64748b';
+      ctx.beginPath(); ctx.roundRect(bx, mpY, Math.max(mpH, bw * mpR), mpH, mpH / 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Expose the card stack's bottom edge so DOM widgets (combo meter) never overlap it
+  const b = Math.round(bottom);
+  if (b !== hudCardsBottomPx && typeof document !== 'undefined') {
+    hudCardsBottomPx = b;
+    document.documentElement.style.setProperty('--hud-cards-bottom', `${b}px`);
+  }
+}
+
+// Per-hit "bump" on the combo counter without touching main.js combat code
+if (typeof document !== 'undefined') {
+  const bindComboBump = () => {
+    const el = document.getElementById('comboHitCount');
+    const widget = document.getElementById('comboRankWidget');
+    if (!el || !widget || typeof MutationObserver === 'undefined') return;
+    let lastText = el.textContent;
+    new MutationObserver(() => {
+      const t = el.textContent;
+      if (t === lastText) return;
+      lastText = t;
+      widget.classList.remove('hit-bump');
+      void widget.offsetWidth;
+      widget.classList.add('hit-bump');
+    }).observe(el, { childList: true, characterData: true, subtree: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindComboBump, { once: true });
+  else bindComboBump();
+}

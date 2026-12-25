@@ -369,8 +369,8 @@ def build_torso(mats):
         return SKIN
 
     loft(bm, rings, 12, mat_fn)
-    # Belt band (Accent) and a chest emblem plate (Accent)
-    belt_rings = [(16.7, 7.9, 5.9), (17.0, 8.25, 6.25), (17.9, 8.0, 6.05), (18.2, 7.5, 5.6)]
+    # Belt band (Accent) sitting cleanly proud of waist with zero back z-fighting
+    belt_rings = [(16.5, 8.2, 6.2), (16.9, 8.55, 6.55), (17.9, 8.45, 6.45), (18.3, 7.9, 5.95)]
     loft(bm, belt_rings, 12, lambda *a: ACCENT, cap_start=False, cap_end=False)
     return new_object("Torso", bm, mats, subsurf=1)
 

@@ -724,13 +724,13 @@ export function getArenaFloorTexture(theme) {
         const alt = (x + y) % 2 === 0;
         const tileGrad = ctx.createLinearGradient(px, py, px + sz, py + sz);
         if (alt) {
-          tileGrad.addColorStop(0, '#fffdf7');
-          tileGrad.addColorStop(0.55, '#f5efe2');
-          tileGrad.addColorStop(1, '#e7dcc8');
+          tileGrad.addColorStop(0, '#f7efe0');
+          tileGrad.addColorStop(0.55, '#eadcc4');
+          tileGrad.addColorStop(1, '#dcc8a8');
         } else {
-          tileGrad.addColorStop(0, '#f3ede0');
-          tileGrad.addColorStop(0.55, '#e5dac4');
-          tileGrad.addColorStop(1, '#d6c7ac');
+          tileGrad.addColorStop(0, '#ebe0cc');
+          tileGrad.addColorStop(0.55, '#dccbb0');
+          tileGrad.addColorStop(1, '#cbb694');
         }
         ctx.fillStyle = tileGrad;
         ctx.fillRect(px + 2, py + 2, sz - 4, sz - 4);

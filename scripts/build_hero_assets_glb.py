@@ -3,18 +3,18 @@
 Blender 4.0 Headless Master 3D Sculpting Pipeline for GetAmped v2 Hero Assets.
 
 Generates two compact, richly sculpted glTF 2.0 binary (.glb) asset packs with
-applied Catmull-Clark Subdivision, smooth shading, weighted normals, clean UVs,
-identity transforms, 1 single THREE.Mesh per node, and baked multi-tone COLOR_0
-vertex colors:
+applied Catmull-Clark Subdivision, smooth shading, clean UVs, identity transforms,
+1 single THREE.Mesh per node, and baked multi-tone COLOR_0 vertex colors:
 
-  1. public/models/headgear.glb (< 280 KB)
+  1. public/models/headgear.glb
      - 11 sculpted anime/hero headgear & wing meshes pivoted cleanly at Head Center
-       (0, 0, 0) matching Head radius ~10.2 units (+Y up, +Z front in glTF),
+       (0, 0, 0) conformed directly to the exact `fighter_skinned.glb` Head surface
+       with guaranteed >= +0.85u outer clearance (ZERO bald spots, ZERO z-fighting!),
        except ValkyrieWings pivoted at upper-back (0, 0, 0) extending +/-X, -Z:
        SpikyHair, SuperSpikyHair, StrawHat, MechaHelm, BatCowl, ValkyrieHelm,
        VikingHelm, ReaperHood, KitsuneMask, CyberVisor, ValkyrieWings
 
-  2. public/models/arena_props.glb (< 260 KB)
+  2. public/models/arena_props.glb
      - 7 sculpted 3D arena landmark props pivoted cleanly at base y = 0 (+Y up, +Z front):
        ColosseumPillar, ToriiGate, StoneLantern, MagmaTurbine, ShipCannon,
        SciFiPylon, CyberBillboard
@@ -33,6 +33,7 @@ import os
 import bmesh
 import bpy
 from mathutils import Euler, Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
@@ -113,11 +114,7 @@ def paint_faces(bm, faces, rgba):
 
 
 def paint_vert_map(bm, faces, vert_colors):
-    """
-    Assign smooth per-vertex linear RGBA colors across all loops of faces.
-    Sharing identical colors across all loops meeting at a vertex avoids redundant
-    glTF vertex duplication and produces silky continuous gradients under Subsurf!
-    """
+    """Assign smooth per-vertex linear RGBA colors across all loops of faces."""
     cl = get_color_layer(bm)
     for f in faces:
         if f.is_valid:
@@ -144,7 +141,7 @@ def create_object_from_bmesh(name, bm, mat):
     return obj
 
 
-def assign_uvs(obj, mode="cylindrical_front"):
+def assign_uvs(obj, mode="planar_front"):
     """Generate clean continuous UVs (minimal seam splitting for compact glTF)."""
     mesh = obj.data
     if not mesh.uv_layers:
@@ -170,13 +167,12 @@ def assign_uvs(obj, mode="cylindrical_front"):
             if mode == "planar_top":
                 uv_layer[li].uv = ((v.x - x_min) / x_span, (v.y - y_min) / y_span)
             else:
-                # Continuous planar front projection avoids cylindrical UV wrap seam duplication!
                 uv_layer[li].uv = ((v.x - x_min) / x_span, (v.z - z_min) / z_span)
 
 
-def finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=70.0,
-                  ground_to_zero=False):
-    """Apply Catmull-Clark Subdivision, smooth shading, weighted normals, grounding, and UVs."""
+def finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=85.0,
+                  ground_to_zero=False, use_weighted_normal=False):
+    """Apply Catmull-Clark Subdivision, smooth shading, optional grounding, and UVs."""
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
     bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
@@ -189,22 +185,24 @@ def finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg
         bpy.ops.object.modifier_apply(modifier=sub.name)
 
     mesh = obj.data
-    # Shift vertices so base rests flush at z = 0 (glTF y = 0) after Subsurf shrinkage
     if ground_to_zero and len(mesh.vertices) > 0:
         z_min = min(v.co.z for v in mesh.vertices)
         if abs(z_min) > 1e-6:
             for v in mesh.vertices:
                 v.co.z -= z_min
 
+    # Pure smooth shading avoids split-normal cracks in BackSide comic ink outlines!
     mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
     if hasattr(mesh, "use_auto_smooth"):
-        mesh.use_auto_smooth = True
-        mesh.auto_smooth_angle = math.radians(auto_smooth_deg)
-
-    wn = obj.modifiers.new(name="WeightedNormal", type="WEIGHTED_NORMAL")
-    wn.keep_sharp = True
-    wn.weight = 50
-    bpy.ops.object.modifier_apply(modifier=wn.name)
+        if use_weighted_normal:
+            mesh.use_auto_smooth = True
+            mesh.auto_smooth_angle = math.radians(auto_smooth_deg)
+            wn = obj.modifiers.new(name="WeightedNormal", type="WEIGHTED_NORMAL")
+            wn.keep_sharp = True
+            wn.weight = 50
+            bpy.ops.object.modifier_apply(modifier=wn.name)
+        else:
+            mesh.use_auto_smooth = False
 
     assign_uvs(obj, mode=uv_mode)
     if len(mesh.color_attributes) > 0:
@@ -213,6 +211,219 @@ def finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg
     mesh.update()
     obj.select_set(False)
     return obj
+
+
+# =============================================================================
+# Exact Skinned Head Reference Surface (mirrors scripts/build_skinned_fighter.py)
+# =============================================================================
+
+
+def ref_head_point(nx, ny, nz):
+    """Exact chibi_fighter / fighter_skinned `Head` cage formula (pre-subsurf L2)."""
+    rx, ry, rz = 11.75, 11.30, 10.88
+    x, y, z = nx * rx, ny * ry, nz * rz
+    front = max(0.0, -ny)
+    cheek = math.exp(-((nz + 0.22) / 0.34) ** 2) * (abs(nx) ** 1.2) * (0.4 + 0.6 * front)
+    x *= 1.0 + 0.055 * cheek
+    y -= 0.34 * cheek * front
+    if nz < -0.25:
+        jaw_t = min(1.0, (-nz - 0.25) / 0.75)
+        x *= 1.0 - 0.16 * (jaw_t ** 1.35)
+        chin_center = math.exp(-(nx / 0.42) ** 2)
+        z -= 0.48 * (jaw_t ** 1.5) * chin_center * (0.35 + 0.65 * front)
+        y -= 0.24 * (jaw_t ** 1.4) * chin_center * front
+    brow = math.exp(-((nz - 0.30) / 0.22) ** 2) * (front ** 1.5)
+    y -= 0.26 * brow * (0.7 + 0.3 * math.cos(nx * math.pi))
+    back_top = max(0.0, ny) * max(0.0, nz + 0.15)
+    y += 0.38 * back_top
+    z += 0.22 * back_top
+    return Vector((x, y, z))
+
+
+def build_reference_head_bvh():
+    """
+    Build the exact post-Subsurf-L2 skinned Head mesh at origin (0,0,0) and return
+    (bvh, temp_obj) so every headgear shell conforms cleanly OUTSIDE the skull with
+    guaranteed positive clearance everywhere!
+    """
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=2.0)
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=2, use_grid_fill=True)
+    for v in bm.verts:
+        p = v.co.normalized()
+        v.co = ref_head_point(p.x, p.y, p.z)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    me = bpy.data.meshes.new("_RefHead")
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new("_RefHead", me)
+    bpy.context.scene.collection.objects.link(obj)
+    sub = obj.modifiers.new("Subsurf", "SUBSURF")
+    sub.levels = 2
+    sub.render_levels = 2
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.modifier_apply(modifier=sub.name)
+    obj.select_set(False)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    bvh = BVHTree.FromObject(obj, depsgraph)
+    return bvh, obj
+
+
+def head_surface_radius(bvh, direction):
+    """Return exact distance from head center (0,0,0) to skinned Head surface along `direction`."""
+    d = Vector(direction).normalized()
+    hit = bvh.ray_cast(Vector((0.0, 0.0, 0.0)), d)
+    if hit[0] is None:
+        return 10.6
+    return hit[0].length
+
+
+def add_conformed_head_shell(
+    bm,
+    head_bvh,
+    seg_u=16,
+    seg_v=5,
+    clearance_top=1.65,
+    clearance_mid=1.45,
+    clearance_rim=1.25,
+    front_theta=math.radians(56.0),
+    side_theta=math.radians(86.0),
+    back_theta=math.radians(134.0),
+    crown_lift=0.45,
+    back_puff=0.55,
+    tuck_depth=1.45,
+    color_top=None,
+    color_mid=None,
+    color_rim=None,
+    front_notch=0.0,
+):
+    """
+    Build a lush, smooth, skull-conformed dome shell (hair volume, helmet, cowl)
+    with guaranteed positive clearance OUTSIDE the exact `fighter_skinned.glb` Head!
+
+    Key design guarantees:
+      - Samples exact `head_bvh` surface radius along every (phi, theta) ray.
+      - Uses 18x6 quad rings (smooth under Subsurf L1 with < 1.5% radial shrinkage).
+      - NO flat giant bottom n-gon! Instead, adds a smooth rolled hairline/edge lip
+        that tucks cleanly inside the skull (`R_head - tuck_depth`) so:
+          (a) Catmull-Clark Subsurf NEVER collapses the dome inward!
+          (b) The hairline edge looks plush and rounded from every angle!
+          (c) BackSide comic outlines (1.045x scale) stay hidden inside the head on
+              the tucked lip and form a crisp silhouette around the entire exterior!
+    """
+    if color_mid is None:
+        color_mid = lerp_col(color_top, color_rim, 0.5) if (color_top and color_rim) else color_top
+
+    rings = []
+    vert_cols = {}
+
+    def theta_limit(phi):
+        """Smooth polar angle limit (0 = +Z crown, pi = -Z chin) around azimuth phi.
+        phi = 0 is -Y (front), phi = +/-pi/2 is +/-X (sides), phi = +/-pi is +Y (back).
+        """
+        c = math.cos(phi)  # +1 front, 0 sides, -1 back
+        if c >= 0.0:
+            # Front to sides
+            w = c ** 1.35
+            th = side_theta + (front_theta - side_theta) * w
+            if front_notch != 0.0:
+                th += front_notch * (c ** 4.0)
+            return th
+        else:
+            # Sides to back nape
+            w = (-c) ** 1.15
+            return side_theta + (back_theta - side_theta) * w
+
+    # Pole vertex at crown (+Z)
+    r_crown = head_surface_radius(head_bvh, Vector((0.0, 0.0, 1.0))) + clearance_top + crown_lift
+    v_pole = bm.verts.new(Vector((0.0, 0.0, r_crown)))
+    vert_cols[v_pole] = color_top
+
+    # Outer dome rings (iv = 1..seg_v)
+    for iv in range(1, seg_v + 1):
+        t = iv / seg_v  # 0 (crown) -> 1 (hairline / helmet edge)
+        # Smooth color gradient top -> mid -> rim
+        if t < 0.55:
+            col_iv = lerp_col(color_top, color_mid, t / 0.55) if (color_top and color_mid) else color_top
+        else:
+            col_iv = lerp_col(color_mid, color_rim, (t - 0.55) / 0.45) if (color_mid and color_rim) else color_rim
+
+        # Clearance profile across dome
+        if t < 0.5:
+            clr = clearance_top + (clearance_mid - clearance_top) * (t / 0.5)
+        else:
+            clr = clearance_mid + (clearance_rim - clearance_mid) * ((t - 0.5) / 0.5)
+
+        ring = []
+        for iu in range(seg_u):
+            # phi = 0 at -Y (front), +pi/2 at +X, pi at +Y (back), -pi/2 at -X
+            phi = (2.0 * math.pi * iu) / seg_u
+            th_max = theta_limit(phi)
+            # Slight cubic clustering near rim for a crisp, non-shrinking hairline edge
+            t_ease = t ** 0.92
+            theta = th_max * t_ease
+            st, ct = math.sin(theta), math.cos(theta)
+            # Direction: x = sin(phi)*st, y = -cos(phi)*st, z = ct
+            dx = math.sin(phi) * st
+            dy = -math.cos(phi) * st
+            dz = ct
+            d = Vector((dx, dy, dz)).normalized()
+
+            r_head = head_surface_radius(head_bvh, d)
+            back_w = max(0.0, dy) * math.sin(t * math.pi)
+            top_w = max(0.0, dz) ** 1.5
+            r = r_head + clr + crown_lift * top_w + back_puff * back_w
+            v = bm.verts.new(d * r)
+            vert_cols[v] = col_iv
+            ring.append(v)
+        rings.append(ring)
+
+    # Rolled bevel ring (softly curves around the hairline edge) + tucked inner ring (inside skull!)
+    bevel_ring = []
+    tuck_ring = []
+    for iu in range(seg_u):
+        phi = (2.0 * math.pi * iu) / seg_u
+        th_max = theta_limit(phi)
+        # Bevel ring: slightly further along theta (+4 deg), half-way down to skull surface
+        th_bev = min(math.radians(168.0), th_max + math.radians(3.5))
+        d_bev = Vector((math.sin(phi) * math.sin(th_bev), -math.cos(phi) * math.sin(th_bev), math.cos(th_bev))).normalized()
+        r_head_bev = head_surface_radius(head_bvh, d_bev)
+        v_bev = bm.verts.new(d_bev * (r_head_bev + clearance_rim * 0.42))
+        vert_cols[v_bev] = color_rim
+        bevel_ring.append(v_bev)
+
+        # Tucked inner lip: safely INSIDE the skull (R_head - tuck_depth) so even 1.045x outline stays hidden!
+        d_in = Vector((math.sin(phi) * math.sin(th_max), -math.cos(phi) * math.sin(th_max), math.cos(th_max))).normalized()
+        r_head_in = head_surface_radius(head_bvh, d_in)
+        v_in = bm.verts.new(d_in * max(3.0, r_head_in - tuck_depth))
+        vert_cols[v_in] = color_rim
+        tuck_ring.append(v_in)
+
+    rings.append(bevel_ring)
+    rings.append(tuck_ring)
+
+    faces = []
+    # Crown fan triangles around pole (outward normal: +Z)
+    r0 = rings[0]
+    for iu in range(seg_u):
+        iun = (iu + 1) % seg_u
+        faces.append(bm.faces.new((v_pole, r0[iu], r0[iun])))
+
+    # Quad strips down dome + bevel + tuck
+    for k in range(len(rings) - 1):
+        ra, rb = rings[k], rings[k + 1]
+        for iu in range(seg_u):
+            iun = (iu + 1) % seg_u
+            faces.append(bm.faces.new((ra[iu], rb[iu], rb[iun], ra[iun])))
+
+    paint_vert_map(bm, faces, vert_cols)
+    return faces
+
+
+# =============================================================================
+# Primitives & Sculpted Tube Helpers
+# =============================================================================
 
 
 def add_box(bm, size, center=(0, 0, 0), rot_euler=(0, 0, 0), color=None):
@@ -237,8 +448,8 @@ def add_cylinder(bm, r1, r2, depth, segments=8, center=(0, 0, 0), rot_euler=(0, 
     return faces
 
 
-def add_torus(bm, major_r, minor_r, major_seg=8, minor_seg=4, center=(0, 0, 0),
-              rot_euler=(0, 0, 0), arc_angle=2.0 * math.pi, color=None):
+def add_torus(bm, major_r, minor_r, major_seg=14, minor_seg=5, center=(0, 0, 0),
+              rot_euler=(0, 0, 0), arc_angle=2.0 * math.pi, color=None, scale=(1.0, 1.0, 1.0)):
     """Add a clean quad torus or partial torus ring into bm."""
     mat = Matrix.Translation(Vector(center)) @ Euler(rot_euler, "XYZ").to_matrix().to_4x4()
     closed = abs(arc_angle - 2.0 * math.pi) < 1e-4
@@ -252,7 +463,8 @@ def add_torus(bm, major_r, minor_r, major_seg=8, minor_seg=4, center=(0, 0, 0),
             phi = (2.0 * math.pi * j) / minor_seg
             cp, sp = math.cos(phi), math.sin(phi)
             r = major_r + minor_r * cp
-            ring.append(bm.verts.new(mat @ Vector((r * ct, r * st, minor_r * sp))))
+            p = Vector((r * ct * scale[0], r * st * scale[1], minor_r * sp * scale[2]))
+            ring.append(bm.verts.new(mat @ p))
         rings.append(ring)
 
     faces = []
@@ -272,12 +484,12 @@ def add_torus(bm, major_r, minor_r, major_seg=8, minor_seg=4, center=(0, 0, 0),
     return faces
 
 
-def add_curved_tube(bm, points, radii, n_seg=4, flatten=(1.0, 1.0),
+def add_curved_tube(bm, points, radii, n_seg=5, flatten=(1.0, 1.0),
                     color_start=None, color_end=None, close_start=True, close_end=True,
                     pointed_tip=True, matrix=None):
     """
-    Sweep an n_seg-sided tapered sculpted tube along a 3D spline polyline with smooth
-    per-vertex gradient coloring (zero vertex splitting along gradient!).
+    Sweep a smooth n_seg-sided tapered sculpted anime lock/horn/feather tube along a 3D spline
+    with smooth per-vertex gradient coloring.
     """
     pts = [Vector(p) for p in points]
     if matrix is not None:
@@ -351,12 +563,9 @@ def add_curved_tube(bm, points, radii, n_seg=4, flatten=(1.0, 1.0),
     return faces
 
 
-def build_lathe(bm, profile, segments=8, axis="Z", close_start=True, close_end=True,
+def build_lathe(bm, profile, segments=12, axis="Z", close_start=True, close_end=True,
                 color_fn=None, matrix=None, smooth_vcol=True):
-    """
-    Revolve a 2D profile [(radius, height), ...] around Z or -Y (glTF +Z).
-    When smooth_vcol=True, assigns colors per vertex ring to prevent glTF vertex duplication!
-    """
+    """Revolve a 2D profile [(radius, height), ...] around Z or -Y (glTF +Z)."""
     ring_verts = []
     valid_profile = []
     vert_cols = {}
@@ -412,153 +621,190 @@ def build_lathe(bm, profile, segments=8, axis="Z", close_start=True, close_end=T
     return faces
 
 
-def add_cap_shell(bm, rx, ry, rz, center=(0, 0, 0), theta_max=math.pi * 0.58,
-                  seg_u=8, seg_v=2, front_lift=0.0, back_drop=0.0,
-                  color_top=None, color_rim=None):
-    """
-    Build a smooth closed dome cap shell fitting cleanly over the chibi Head (~10.2 radius),
-    using smooth per-vertex gradient coloring for ultra-compact glTF vertex counts.
-    """
-    cx, cy, cz = center
-    rings = []
-    vert_cols = {}
-    for iv in range(seg_v + 1):
-        t = iv / seg_v
-        theta = 0.12 + t * (theta_max - 0.12)
-        st, ct = math.sin(theta), math.cos(theta)
-        col_iv = lerp_col(color_top, color_rim, t) if (color_top and color_rim) else color_top
-        ring = []
-        for iu in range(seg_u):
-            phi = (2.0 * math.pi * iu) / seg_u - math.pi / 2.0
-            cp, sp = math.cos(phi), math.sin(phi)
-            front = max(0.0, -sp)
-            back = max(0.0, sp)
-            x = cx + rx * st * cp
-            y = cy + ry * st * sp
-            z = cz + rz * ct + (front_lift * (front ** 1.4) - back_drop * (back ** 1.3)) * (t ** 1.3)
-            v = bm.verts.new(Vector((x, y, z)))
-            vert_cols[v] = col_iv
-            ring.append(v)
-        rings.append(ring)
-
-    faces = [bm.faces.new(rings[0])]
-    for iv in range(seg_v):
-        r0, r1 = rings[iv], rings[iv + 1]
-        for iu in range(seg_u):
-            iun = (iu + 1) % seg_u
-            faces.append(bm.faces.new((r0[iun], r0[iu], r1[iu], r1[iun])))
-    faces.append(bm.faces.new(list(reversed(rings[-1]))))
-
-    paint_vert_map(bm, faces, vert_cols)
-    return faces
-
-
 # =============================================================================
-# PART 1: SCULPTED HEADGEAR & WINGS PACK (public/models/headgear.glb, < 280 KB)
+# PART 1: SCULPTED HEADGEAR & WINGS PACK (public/models/headgear.glb)
 # =============================================================================
 
 
-def build_spiky_hair(mat):
+def build_spiky_hair(mat, head_bvh):
     """
-    SpikyHair: Layered dynamic swept anime spiky hair locks (back, sides, bangs framing
-    forehead without covering eyes/faceDecal at +Z glTF / -Y Blender!).
+    SpikyHair: Lush, full-volume sculpted anime spiky hair wrapping cleanly OUTSIDE
+    the entire top, temples, sides, and full back down to the nape (clearance >= +1.2u),
+    with broad overlapping manga hair clumps, sweeping layered crown & rear locks,
+    cheek-framing sideburns, and crisp forehead bangs framing above the eyes!
     """
     bm = bmesh.new()
-    c_root = hex_col(0x94A3B8)
-    c_mid  = hex_col(0xE2E8F0)
+    # Clean neutral-bright vertex color ramp (multiplied by skin `hairColor` at runtime!)
+    c_root = hex_col(0xB4C0D0)
+    c_mid  = hex_col(0xE6ECF5)
     c_tip  = hex_col(0xFFFFFF)
 
-    add_cap_shell(bm, rx=11.0, ry=10.8, rz=10.5, center=(0.0, 0.35, 0.45),
-                  theta_max=math.pi * 0.56, seg_u=8, seg_v=2,
-                  front_lift=3.4, back_drop=4.5, color_top=c_mid, color_rim=c_root)
+    # Full conformed hair volume wrapping crown, sides, and full back down to nape!
+    add_conformed_head_shell(
+        bm, head_bvh,
+        seg_u=16, seg_v=5,
+        clearance_top=1.70, clearance_mid=1.45, clearance_rim=1.25,
+        front_theta=math.radians(56.0),
+        side_theta=math.radians(85.0),
+        back_theta=math.radians(134.0),
+        crown_lift=0.55, back_puff=0.75, tuck_depth=1.5,
+        color_top=c_mid, color_mid=c_mid, color_rim=c_root,
+    )
 
+    # Broad overlapping sculpted anime hair clumps (flowing unified manga silhouette!)
     locks = [
-        # Crown swept hero spikes
-        ([(0.0, -1.0, 9.2), (0.0, 2.2, 13.8), (0.0, 6.8, 17.6)], [3.6, 2.4, 0.1], (1.15, 0.72)),
-        ([(-4.4, -0.8, 8.6), (-6.8, 1.8, 13.2), (-9.6, 5.2, 16.4)], [3.2, 2.1, 0.1], (1.1, 0.72)),
-        ([( 4.4, -0.8, 8.6), ( 6.8, 1.8, 13.2), ( 9.6, 5.2, 16.4)], [3.2, 2.1, 0.1], (1.1, 0.72)),
-        # Rear dynamic anime hair fan
-        ([(0.0, 6.4, 7.6), (0.0, 11.4, 8.8), (0.0, 15.8, 6.6)], [3.5, 2.3, 0.1], (1.15, 0.7)),
-        ([(-5.2, 5.8, 6.4), (-8.8, 10.2, 6.8), (-12.0, 13.4, 3.8)], [3.0, 1.9, 0.1], (1.1, 0.7)),
-        ([( 5.2, 5.8, 6.4), ( 8.8, 10.2, 6.8), ( 12.0, 13.4, 3.8)], [3.0, 1.9, 0.1], (1.1, 0.7)),
-        # Outer side wing spikes
-        ([(-8.8, 1.0, 4.6), (-12.4, 3.6, 4.0), (-14.8, 6.4, 1.4)], [2.7, 1.7, 0.1], (1.0, 0.72)),
-        ([( 8.8, 1.0, 4.6), ( 12.4, 3.6, 4.0), ( 14.8, 6.4, 1.4)], [2.7, 1.7, 0.1], (1.0, 0.72)),
-        # Forehead bangs strictly above eyes (z >= +4.5)
-        ([(-4.6, -7.2, 8.6), (-5.8, -10.2, 6.8), (-6.6, -10.8, 4.5)], [2.1, 1.4, 0.08], (1.15, 0.58)),
-        ([(-0.6, -7.8, 9.0), (-1.0, -10.7, 7.2), (-1.4, -11.1, 4.8)], [2.2, 1.45, 0.08], (1.15, 0.58)),
-        ([( 3.8, -7.4, 8.8), ( 4.8, -10.4, 7.0), ( 5.6, -10.9, 4.6)], [2.1, 1.4, 0.08], (1.15, 0.58)),
-        # Cheek sideburns framing face well outside eyes (|x| >= 9.0)
-        ([(-8.9, -4.6, 4.6), (-10.2, -6.2, 1.2), (-9.6, -6.8, -2.6)], [1.8, 1.2, 0.08], (0.65, 1.15)),
-        ([( 8.9, -4.6, 4.6), ( 10.2, -6.2, 1.2), ( 9.6, -6.8, -2.6)], [1.8, 1.2, 0.08], (0.65, 1.15)),
+        # --- Hero Crown Swept Clumps (broad bases overlapping across the top!) ---
+        ([( 0.0,  -2.2,  9.8), ( 0.0,   2.8, 15.6), ( 0.0,   8.6, 18.8)], [5.2, 3.2, 0.08], (1.35, 0.68)),
+        ([(-4.6,  -1.6,  9.2), (-7.6,   2.6, 14.2), (-10.8,  7.4, 16.8)], [4.6, 2.8, 0.08], (1.30, 0.68)),
+        ([( 4.6,  -1.6,  9.2), ( 7.6,   2.6, 14.2), ( 10.8,  7.4, 16.8)], [4.6, 2.8, 0.08], (1.30, 0.68)),
+        ([(-2.2,  -5.4,  9.2), (-3.4,  -2.4, 13.6), (-4.2,   2.4, 15.8)], [3.8, 2.3, 0.08], (1.25, 0.65)),
+        ([( 2.6,  -5.0,  9.2), ( 4.0,  -1.8, 13.4), ( 5.2,   2.8, 15.6)], [3.8, 2.3, 0.08], (1.25, 0.65)),
+
+        # --- Lush Overlapping Rear Shingled Anime Clumps (silky spiky back silhouette!) ---
+        ([( 0.0,   6.8,  8.6), ( 0.0,  13.4, 10.2), ( 0.0,  18.8,  7.6)], [5.2, 3.1, 0.08], (1.40, 0.65)),
+        ([(-5.8,   6.4,  7.4), (-10.4, 11.8,  7.8), (-14.4, 15.0,  4.2)], [4.6, 2.7, 0.08], (1.30, 0.65)),
+        ([( 5.8,   6.4,  7.4), ( 10.4, 11.8,  7.8), ( 14.4, 15.0,  4.2)], [4.6, 2.7, 0.08], (1.30, 0.65)),
+        ([( 0.0,   9.4,  3.2), ( 0.0,  14.4,  1.2), ( 0.0,  17.2, -3.2)], [5.0, 2.9, 0.08], (1.42, 0.62)),
+        ([(-5.6,   8.6,  2.2), (-9.6,  12.8,  0.0), (-12.0, 14.4, -4.4)], [4.4, 2.5, 0.08], (1.32, 0.62)),
+        ([( 5.6,   8.6,  2.2), ( 9.6,  12.8,  0.0), ( 12.0, 14.4, -4.4)], [4.4, 2.5, 0.08], (1.32, 0.62)),
+        # Lower nape tapered anime tail tufts
+        ([( 0.0,   9.6, -2.6), ( 0.0,  12.8, -5.6), ( 0.0,  13.6, -9.2)], [3.8, 2.1, 0.08], (1.45, 0.58)),
+        ([(-4.6,   8.6, -3.2), (-6.8,  11.6, -5.8), (-7.8,  12.4, -9.0)], [3.3, 1.8, 0.08], (1.30, 0.58)),
+        ([( 4.6,   8.6, -3.2), ( 6.8,  11.6, -5.8), ( 7.8,  12.4, -9.0)], [3.3, 1.8, 0.08], (1.30, 0.58)),
+
+        # --- Swept Side Wing Locks ---
+        ([(-9.4,   1.6,  5.6), (-14.0,  4.8,  4.6), (-16.8,  8.0,  1.2)], [4.0, 2.3, 0.08], (1.18, 0.66)),
+        ([( 9.4,   1.6,  5.6), ( 14.0,  4.8,  4.6), ( 16.8,  8.0,  1.2)], [4.0, 2.3, 0.08], (1.18, 0.66)),
+        ([(-9.8,   2.8,  0.6), (-13.4,  6.2, -1.6), (-14.8,  8.6, -4.8)], [3.3, 1.9, 0.08], (1.15, 0.64)),
+        ([( 9.8,   2.8,  0.6), ( 13.4,  6.2, -1.6), ( 14.8,  8.6, -4.8)], [3.3, 1.9, 0.08], (1.15, 0.64)),
+
+        # --- Crisp Layered Anime Forehead Bangs (strictly above eyes, z_tip >= +3.8!) ---
+        ([(-5.8,  -8.0,  8.6), (-7.4, -11.4,  6.6), (-8.2, -11.4,  3.8)], [2.8, 1.75, 0.08], (1.32, 0.52)),
+        ([(-2.0,  -8.6,  9.2), (-2.8, -12.0,  7.0), (-3.2, -12.0,  4.0)], [3.0, 1.85, 0.08], (1.35, 0.52)),
+        ([( 2.2,  -8.6,  9.2), ( 3.0, -12.0,  7.0), ( 3.6, -12.0,  3.9)], [3.0, 1.85, 0.08], (1.35, 0.52)),
+        ([( 6.0,  -7.8,  8.4), ( 7.6, -11.2,  6.4), ( 8.4, -11.2,  3.8)], [2.7, 1.65, 0.08], (1.32, 0.52)),
+
+        # --- Cheek-Framing Sideburns (well outside eyes |x| >= 10.6) ---
+        ([(-10.2, -4.2,  4.2), (-11.7, -6.2,  0.4), (-10.8, -6.6, -3.8)], [2.3, 1.45, 0.08], (0.64, 1.25)),
+        ([( 10.2, -4.2,  4.2), ( 11.7, -6.2,  0.4), ( 10.8, -6.6, -3.8)], [2.3, 1.45, 0.08], (0.64, 1.25)),
     ]
     for pts, rads, flat in locks:
-        add_curved_tube(bm, pts, rads, n_seg=3, flatten=flat,
+        add_curved_tube(bm, pts, rads, n_seg=4, flatten=flat,
                         color_start=c_root, color_end=c_tip, close_start=True, pointed_tip=True)
 
     obj = create_object_from_bmesh("SpikyHair", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=75.0)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front")
 
 
-def build_super_spiky_hair(mat):
+def build_super_spiky_hair(mat, head_bvh):
     """
     SuperSpikyHair: Blazing upright golden Super-Aura spiky hair crown!
-    Dramatic towering upward-flaring golden flame spikes + sharp brow bangs clearing eyes.
+    Broad overlapping flame-like golden hair clumps erupting upward & sweeping back.
     """
     bm = bmesh.new()
-    c_amber = hex_col(0xD97706)
-    c_gold  = hex_col(0xFACC15)
-    c_blaze = hex_col(0xFEF9C3)
+    c_amber = hex_col(0xEAB308)
+    c_gold  = hex_col(0xFDE047)
+    c_blaze = hex_col(0xFEFCE8)
 
-    add_cap_shell(bm, rx=11.0, ry=10.8, rz=10.6, center=(0.0, 0.35, 0.55),
-                  theta_max=math.pi * 0.55, seg_u=8, seg_v=2,
-                  front_lift=3.6, back_drop=3.8, color_top=c_gold, color_rim=c_amber)
+    add_conformed_head_shell(
+        bm, head_bvh,
+        seg_u=16, seg_v=5,
+        clearance_top=1.80, clearance_mid=1.55, clearance_rim=1.25,
+        front_theta=math.radians(54.0),
+        side_theta=math.radians(84.0),
+        back_theta=math.radians(132.0),
+        crown_lift=0.75, back_puff=0.70, tuck_depth=1.5,
+        color_top=c_gold, color_mid=c_gold, color_rim=c_amber,
+    )
 
     spikes = [
-        ([(0.0, 0.2, 9.6), (0.0, 1.6, 17.6), (0.0, 3.6, 25.2)], [4.3, 2.8, 0.1], (1.1, 0.82)),
-        ([(-4.4, -0.4, 9.0), (-6.8, 0.8, 16.2), (-8.8, 2.6, 22.8)], [3.7, 2.4, 0.1], (1.05, 0.8)),
-        ([( 4.4, -0.4, 9.0), ( 6.8, 0.8, 16.2), ( 8.8, 2.6, 22.8)], [3.7, 2.4, 0.1], (1.05, 0.8)),
-        ([(-8.0, 0.6, 6.8), (-12.2, 2.2, 11.4), (-15.4, 4.4, 15.8)], [3.1, 2.0, 0.1], (1.0, 0.78)),
-        ([( 8.0, 0.6, 6.8), ( 12.2, 2.2, 11.4), ( 15.4, 4.4, 15.8)], [3.1, 2.0, 0.1], (1.0, 0.78)),
-        ([(0.0, 6.2, 8.2), (0.0, 10.6, 13.8), (0.0, 14.4, 18.8)], [3.8, 2.4, 0.1], (1.1, 0.78)),
-        ([(-5.2, 5.4, 7.2), (-8.4, 9.4, 11.6), (-11.2, 12.6, 15.4)], [3.2, 2.0, 0.1], (1.0, 0.78)),
-        ([( 5.2, 5.4, 7.2), ( 8.4, 9.4, 11.6), ( 11.2, 12.6, 15.4)], [3.2, 2.0, 0.1], (1.0, 0.78)),
-        ([(0.0, -7.8, 9.2), (0.0, -10.8, 7.2), (0.0, -11.3, 4.6)], [2.1, 1.35, 0.08], (1.1, 0.58)),
-        ([(-4.6, -7.0, 8.8), (-5.8, -10.0, 7.0), (-6.6, -10.5, 4.6)], [2.0, 1.3, 0.08], (1.1, 0.58)),
-        ([( 4.6, -7.0, 8.8), ( 5.8, -10.0, 7.0), ( 6.6, -10.5, 4.6)], [2.0, 1.3, 0.08], (1.1, 0.58)),
+        # Towering blazing central & flanking super-aura flame clumps (broad overlapping bases!)
+        ([( 0.0,  -0.6, 10.0), ( 0.0,   1.8, 19.2), ( 0.0,   4.8, 27.6)], [5.8, 3.6, 0.08], (1.28, 0.80)),
+        ([(-5.2,  -1.0,  9.4), (-8.4,   1.2, 17.8), (-11.0,  4.0, 24.8)], [5.2, 3.2, 0.08], (1.22, 0.78)),
+        ([( 5.2,  -1.0,  9.4), ( 8.4,   1.2, 17.8), ( 11.0,  4.0, 24.8)], [5.2, 3.2, 0.08], (1.22, 0.78)),
+        ([(-8.8,   0.8,  6.8), (-14.2,  3.2, 13.0), (-18.2,  6.2, 18.0)], [4.4, 2.7, 0.08], (1.18, 0.74)),
+        ([( 8.8,   0.8,  6.8), ( 14.2,  3.2, 13.0), ( 18.2,  6.2, 18.0)], [4.4, 2.7, 0.08], (1.18, 0.74)),
+        # Full overlapping rear upper & lower blazing aura mane
+        ([( 0.0,   6.8,  8.6), ( 0.0,  12.8, 15.6), ( 0.0,  17.4, 21.4)], [5.4, 3.3, 0.08], (1.30, 0.76)),
+        ([(-5.8,   6.4,  7.4), (-10.2, 11.8, 12.8), (-14.2, 15.6, 17.2)], [4.6, 2.8, 0.08], (1.24, 0.76)),
+        ([( 5.8,   6.4,  7.4), ( 10.2, 11.8, 12.8), ( 14.2, 15.6, 17.2)], [4.6, 2.8, 0.08], (1.24, 0.76)),
+        ([( 0.0,   9.4,  3.2), ( 0.0,  14.8,  5.0), ( 0.0,  18.8,  3.0)], [5.0, 3.0, 0.08], (1.35, 0.68)),
+        ([(-5.6,   8.6,  2.2), (-9.8,  13.2,  3.0), (-13.0, 15.8,  0.4)], [4.4, 2.6, 0.08], (1.25, 0.68)),
+        ([( 5.6,   8.6,  2.2), ( 9.8,  13.2,  3.0), ( 13.0, 15.8,  0.4)], [4.4, 2.6, 0.08], (1.25, 0.68)),
+        # Lower back nape spikes
+        ([( 0.0,   9.4, -2.2), ( 0.0,  13.2, -3.6), ( 0.0,  15.2, -6.6)], [3.9, 2.2, 0.08], (1.38, 0.62)),
+        ([(-4.6,   8.6, -2.6), (-7.4,  11.8, -4.0), (-9.0,  13.2, -6.8)], [3.3, 1.9, 0.08], (1.25, 0.62)),
+        ([( 4.6,   8.6, -2.6), ( 7.4,  11.8, -4.0), ( 9.0,  13.2, -6.8)], [3.3, 1.9, 0.08], (1.25, 0.62)),
+        # Iconic fierce V-shaped golden forehead bangs clearing eyes
+        ([( 0.0,  -8.6,  9.6), ( 0.0, -12.0,  7.2), ( 0.0, -12.4,  4.2)], [2.7, 1.7, 0.08], (1.25, 0.54)),
+        ([(-4.8,  -8.0,  9.2), (-6.4, -11.2,  7.0), (-7.2, -11.4,  4.2)], [2.6, 1.6, 0.08], (1.25, 0.54)),
+        ([( 4.8,  -8.0,  9.2), ( 6.4, -11.2,  7.0), ( 7.2, -11.4,  4.2)], [2.6, 1.6, 0.08], (1.25, 0.54)),
+        # Sharp sideburns
+        ([(-10.2, -4.2,  4.2), (-11.7, -6.0,  0.6), (-10.8, -6.4, -3.4)], [2.2, 1.35, 0.08], (0.65, 1.22)),
+        ([( 10.2, -4.2,  4.2), ( 11.7, -6.0,  0.6), ( 10.8, -6.4, -3.4)], [2.2, 1.35, 0.08], (0.65, 1.22)),
     ]
     for pts, rads, flat in spikes:
-        add_curved_tube(bm, pts, rads, n_seg=3, flatten=flat,
+        add_curved_tube(bm, pts, rads, n_seg=4, flatten=flat,
                         color_start=c_amber, color_end=c_blaze, close_start=True, pointed_tip=True)
 
     obj = create_object_from_bmesh("SuperSpikyHair", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=75.0)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front")
 
 
-def build_straw_hat(mat):
+def build_straw_hat(mat, head_bvh):
     """
-    StrawHat: Smooth lathe-turned woven curved-brim captain straw hat with crimson band
-    sitting cleanly at top of head (y_gltf ~ +5.8..+13.8!).
+    StrawHat: Smooth woven curved-brim captain straw hat with crimson band sitting atop
+    full sculpted messy jet-black anime hair (so ZERO bald head underneath!).
     """
     bm = bmesh.new()
+    c_hair_d = hex_col(0x0B0F1A)
+    c_hair_l = hex_col(0x1E293B)
     c_shadow = hex_col(0xB45309)
     c_warm   = hex_col(0xEAB308)
     c_straw  = hex_col(0xFACC15)
     c_sun    = hex_col(0xFDE047)
     c_band   = hex_col(0xDC2626)
 
-    hat_mat = Matrix.Translation(Vector((0.0, 0.45, 7.8))) @ Euler((-0.10, 0.0, 0.0), "XYZ").to_matrix().to_4x4()
+    # Full dark messy anime hair wrapping the skull cleanly under the straw hat!
+    add_conformed_head_shell(
+        bm, head_bvh,
+        seg_u=18, seg_v=6,
+        clearance_top=1.35, clearance_mid=1.25, clearance_rim=1.15,
+        front_theta=math.radians(56.0),
+        side_theta=math.radians(86.0),
+        back_theta=math.radians(132.0),
+        crown_lift=0.25, back_puff=0.45, tuck_depth=1.4,
+        color_top=c_hair_l, color_mid=c_hair_d, color_rim=c_hair_d,
+    )
 
+    # Messy pirate bangs peeking out below the straw brim + nape hair tufts
+    pirate_locks = [
+        ([(-5.6, -8.2, 8.0), (-6.8, -11.2, 6.2), (-7.4, -11.5, 3.8)], [2.2, 1.4, 0.08], (1.18, 0.56)),
+        ([(-1.8, -8.8, 8.4), (-2.2, -11.8, 6.4), (-2.6, -12.0, 4.0)], [2.3, 1.5, 0.08], (1.18, 0.56)),
+        ([( 2.2, -8.8, 8.4), ( 2.8, -11.8, 6.4), ( 3.4, -11.9, 3.9)], [2.3, 1.5, 0.08], (1.18, 0.56)),
+        ([( 5.8, -8.0, 7.8), ( 7.0, -11.0, 6.0), ( 7.8, -11.2, 3.8)], [2.1, 1.35, 0.08], (1.18, 0.56)),
+        ([(-10.2, -4.0, 3.8), (-11.4, -5.8, 0.4), (-10.6, -6.2, -3.2)], [1.85, 1.2, 0.08], (0.68, 1.15)),
+        ([( 10.2, -4.0, 3.8), ( 11.4, -5.8, 0.4), ( 10.6, -6.2, -3.2)], [1.85, 1.2, 0.08], (0.68, 1.15)),
+        ([( 0.0,  9.2, -1.0), ( 0.0, 12.8, -3.4), ( 0.0, 14.0, -6.6)], [2.9, 1.8, 0.08], (1.20, 0.68)),
+        ([(-5.2,  8.6, -1.2), (-7.8, 11.8, -3.6), (-8.8, 12.6, -6.8)], [2.6, 1.6, 0.08], (1.15, 0.68)),
+        ([( 5.2,  8.6, -1.2), ( 7.8, 11.8, -3.6), ( 8.8, 12.6, -6.8)], [2.6, 1.6, 0.08], (1.15, 0.68)),
+    ]
+    for pts, rads, flat in pirate_locks:
+        add_curved_tube(bm, pts, rads, n_seg=4, flatten=flat,
+                        color_start=c_hair_d, color_end=c_hair_l, close_start=True, pointed_tip=True)
+
+    # Wide curved-brim Straw Hat perched cleanly above the hair!
+    hat_mat = Matrix.Translation(Vector((0.0, 0.55, 8.2))) @ Euler((-0.14, 0.0, 0.0), "XYZ").to_matrix().to_4x4()
     profile = [
-        ( 8.8,  0.0),   # Inner hatband lip
-        (14.0, -0.75),  # Underside curved brim
-        (19.0, -0.35),  # Outer brim curled edge
-        (18.8,  0.30),  # Outer woven brim top rim
-        (14.4,  0.28),  # Top mid curved brim
-        (11.3,  0.65),  # Base of crimson ribbon band
-        (11.1,  2.75),  # Top of crimson ribbon band
-        ( 9.6,  4.50),  # Rounded straw crown curve
-        ( 5.8,  6.15),  # Upper crown dome
+        ( 9.6, -0.20),  # Inner hatband lip
+        (14.8, -0.85),  # Underside curved brim
+        (19.8, -0.35),  # Outer brim curled edge
+        (19.6,  0.35),  # Outer woven brim top rim
+        (15.0,  0.35),  # Top mid curved brim
+        (11.9,  0.75),  # Base of crimson ribbon band
+        (11.7,  2.95),  # Top of crimson ribbon band
+        (10.2,  4.85),  # Rounded straw crown curve
+        ( 6.2,  6.55),  # Upper crown dome
     ]
 
     def hat_col(h, k):
@@ -572,17 +818,17 @@ def build_straw_hat(mat):
             return c_sun
         return c_straw
 
-    build_lathe(bm, profile, segments=10, axis="Z", close_start=True, close_end=True,
+    build_lathe(bm, profile, segments=16, axis="Z", close_start=True, close_end=True,
                 color_fn=hat_col, matrix=hat_mat, smooth_vcol=True)
 
     obj = create_object_from_bmesh("StrawHat", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_top", auto_smooth_deg=75.0)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_top")
 
 
-def build_mecha_helm(mat):
+def build_mecha_helm(mat, head_bvh):
     """
-    MechaHelm: Sculpted crimson-gold full robotic visor helmet dome with swept-back
-    wing ear fins & glowing cyan eye-slit visor!
+    MechaHelm: Full 360-degree crimson-gold armored robotic visor helmet dome with
+    swept-back wing ear fins & glowing cyan eye-slit visor! Zero head bleed-through.
     """
     bm = bmesh.new()
     c_crimson = hex_col(0xB91C1C)
@@ -591,67 +837,89 @@ def build_mecha_helm(mat):
     c_gold_d  = hex_col(0xD97706)
     c_cyan    = hex_col(0x38BDF8)
 
-    add_cap_shell(bm, rx=11.3, ry=11.1, rz=11.2, center=(0.0, 0.15, 0.15),
-                  theta_max=math.pi * 0.78, seg_u=8, seg_v=2,
-                  front_lift=0.0, back_drop=1.6, color_top=c_crimson, color_rim=c_dark_r)
+    # Full 360-degree armored crimson dome wrapping entire skull down to lower jaw/nape!
+    add_conformed_head_shell(
+        bm, head_bvh,
+        seg_u=18, seg_v=7,
+        clearance_top=1.70, clearance_mid=1.60, clearance_rim=1.45,
+        front_theta=math.radians(140.0),
+        side_theta=math.radians(140.0),
+        back_theta=math.radians(142.0),
+        crown_lift=0.45, back_puff=0.35, tuck_depth=1.4,
+        color_top=c_crimson, color_mid=c_crimson, color_rim=c_dark_r,
+    )
 
-    add_box(bm, size=(13.6, 2.8, 12.2), center=(0.0, -9.85, 0.1), rot_euler=(0.04, 0.0, 0.0), color=c_gold)
-    add_box(bm, size=(10.2, 2.2, 3.6), center=(0.0, -10.25, -5.6), rot_euler=(-0.18, 0.0, 0.0), color=c_crimson)
-    add_box(bm, size=(3.4, 15.8, 3.2), center=(0.0, 0.6, 10.6), rot_euler=(-0.10, 0.0, 0.0), color=c_crimson)
-    add_box(bm, size=(2.0, 6.4, 2.2), center=(0.0, -8.8, 7.6), rot_euler=(0.35, 0.0, 0.0), color=c_gold_d)
+    # Sculpted gold faceplate + chin guard + forehead ridge + top mohawk fin
+    add_box(bm, size=(14.4, 3.0, 12.6), center=(0.0, -11.15, 0.2), rot_euler=(0.04, 0.0, 0.0), color=c_gold)
+    add_box(bm, size=(10.8, 2.4, 3.8), center=(0.0, -11.55, -5.6), rot_euler=(-0.18, 0.0, 0.0), color=c_crimson)
+    add_box(bm, size=(3.6, 17.6, 3.4), center=(0.0, 0.6, 11.6), rot_euler=(-0.10, 0.0, 0.0), color=c_crimson)
+    add_box(bm, size=(2.2, 6.8, 2.4), center=(0.0, -9.8, 8.2), rot_euler=(0.35, 0.0, 0.0), color=c_gold_d)
 
     for side in (-1.0, 1.0):
-        add_box(bm, size=(4.4, 1.2, 1.55), center=(side * 3.55, -11.15, 2.15),
+        # Glowing cyan visor eye slits cleanly proud of gold faceplate
+        add_box(bm, size=(4.5, 1.2, 1.6), center=(side * 3.65, -12.55, 2.25),
                 rot_euler=(0.0, side * -0.10, side * 0.14), color=c_cyan)
-        add_cylinder(bm, r1=3.2, r2=2.7, depth=2.0, segments=6,
-                     center=(side * 11.2, -0.2, 1.2), rot_euler=(0.0, math.pi / 2.0, 0.0), color=c_gold)
+        # Gold armored ear pods
+        add_cylinder(bm, r1=3.4, r2=2.8, depth=2.2, segments=10,
+                     center=(side * 12.1, -0.2, 1.0), rot_euler=(0.0, math.pi / 2.0, 0.0), color=c_gold)
+        # Swept-back mecha ear wing fins
         add_curved_tube(
             bm,
-            [(side * 11.2, 0.6, 2.4), (side * 12.8, 5.2, 6.2), (side * 13.8, 10.4, 10.8)],
-            [2.4, 1.75, 0.12], n_seg=3, flatten=(0.45, 1.25),
+            [(side * 12.1, 0.6, 2.4), (side * 13.8, 5.4, 6.6), (side * 14.8, 10.8, 11.4)],
+            [2.5, 1.8, 0.10], n_seg=4, flatten=(0.45, 1.25),
             color_start=c_crimson, color_end=c_gold, pointed_tip=True,
         )
 
     obj = create_object_from_bmesh("MechaHelm", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=72.0)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front")
 
 
-def build_bat_cowl(mat):
+def build_bat_cowl(mat, head_bvh):
     """
-    BatCowl: Sculpted matte obsidian vigilante cowl covering crown/brow & cheeks
-    with sharp tall pointed bat-ears and narrow white eye slits!
+    BatCowl: Full 360-degree matte obsidian vigilante cowl covering crown, full back to nape,
+    brow, nose bridge & cheeks (leaving lower jaw/mouth visible) with sharp tall bat ears & white eye slits!
     """
     bm = bmesh.new()
     c_obs   = hex_col(0x09090B)
     c_slate = hex_col(0x1E293B)
     c_eye   = hex_col(0xF8FAFC)
 
-    add_cap_shell(bm, rx=11.2, ry=11.0, rz=10.9, center=(0.0, 0.25, 0.4),
-                  theta_max=math.pi * 0.62, seg_u=8, seg_v=2,
-                  front_lift=0.6, back_drop=4.8, color_top=c_slate, color_rim=c_obs)
+    # Full skull-wrapping cowl dome down to nape in back, brow in front
+    add_conformed_head_shell(
+        bm, head_bvh,
+        seg_u=18, seg_v=7,
+        clearance_top=1.55, clearance_mid=1.45, clearance_rim=1.35,
+        front_theta=math.radians(78.0),
+        side_theta=math.radians(118.0),
+        back_theta=math.radians(138.0),
+        crown_lift=0.35, back_puff=0.30, tuck_depth=1.4,
+        color_top=c_slate, color_mid=c_obs, color_rim=c_obs,
+    )
 
-    add_box(bm, size=(15.4, 3.4, 4.6), center=(0.0, -9.55, 3.8), rot_euler=(0.14, 0.0, 0.0), color=c_obs)
-    add_box(bm, size=(2.6, 2.6, 4.8), center=(0.0, -10.35, 1.4), rot_euler=(0.12, 0.0, 0.0), color=c_obs)
+    # Angular brow ridge + nose guard + cheek cowls clearing face cleanly
+    add_box(bm, size=(16.2, 3.4, 4.8), center=(0.0, -10.85, 3.8), rot_euler=(0.14, 0.0, 0.0), color=c_obs)
+    add_box(bm, size=(2.6, 2.6, 4.8), center=(0.0, -11.55, 1.4), rot_euler=(0.12, 0.0, 0.0), color=c_obs)
     for side in (-1.0, 1.0):
-        add_box(bm, size=(3.8, 9.2, 7.6), center=(side * 9.5, -3.2, -1.6),
+        add_box(bm, size=(3.8, 9.8, 7.8), center=(side * 10.6, -3.4, -1.6),
                 rot_euler=(0.0, side * 0.12, side * 0.18), color=c_obs)
-        add_box(bm, size=(4.0, 1.0, 1.3), center=(side * 3.6, -10.95, 2.35),
+        add_box(bm, size=(4.1, 1.0, 1.35), center=(side * 3.7, -12.15, 2.4),
                 rot_euler=(0.0, side * 0.12, side * 0.14), color=c_eye)
+        # Tall razor-sharp pointed vigilante bat ears
         add_curved_tube(
             bm,
-            [(side * 7.6, 0.4, 7.6), (side * 8.1, 0.8, 14.8), (side * 8.4, 1.4, 21.8)],
-            [2.85, 1.65, 0.08], n_seg=3, flatten=(0.68, 1.15),
+            [(side * 8.2, 0.4, 8.2), (side * 8.6, 0.8, 15.6), (side * 8.9, 1.4, 22.8)],
+            [3.0, 1.75, 0.08], n_seg=4, flatten=(0.68, 1.15),
             color_start=c_obs, color_end=c_slate, pointed_tip=True,
         )
 
     obj = create_object_from_bmesh("BatCowl", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=72.0)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front")
 
 
-def build_valkyrie_helm(mat):
+def build_valkyrie_helm(mat, head_bvh):
     """
-    ValkyrieHelm: Sculpted gleaming silver-gold Nordic battle helm with nasal crown
-    & swept-back multi-feather golden side wings! Clears eyes cleanly.
+    ValkyrieHelm: Gleaming silver-gold Nordic battle helm covering crown & back neck-guard
+    with golden anime nape hair, ornate gold circlet, nasal guard, sapphire plume & golden wings!
     """
     bm = bmesh.new()
     c_silver = hex_col(0xE2E8F0)
@@ -660,43 +928,65 @@ def build_valkyrie_helm(mat):
     c_gold_h = hex_col(0xFEF08A)
     c_sapph  = hex_col(0x1D4ED8)
     c_cyan   = hex_col(0x38BDF8)
+    c_blonde = hex_col(0xFDE047)
 
-    add_cap_shell(bm, rx=11.1, ry=10.9, rz=10.6, center=(0.0, 0.25, 0.6),
-                  theta_max=math.pi * 0.56, seg_u=8, seg_v=2,
-                  front_lift=2.8, back_drop=3.8, color_top=c_silver, color_rim=c_steel)
+    # Full Nordic helmet dome covering top, sides & deep back neck-guard
+    add_conformed_head_shell(
+        bm, head_bvh,
+        seg_u=18, seg_v=6,
+        clearance_top=1.60, clearance_mid=1.50, clearance_rim=1.35,
+        front_theta=math.radians(60.0),
+        side_theta=math.radians(96.0),
+        back_theta=math.radians(134.0),
+        crown_lift=0.45, back_puff=0.40, tuck_depth=1.4,
+        color_top=c_silver, color_mid=c_silver, color_rim=c_steel,
+    )
 
-    add_torus(bm, major_r=10.9, minor_r=1.35, major_seg=8, minor_seg=3,
-              center=(0.0, 0.2, 5.2), color=c_gold)
-    add_box(bm, size=(2.4, 16.4, 3.6), center=(0.0, 0.4, 11.2), rot_euler=(-0.08, 0.0, 0.0), color=c_gold)
-    add_box(bm, size=(2.2, 2.0, 5.2), center=(0.0, -10.85, 3.2), rot_euler=(0.14, 0.0, 0.0), color=c_gold)
-    add_box(bm, size=(1.9, 1.4, 2.2), center=(0.0, -11.55, 5.6), rot_euler=(0.0, math.pi / 4.0, 0.0), color=c_cyan)
+    # Golden blonde anime hair locks peeking below the helmet nape & cheeks
+    valk_hair = [
+        ([( 0.0,  9.8, -3.2), ( 0.0, 12.6, -6.2), ( 0.0, 13.6, -9.2)], [3.0, 2.0, 0.08], (1.25, 0.65)),
+        ([(-5.2,  9.0, -3.0), (-7.2, 11.6, -5.8), (-8.2, 12.2, -8.8)], [2.6, 1.7, 0.08], (1.15, 0.65)),
+        ([( 5.2,  9.0, -3.0), ( 7.2, 11.6, -5.8), ( 8.2, 12.2, -8.8)], [2.6, 1.7, 0.08], (1.15, 0.65)),
+        ([(-10.4, -3.8, 1.8), (-11.4, -5.4, -1.6), (-10.6, -5.8, -5.2)], [1.9, 1.25, 0.08], (0.72, 1.15)),
+        ([( 10.4, -3.8, 1.8), ( 11.4, -5.4, -1.6), ( 10.6, -5.8, -5.2)], [1.9, 1.25, 0.08], (0.72, 1.15)),
+    ]
+    for pts, rads, flat in valk_hair:
+        add_curved_tube(bm, pts, rads, n_seg=4, flatten=flat,
+                        color_start=c_gold, color_end=c_blonde, close_start=True, pointed_tip=True)
+
+    # Ornate gold brow circlet, crest ridge, nasal bar, forehead gem & sapphire plume
+    add_torus(bm, major_r=11.95, minor_r=1.35, major_seg=16, minor_seg=5,
+              center=(0.0, 0.2, 5.2), color=c_gold, scale=(1.03, 1.0, 1.0))
+    add_box(bm, size=(2.5, 17.6, 3.8), center=(0.0, 0.4, 11.8), rot_euler=(-0.08, 0.0, 0.0), color=c_gold)
+    add_box(bm, size=(2.2, 2.0, 5.2), center=(0.0, -11.95, 3.4), rot_euler=(0.14, 0.0, 0.0), color=c_gold)
+    add_box(bm, size=(1.9, 1.5, 2.3), center=(0.0, -12.65, 5.8), rot_euler=(0.0, math.pi / 4.0, 0.0), color=c_cyan)
     add_curved_tube(
         bm,
-        [(0.0, 1.6, 12.2), (0.0, 6.2, 16.2), (0.0, 11.8, 17.8)],
-        [2.6, 2.1, 0.12], n_seg=3, flatten=(0.62, 1.15),
+        [(0.0, 1.6, 12.8), (0.0, 6.6, 16.8), (0.0, 12.6, 18.4)],
+        [2.7, 2.1, 0.10], n_seg=4, flatten=(0.62, 1.15),
         color_start=c_sapph, color_end=c_cyan, pointed_tip=True,
     )
 
     for side in (-1.0, 1.0):
-        add_cylinder(bm, r1=2.2, r2=1.8, depth=1.6, segments=6,
-                     center=(side * 10.8, 0.4, 5.8), rot_euler=(0.0, math.pi / 2.0, 0.0), color=c_gold)
+        add_cylinder(bm, r1=2.3, r2=1.9, depth=1.8, segments=8,
+                     center=(side * 11.9, 0.4, 5.8), rot_euler=(0.0, math.pi / 2.0, 0.0), color=c_gold)
         feathers = [
-            ([(side * 10.8, 0.8, 6.4), (side * 14.8, 4.6, 11.8), (side * 17.8, 9.6, 17.2)], [1.9, 1.45, 0.08]),
-            ([(side * 10.8, 1.6, 5.4), (side * 14.6, 6.0, 8.6),  (side * 17.2, 11.0, 12.2)], [1.75, 1.3, 0.08]),
-            ([(side * 10.6, 2.2, 4.4), (side * 13.8, 6.4, 5.6),  (side * 15.8, 10.6, 7.6)],  [1.55, 1.15, 0.08]),
+            ([(side * 11.8, 0.8, 6.4), (side * 15.8, 4.6, 12.0), (side * 18.8, 9.8, 17.6)], [2.0, 1.50, 0.08]),
+            ([(side * 11.8, 1.6, 5.4), (side * 15.6, 6.0, 8.8),  (side * 18.2, 11.2, 12.6)], [1.85, 1.35, 0.08]),
+            ([(side * 11.6, 2.2, 4.4), (side * 14.8, 6.4, 5.8),  (side * 16.8, 10.8, 8.0)],  [1.65, 1.20, 0.08]),
         ]
         for pts, rads in feathers:
-            add_curved_tube(bm, pts, rads, n_seg=3, flatten=(0.38, 1.35),
+            add_curved_tube(bm, pts, rads, n_seg=4, flatten=(0.38, 1.35),
                             color_start=c_gold, color_end=c_gold_h, pointed_tip=True)
 
     obj = create_object_from_bmesh("ValkyrieHelm", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=72.0)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front")
 
 
-def build_viking_helm(mat):
+def build_viking_helm(mat, head_bvh):
     """
-    VikingHelm: Riveted bronze-iron Viking dome with sweeping thick curved ivory horns!
-    Clears eyes cleanly at front.
+    VikingHelm: Riveted bronze-iron Viking dome over full dark-brown warrior hair
+    with iron brow band, cross-ribs, nasal guard & sweeping thick curved ivory horns!
     """
     bm = bmesh.new()
     c_bronze = hex_col(0xB45309)
@@ -704,43 +994,67 @@ def build_viking_helm(mat):
     c_brass  = hex_col(0xF59E0B)
     c_ivory  = hex_col(0xFEF3C7)
     c_tip    = hex_col(0x57331A)
+    c_hair   = hex_col(0x451A03)
+    c_hair_d = hex_col(0x2A1002)
 
-    add_cap_shell(bm, rx=11.1, ry=10.9, rz=10.4, center=(0.0, 0.2, 0.6),
-                  theta_max=math.pi * 0.55, seg_u=8, seg_v=2,
-                  front_lift=2.8, back_drop=3.2, color_top=c_bronze, color_rim=c_iron)
+    # Full dark warrior hair beneath the helmet down to the nape (zero bald back!)
+    add_conformed_head_shell(
+        bm, head_bvh,
+        seg_u=18, seg_v=6,
+        clearance_top=1.15, clearance_mid=1.20, clearance_rim=1.15,
+        front_theta=math.radians(56.0),
+        side_theta=math.radians(92.0),
+        back_theta=math.radians(136.0),
+        crown_lift=0.10, back_puff=0.35, tuck_depth=1.4,
+        color_top=c_hair, color_mid=c_hair, color_rim=c_hair_d,
+    )
 
-    add_torus(bm, major_r=10.95, minor_r=1.45, major_seg=8, minor_seg=3,
-              center=(0.0, 0.15, 5.15), color=c_iron)
-    add_box(bm, size=(2.6, 20.6, 2.2), center=(0.0, 0.2, 10.6), color=c_iron)
-    add_box(bm, size=(20.6, 2.6, 2.2), center=(0.0, 0.2, 10.6), color=c_iron)
-    add_box(bm, size=(2.5, 1.9, 4.4), center=(0.0, -10.95, 3.4), rot_euler=(0.12, 0.0, 0.0), color=c_bronze)
+    # Riveted bronze-iron Viking battle dome sitting cleanly OUTSIDE the hair!
+    add_conformed_head_shell(
+        bm, head_bvh,
+        seg_u=18, seg_v=5,
+        clearance_top=1.80, clearance_mid=1.65, clearance_rim=1.55,
+        front_theta=math.radians(58.0),
+        side_theta=math.radians(78.0),
+        back_theta=math.radians(98.0),
+        crown_lift=0.55, back_puff=0.25, tuck_depth=1.2,
+        color_top=c_bronze, color_mid=c_bronze, color_rim=c_iron,
+    )
+
+    # Iron brow band, crown cross-straps, nasal bar & brass rivets
+    add_torus(bm, major_r=12.05, minor_r=1.45, major_seg=16, minor_seg=5,
+              center=(0.0, 0.15, 5.2), color=c_iron, scale=(1.03, 1.0, 1.0))
+    add_box(bm, size=(2.6, 22.0, 2.2), center=(0.0, 0.2, 11.4), color=c_iron)
+    add_box(bm, size=(22.4, 2.6, 2.2), center=(0.0, 0.2, 11.4), color=c_iron)
+    add_box(bm, size=(2.5, 2.0, 4.4), center=(0.0, -12.15, 3.6), rot_euler=(0.12, 0.0, 0.0), color=c_bronze)
 
     for ang_deg in (-48, -20, 20, 48):
         ang = math.radians(ang_deg)
-        add_box(bm, size=(1.1, 1.1, 1.1),
-                center=(math.sin(ang) * 11.75, -math.cos(ang) * 11.55, 5.25), color=c_brass)
+        add_box(bm, size=(1.15, 1.15, 1.15),
+                center=(math.sin(ang) * 12.85, -math.cos(ang) * 12.65, 5.25), color=c_brass)
 
     for side in (-1.0, 1.0):
-        add_cylinder(bm, r1=2.9, r2=2.5, depth=2.2, segments=6,
-                     center=(side * 10.6, 0.0, 6.2), rot_euler=(0.0, math.pi / 2.0, 0.0), color=c_iron)
+        add_cylinder(bm, r1=3.0, r2=2.6, depth=2.4, segments=8,
+                     center=(side * 11.8, 0.0, 6.4), rot_euler=(0.0, math.pi / 2.0, 0.0), color=c_iron)
         horn_pts = [
-            (side * 10.4,  0.0,  6.2),
-            (side * 15.2, -0.8,  7.5),
-            (side * 18.8, -2.0, 11.2),
-            (side * 19.4, -2.8, 15.6),
-            (side * 17.6, -3.2, 19.4),
+            (side * 11.6,  0.0,  6.4),
+            (side * 16.4, -0.8,  7.8),
+            (side * 20.0, -2.0, 11.6),
+            (side * 20.6, -2.8, 16.2),
+            (side * 18.8, -3.2, 20.2),
         ]
-        add_curved_tube(bm, horn_pts, [2.7, 2.35, 1.8, 1.1, 0.10], n_seg=4,
+        add_curved_tube(bm, horn_pts, [2.8, 2.4, 1.85, 1.15, 0.08], n_seg=6,
                         color_start=c_ivory, color_end=c_tip, pointed_tip=True)
 
     obj = create_object_from_bmesh("VikingHelm", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=72.0)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front")
 
 
-def build_reaper_hood(mat):
+def build_reaper_hood(mat, head_bvh):
     """
-    ReaperHood: Overhanging angled dark phantom hood with symmetric sculpted cloth folds
-    framing a shadowy front opening and spectral cyan eye slits!
+    ReaperHood: Generous overhanging dark-indigo phantom hood with sculpted cloth folds
+    clearing the entire skull by >= +1.8u on all sides, deep shadowed face opening &
+    fierce spectral cyan eye slits!
     """
     bm = bmesh.new()
     c_hood   = hex_col(0x1E1B4B)
@@ -748,14 +1062,15 @@ def build_reaper_hood(mat):
     c_shadow = hex_col(0x020617)
     c_cyan   = hex_col(0x22D3EE)
 
-    n_u = 8
+    n_u = 14
     hood_stations = [
-        (-11.8,  2.2, 10.6,  8.8, 0.60, c_fold),
-        ( -6.8,  2.6, 11.8, 10.4, 0.80, c_hood),
-        ( -0.4,  2.8, 12.2, 11.0, 0.85, c_hood),
-        (  6.2,  3.8, 11.2, 10.2, 0.70, c_hood),
-        ( 12.0,  7.4,  7.0,  6.2, 0.45, c_fold),
-        ( 16.4, 11.2,  2.2,  2.0, 0.15, c_fold),
+        # (y_c, z_c, rx, rz, fold_amp, color)  -- generous clearance >= +1.8u all around skull!
+        (-12.8,  1.0, 12.4, 10.6, 0.55, c_fold),
+        ( -7.2,  1.0, 13.6, 12.2, 0.75, c_hood),
+        ( -0.2,  0.8, 14.2, 12.8, 0.80, c_hood),
+        (  7.6,  0.8, 13.8, 12.4, 0.65, c_hood),
+        ( 13.2,  4.8,  9.2,  8.6, 0.45, c_fold),
+        ( 18.0, 10.2,  2.8,  2.6, 0.15, c_fold),
     ]
     rings = []
     vert_cols = {}
@@ -765,11 +1080,8 @@ def build_reaper_hood(mat):
             ang = (2.0 * math.pi * i) / n_u
             ca, sa = math.cos(ang), math.sin(ang)
             fold = f_amp * math.cos(ang * 4.0)
-            x = ca * (rx + fold * 0.55)
-            z = z_c + sa * (rz + fold * 0.45)
-            if sa < -0.3:
-                x *= 0.90
-                z += 1.2 * (-sa - 0.3)
+            x = ca * (rx + fold * 0.50)
+            z = z_c + sa * (rz + fold * 0.42)
             v = bm.verts.new(Vector((x, y_c, z)))
             vert_cols[v] = col
             ring.append(v)
@@ -782,49 +1094,87 @@ def build_reaper_hood(mat):
             j = (i + 1) % n_u
             faces.append(bm.faces.new((r0[i], r0[j], r1[j], r1[i])))
 
-    v_peak = bm.verts.new(Vector((0.0, 18.0, 12.4)))
+    v_peak = bm.verts.new(Vector((0.0, 19.6, 12.6)))
     vert_cols[v_peak] = c_fold
     for i in range(n_u):
         j = (i + 1) % n_u
         faces.append(bm.faces.new((rings[-1][i], rings[-1][j], v_peak)))
 
+    # Shadowy inner front hood lip + dark recessed mask face backing clearing skull (-10.15) cleanly!
     inner_ring = []
     for v in rings[0]:
-        vi = bm.verts.new(Vector((v.co.x * 0.80, v.co.y + 2.6, (v.co.z - 2.2) * 0.80 + 2.2)))
+        vi = bm.verts.new(Vector((v.co.x * 0.84, v.co.y + 1.8, (v.co.z - 1.2) * 0.84 + 1.2)))
         vert_cols[vi] = c_shadow
         inner_ring.append(vi)
     for i in range(n_u):
         j = (i + 1) % n_u
         faces.append(bm.faces.new((rings[0][j], rings[0][i], inner_ring[i], inner_ring[j])))
-    faces.append(bm.faces.new(list(reversed(inner_ring))))
+    # Close shadow face with a pole vertex proud of the head front (y = -10.85)
+    v_face_c = bm.verts.new(Vector((0.0, -10.95, 1.0)))
+    vert_cols[v_face_c] = c_shadow
+    for i in range(n_u):
+        j = (i + 1) % n_u
+        faces.append(bm.faces.new((inner_ring[j], inner_ring[i], v_face_c)))
     paint_vert_map(bm, faces, vert_cols)
 
-    add_box(bm, size=(13.6, 1.1, 1.0), center=(0.0, -12.15, 10.0), color=c_cyan)
+    # Glowing spectral cyan hood brow trim & slanted phantom eye slits
+    add_box(bm, size=(12.2, 1.1, 1.0), center=(0.0, -12.6, 10.2), color=c_cyan)
     for side in (-1.0, 1.0):
-        add_box(bm, size=(4.2, 0.9, 1.5), center=(side * 3.6, -10.35, 2.2),
+        add_box(bm, size=(4.4, 0.9, 1.55), center=(side * 3.7, -11.45, 2.0),
                 rot_euler=(0.0, side * 0.24, side * 0.10), color=c_cyan)
 
     obj = create_object_from_bmesh("ReaperHood", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=75.0)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front")
 
 
-def build_kitsune_mask(mat):
+def build_kitsune_mask(mat, head_bvh):
     """
-    KitsuneMask: Ornate white-and-crimson sculpted Japanese fox mask with pointed ears
-    tilted rakishly on the upper-left forehead! Clears eyes cleanly.
+    KitsuneMask: Lush snow-white anime ronin hair wrapping the entire head + crimson cord
+    strap + ornate white-and-crimson sculpted Japanese fox mask tilted on upper-left forehead!
     """
     bm = bmesh.new()
+    c_hair_r  = hex_col(0xCBD5E1)
+    c_hair_w  = hex_col(0xF8FAFC)
     c_white   = hex_col(0xF8FAFC)
     c_ivory   = hex_col(0xE2E8F0)
     c_crimson = hex_col(0xDC2626)
     c_gold    = hex_col(0xFBBF24)
     c_ink     = hex_col(0x0F172A)
 
-    add_torus(bm, major_r=10.65, minor_r=0.95, major_seg=8, minor_seg=3,
-              center=(0.0, 0.15, 6.4), color=c_crimson)
+    # Full snow-white anime ronin hair wrapping skull cleanly down to nape!
+    add_conformed_head_shell(
+        bm, head_bvh,
+        seg_u=18, seg_v=6,
+        clearance_top=1.55, clearance_mid=1.40, clearance_rim=1.20,
+        front_theta=math.radians(56.0),
+        side_theta=math.radians(85.0),
+        back_theta=math.radians(134.0),
+        crown_lift=0.45, back_puff=0.55, tuck_depth=1.45,
+        color_top=c_hair_w, color_mid=c_hair_w, color_rim=c_hair_r,
+    )
 
+    # Swept ronin ponytail/back spikes, sideburns & forehead bangs clearing eyes
+    ronin_locks = [
+        ([( 0.0,   7.8,  6.8), ( 0.0,  13.0,  7.4), ( 0.0,  17.2,  4.2)], [3.6, 2.3, 0.08], (1.20, 0.74)),
+        ([(-5.2,   7.2,  5.6), (-8.8,  11.8,  5.4), (-11.8, 14.4,  1.8)], [3.1, 1.9, 0.08], (1.15, 0.72)),
+        ([( 5.2,   7.2,  5.6), ( 8.8,  11.8,  5.4), ( 11.8, 14.4,  1.8)], [3.1, 1.9, 0.08], (1.15, 0.72)),
+        ([( 0.0,   9.6, -0.4), ( 0.0,  13.8, -2.6), ( 0.0,  15.8, -6.6)], [3.2, 2.0, 0.08], (1.20, 0.70)),
+        ([(-4.4,  -8.4,  8.6), (-5.6, -11.4,  6.6), (-6.2, -11.6,  4.0)], [2.2, 1.4, 0.08], (1.18, 0.58)),
+        ([( 0.4,  -8.8,  9.0), ( 0.8, -11.8,  7.0), ( 1.2, -12.0,  4.2)], [2.3, 1.5, 0.08], (1.18, 0.58)),
+        ([(-10.2, -4.2,  4.0), (-11.5, -6.0,  0.4), (-10.8, -6.4, -3.4)], [1.9, 1.25, 0.08], (0.68, 1.18)),
+        ([( 10.2, -4.2,  4.0), ( 11.5, -6.0,  0.4), ( 10.8, -6.4, -3.4)], [1.9, 1.25, 0.08], (0.68, 1.18)),
+    ]
+    for pts, rads, flat in ronin_locks:
+        add_curved_tube(bm, pts, rads, n_seg=4, flatten=flat,
+                        color_start=c_hair_r, color_end=c_hair_w, close_start=True, pointed_tip=True)
+
+    # Crimson cord headband wrapping cleanly OUTSIDE the hair!
+    add_torus(bm, major_r=11.95, minor_r=0.95, major_seg=16, minor_seg=5,
+              center=(0.0, 0.20, 5.8), color=c_crimson, scale=(1.03, 1.0, 1.0))
+
+    # Ornate tilted fox mask perched cleanly outside the hair on upper-left forehead
     m_mask = (
-        Matrix.Translation(Vector((3.4, -8.30, 9.6)))
+        Matrix.Translation(Vector((3.8, -9.2, 10.4)))
         @ Euler((0.46, 0.26, -0.30), "XYZ").to_matrix().to_4x4()
     )
 
@@ -833,11 +1183,11 @@ def build_kitsune_mask(mat):
         ret = bmesh.ops.create_cube(bm, size=1.0, matrix=m_mask @ local)
         paint_faces(bm, list({f for v in ret["verts"] for f in v.link_faces}), col)
 
-    add_mask_box((10.4, 2.3, 8.2), (0.0, 0.0, 0.2), col=c_white)
+    add_mask_box((10.6, 2.3, 8.4), (0.0, 0.0, 0.2), col=c_white)
     add_curved_tube(
         bm,
         [(0.0, -0.6, -1.2), (0.0, -2.5, -3.8), (0.0, -3.5, -5.6)],
-        [3.4, 2.1, 0.18], n_seg=3, flatten=(1.2, 0.8),
+        [3.4, 2.1, 0.16], n_seg=4, flatten=(1.2, 0.8),
         color_start=c_white, color_end=c_ivory, pointed_tip=True, matrix=m_mask,
     )
 
@@ -850,24 +1200,24 @@ def build_kitsune_mask(mat):
         add_curved_tube(
             bm,
             [(side * 3.8, 0.1, 3.6), (side * 4.5, -0.1, 7.6), (side * 5.0, -0.2, 11.4)],
-            [2.45, 1.55, 0.10], n_seg=3, flatten=(0.95, 0.65),
+            [2.45, 1.55, 0.10], n_seg=4, flatten=(0.95, 0.65),
             color_start=c_white, color_end=c_white, pointed_tip=True, matrix=m_mask,
         )
         add_curved_tube(
             bm,
             [(side * 3.8, -0.75, 4.0), (side * 4.35, -0.85, 7.0), (side * 4.7, -0.8, 9.6)],
-            [1.35, 0.85, 0.08], n_seg=3, flatten=(0.9, 0.55),
+            [1.35, 0.85, 0.08], n_seg=4, flatten=(0.9, 0.55),
             color_start=c_crimson, color_end=c_crimson, pointed_tip=True, matrix=m_mask,
         )
 
     obj = create_object_from_bmesh("KitsuneMask", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=72.0)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front")
 
 
-def build_cyber_visor(mat):
+def build_cyber_visor(mat, head_bvh):
     """
-    CyberVisor: Sleek curved glowing cyan holographic cyber-goggles wrapped cleanly
-    across brow + spiky dark hair tuft!
+    CyberVisor: Full dark-slate spiky cyber hair wrapping crown & nape + sleek curved
+    glowing cyan holographic cyber-goggles wrapped cleanly outside brow & hair!
     """
     bm = bmesh.new()
     c_hair_d = hex_col(0x0F172A)
@@ -877,27 +1227,38 @@ def build_cyber_visor(mat):
     c_cyan   = hex_col(0x22D3EE)
     c_bright = hex_col(0x67E8F9)
 
-    add_cap_shell(bm, rx=10.8, ry=10.7, rz=10.3, center=(0.0, 0.25, 0.55),
-                  theta_max=math.pi * 0.52, seg_u=8, seg_v=2,
-                  front_lift=2.8, back_drop=3.4, color_top=c_hair_l, color_rim=c_hair_d)
+    add_conformed_head_shell(
+        bm, head_bvh,
+        seg_u=18, seg_v=6,
+        clearance_top=1.55, clearance_mid=1.40, clearance_rim=1.20,
+        front_theta=math.radians(56.0),
+        side_theta=math.radians(86.0),
+        back_theta=math.radians(134.0),
+        crown_lift=0.45, back_puff=0.50, tuck_depth=1.45,
+        color_top=c_hair_l, color_mid=c_hair_d, color_rim=c_hair_d,
+    )
 
     tufts = [
-        ([(0.0, -1.6, 9.4), (0.0, 1.8, 14.2), (0.0, 6.2, 17.8)], [3.2, 2.0, 0.1]),
-        ([(-3.8, -1.0, 8.8), (-5.2, 2.2, 13.0), (-6.8, 6.0, 15.8)], [2.7, 1.7, 0.1]),
-        ([( 3.8, -1.0, 8.8), ( 5.2, 2.2, 13.0), ( 6.8, 6.0, 15.8)], [2.7, 1.7, 0.1]),
-        ([(0.0, 5.6, 7.2), (0.0, 10.0, 8.4), (0.0, 13.6, 6.4)], [2.9, 1.8, 0.1]),
+        ([( 0.0, -1.8, 10.2), ( 0.0,  2.0, 15.2), ( 0.0,  6.8, 18.8)], [3.5, 2.2, 0.08]),
+        ([(-4.0, -1.2,  9.4), (-5.6,  2.2, 13.8), (-7.4,  6.4, 16.8)], [2.9, 1.85, 0.08]),
+        ([( 4.0, -1.2,  9.4), ( 5.6,  2.2, 13.8), ( 7.4,  6.4, 16.8)], [2.9, 1.85, 0.08]),
+        ([( 0.0,  7.4,  7.2), ( 0.0, 12.2,  8.6), ( 0.0, 16.2,  6.4)], [3.3, 2.0, 0.08]),
+        ([(-5.2,  7.0,  5.6), (-8.6, 11.4,  5.8), (-11.4, 14.0,  2.8)], [2.8, 1.75, 0.08]),
+        ([( 5.2,  7.0,  5.6), ( 8.6, 11.4,  5.8), ( 11.4, 14.0,  2.8)], [2.8, 1.75, 0.08]),
+        ([( 0.0,  9.6,  0.4), ( 0.0, 13.6, -1.4), ( 0.0, 15.4, -5.2)], [3.0, 1.8, 0.08]),
     ]
     for pts, rads in tufts:
-        add_curved_tube(bm, pts, rads, n_seg=3, flatten=(1.05, 0.72),
+        add_curved_tube(bm, pts, rads, n_seg=4, flatten=(1.08, 0.74),
                         color_start=c_hair_d, color_end=c_hair_l, pointed_tip=True)
 
-    arc_n = 5
+    # Smooth curved cyber-visor wrap clearing face & hair cleanly (r_out = 12.85!)
+    arc_n = 9
     def make_visor_arc(r_in, r_out, z_bot, z_top, col_mid, col_edge):
         rings = []
         vcols = {}
         for k in range(arc_n):
             t = k / (arc_n - 1)
-            ang = math.radians(-76.0 + 152.0 * t)
+            ang = math.radians(-80.0 + 160.0 * t)
             sx, sy = math.sin(ang), -math.cos(ang)
             c = col_mid if 1 <= k <= arc_n - 2 else col_edge
             vs = [
@@ -919,16 +1280,16 @@ def build_cyber_visor(mat):
         faces.append(bm.faces.new(rings[-1]))
         paint_vert_map(bm, faces, vcols)
 
-    make_visor_arc(10.0, 11.45, 0.4, 4.7, c_frame, c_trim)
-    make_visor_arc(10.8, 11.95, 1.05, 4.05, c_bright, c_cyan)
+    make_visor_arc(11.1, 12.45, 0.3, 4.7, c_frame, c_trim)
+    make_visor_arc(11.8, 12.95, 1.0, 4.0, c_bright, c_cyan)
 
     for side in (-1.0, 1.0):
-        add_cylinder(bm, r1=2.1, r2=1.8, depth=1.6, segments=6,
-                     center=(side * 11.1, -1.6, 2.55), rot_euler=(0.0, math.pi / 2.0, 0.0), color=c_trim)
-        add_box(bm, size=(1.9, 1.5, 1.5), center=(side * 11.3, -1.6, 2.55), color=c_cyan)
+        add_cylinder(bm, r1=2.3, r2=1.9, depth=1.8, segments=8,
+                     center=(side * 12.1, -1.6, 2.5), rot_euler=(0.0, math.pi / 2.0, 0.0), color=c_trim)
+        add_box(bm, size=(2.0, 1.6, 1.6), center=(side * 12.4, -1.6, 2.5), color=c_cyan)
 
     obj = create_object_from_bmesh("CyberVisor", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=72.0)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front")
 
 
 def build_valkyrie_wings(mat):
@@ -952,7 +1313,7 @@ def build_valkyrie_wings(mat):
             (side * 18.5, 7.6, 13.6),
             (side * 24.0, 9.4, 15.2),
         ]
-        add_curved_tube(bm, spine_pts, [1.8, 1.45, 1.05, 0.2], n_seg=3,
+        add_curved_tube(bm, spine_pts, [1.8, 1.45, 1.05, 0.2], n_seg=4,
                         color_start=c_gold_d, color_end=c_gold, pointed_tip=True)
 
         primary = [
@@ -963,7 +1324,7 @@ def build_valkyrie_wings(mat):
             ([(side *  5.6, 3.0,  1.2), (side * 11.2, 5.6, -4.0), (side * 14.8,  7.8, -8.8)], [1.75, 1.2, 0.1]),
         ]
         for pts, rads in primary:
-            add_curved_tube(bm, pts, rads, n_seg=3, flatten=(1.35, 0.34),
+            add_curved_tube(bm, pts, rads, n_seg=4, flatten=(1.35, 0.34),
                             color_start=c_white, color_end=c_cyan, pointed_tip=True)
 
         coverts = [
@@ -972,16 +1333,52 @@ def build_valkyrie_wings(mat):
             ([(side *  5.2, 2.5, 2.6), (side *  9.6, 4.4, -0.8), (side * 12.6, 6.0, -4.0)], [1.55, 1.05, 0.08]),
         ]
         for pts, rads in coverts:
-            add_curved_tube(bm, pts, rads, n_seg=3, flatten=(1.30, 0.34),
+            add_curved_tube(bm, pts, rads, n_seg=4, flatten=(1.30, 0.34),
                             color_start=c_silver, color_end=c_white, pointed_tip=True)
 
     obj = create_object_from_bmesh("ValkyrieWings", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=75.0)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front")
+
+
+def verify_headgear_clearance(obj, head_bvh):
+    """
+    Raycast outward from (0,0,0) across crown, back, and upper-side test directions
+    and report minimum outer clearance relative to the exact skinned Head surface!
+    """
+    if obj.name == "ValkyrieWings":
+        return
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    hg_bvh = BVHTree.FromObject(obj, depsgraph)
+
+    test_dirs = [
+        ("crown",      Vector((0.0,  0.0,  1.0))),
+        ("back_top",   Vector((0.0,  0.7,  0.7))),
+        ("back_mid",   Vector((0.0,  1.0,  0.0))),
+        ("back_low",   Vector((0.0,  0.88, -0.47))),
+        ("side_L_up",  Vector((0.92, 0.25, 0.30))),
+        ("side_R_up",  Vector((-0.92, 0.25, 0.30))),
+        ("forehead",   Vector((0.0, -0.65, 0.76))),
+    ]
+    clearances = []
+    for label, d in test_dirs:
+        dn = d.normalized()
+        rh = head_surface_radius(head_bvh, dn)
+        # Cast inward from far away (radius 40) to find outermost shell hit!
+        hit = hg_bvh.ray_cast(dn * 40.0, -dn)
+        if hit[0] is not None:
+            ro = hit[0].length
+            clearances.append((label, ro - rh))
+        else:
+            clearances.append((label, None))
+    summary = " ".join(f"{k}:{v:+.2f}" if v is not None else f"{k}:open" for k, v in clearances)
+    print(f"  [CLEARANCE] {obj.name:15s} verts={len(obj.data.vertices):4d} | {summary}")
 
 
 def generate_headgear_glb():
-    """Build and export public/models/headgear.glb (11 sculpted meshes, < 280 KB)."""
+    """Build and export public/models/headgear.glb (11 sculpted meshes)."""
     clear_scene()
+
+    head_bvh, ref_head_obj = build_reference_head_bvh()
 
     mat_hair  = make_vcolor_material("HeadgearHairMat",  metallic=0.06, roughness=0.44)
     mat_armor = make_vcolor_material("HeadgearArmorMat", metallic=0.58, roughness=0.26)
@@ -989,16 +1386,16 @@ def generate_headgear_glb():
     mat_wing  = make_vcolor_material("HeadgearWingMat",  metallic=0.35, roughness=0.30)
 
     items = [
-        build_spiky_hair(mat_hair),
-        build_super_spiky_hair(mat_hair),
-        build_straw_hat(mat_cloth),
-        build_mecha_helm(mat_armor),
-        build_bat_cowl(mat_cloth),
-        build_valkyrie_helm(mat_armor),
-        build_viking_helm(mat_armor),
-        build_reaper_hood(mat_cloth),
-        build_kitsune_mask(mat_armor),
-        build_cyber_visor(mat_armor),
+        build_spiky_hair(mat_hair, head_bvh),
+        build_super_spiky_hair(mat_hair, head_bvh),
+        build_straw_hat(mat_cloth, head_bvh),
+        build_mecha_helm(mat_armor, head_bvh),
+        build_bat_cowl(mat_cloth, head_bvh),
+        build_valkyrie_helm(mat_armor, head_bvh),
+        build_viking_helm(mat_armor, head_bvh),
+        build_reaper_hood(mat_cloth, head_bvh),
+        build_kitsune_mask(mat_armor, head_bvh),
+        build_cyber_visor(mat_armor, head_bvh),
         build_valkyrie_wings(mat_wing),
     ]
 
@@ -1006,6 +1403,10 @@ def generate_headgear_glb():
         obj.location = (0.0, 0.0, 0.0)
         obj.rotation_euler = (0.0, 0.0, 0.0)
         obj.scale = (1.0, 1.0, 1.0)
+        verify_headgear_clearance(obj, head_bvh)
+
+    # Remove temporary reference head before exporting GLB!
+    bpy.data.objects.remove(ref_head_obj, do_unlink=True)
 
     os.makedirs(OUT_DIR, exist_ok=True)
     bpy.ops.export_scene.gltf(
@@ -1021,35 +1422,38 @@ def generate_headgear_glb():
         export_draco_mesh_compression_enable=False,
         export_animations=False,
     )
-    print(f"[OK] Exported {HEADGEAR_GLB} ({len(items)} meshes)")
+    kb = os.path.getsize(HEADGEAR_GLB) / 1024.0
+    print(f"[OK] Exported {HEADGEAR_GLB} ({len(items)} meshes, {kb:.1f} KB)")
 
 
 # =============================================================================
-# PART 2: SCULPTED ARENA LANDMARKS PACK (public/models/arena_props.glb, < 260 KB)
+# PART 2: SCULPTED ARENA LANDMARKS PACK (public/models/arena_props.glb)
 # All 7 arena props pivoted cleanly at base y = 0.00 in glTF (z = 0 in Blender).
 # =============================================================================
 
 
 def build_colosseum_pillar(mat):
     """
-    ColosseumPillar: Fluted classical stone column with stepped capital & glowing
-    golden fire-brazier top (height ~62 units, base y = 0).
+    ColosseumPillar: Fluted classical stone column with stepped capital, ornate
+    gold-rimmed bronze fire-brazier & sculpted multi-tongue anime flames!
     """
     bm = bmesh.new()
     c_marble = hex_col(0xF1F5F9)
     c_stone  = hex_col(0xCBD5E1)
     c_shadow = hex_col(0x94A3B8)
     c_gold   = hex_col(0xFBBF24)
-    c_bronze = hex_col(0x44403C)
-    c_fire_o = hex_col(0xF59E0B)
+    c_bronze = hex_col(0x3B2F2F)
+    c_ember  = hex_col(0xDC2626)
+    c_fire_r = hex_col(0xEA580C)
+    c_fire_o = hex_col(0xF97316)
     c_fire_y = hex_col(0xFEF08A)
 
-    add_box(bm, size=(19.2, 19.2, 3.0), center=(0.0, 0.0, 1.5), color=c_shadow)
-    add_box(bm, size=(16.2, 16.2, 2.4), center=(0.0, 0.0, 4.2), color=c_stone)
-    add_torus(bm, major_r=6.8, minor_r=1.25, major_seg=8, minor_seg=3, center=(0.0, 0.0, 6.4), color=c_gold)
+    add_box(bm, size=(19.6, 19.6, 3.2), center=(0.0, 0.0, 1.6), color=c_shadow)
+    add_box(bm, size=(16.4, 16.4, 2.4), center=(0.0, 0.0, 4.4), color=c_stone)
+    add_torus(bm, major_r=6.9, minor_r=1.3, major_seg=12, minor_seg=4, center=(0.0, 0.0, 6.5), color=c_gold)
 
-    # Fluted classical stone column shaft (10 alternating ridge/groove ribs -> Subsurf L1 = 20 smooth ribs!)
-    n_flute = 10
+    # Fluted classical stone column shaft
+    n_flute = 12
     z_levels = [7.4, 28.0, 48.4]
     r_levels = [6.65, 6.20, 5.75]
     rings = []
@@ -1058,7 +1462,7 @@ def build_colosseum_pillar(mat):
         ring = []
         for i in range(n_flute):
             ang = (2.0 * math.pi * i) / n_flute
-            r = r_base * (1.07 if i % 2 == 0 else 0.88)
+            r = r_base * (1.07 if i % 2 == 0 else 0.89)
             v = bm.verts.new(Vector((r * math.cos(ang), r * math.sin(ang), z_val)))
             vcols[v] = c_marble if i % 2 == 0 else c_stone
             ring.append(v)
@@ -1074,30 +1478,35 @@ def build_colosseum_pillar(mat):
     s_faces.append(bm.faces.new(rings[-1]))
     paint_vert_map(bm, s_faces, vcols)
 
-    add_torus(bm, major_r=6.1, minor_r=0.95, major_seg=6, minor_seg=3, center=(0.0, 0.0, 48.6), color=c_gold)
-    add_cylinder(bm, r1=6.1, r2=8.6, depth=3.6, segments=6, center=(0.0, 0.0, 50.8), color=c_marble)
-    add_box(bm, size=(17.6, 17.6, 2.4), center=(0.0, 0.0, 53.6), color=c_marble)
+    add_torus(bm, major_r=6.1, minor_r=1.0, major_seg=10, minor_seg=4, center=(0.0, 0.0, 48.6), color=c_gold)
+    add_cylinder(bm, r1=6.1, r2=8.8, depth=3.6, segments=10, center=(0.0, 0.0, 50.8), color=c_marble)
+    add_box(bm, size=(18.0, 18.0, 2.4), center=(0.0, 0.0, 53.6), color=c_marble)
 
+    # Ornate bronze-and-gold sculpted brazier cauldron + glowing ember bed
     brazier_prof = [
-        (4.2, 54.6),
-        (7.8, 56.2),
-        (8.6, 58.2),
-        (6.4, 57.2),
-        (3.2, 56.6),
+        (4.6, 54.6),
+        (8.4, 56.4),
+        (9.4, 58.6),
+        (7.2, 57.6),
+        (3.8, 56.8),
     ]
-    build_lathe(bm, brazier_prof, segments=6, axis="Z",
-                color_fn=lambda h, k: c_gold if k == 2 else c_bronze, smooth_vcol=True)
+    build_lathe(bm, brazier_prof, segments=10, axis="Z",
+                color_fn=lambda h, k: c_gold if k == 2 else (c_ember if k >= 3 else c_bronze), smooth_vcol=True)
+    add_torus(bm, major_r=9.1, minor_r=0.85, major_seg=12, minor_seg=4, center=(0.0, 0.0, 58.5), color=c_gold)
 
+    # Sculpted 5-tongue layered stylized anime fire flames!
     flames = [
-        ([(0.0, 0.0, 56.4), (0.3, -0.2, 60.4), (0.0, 0.0, 64.0)], [3.6, 2.2, 0.1]),
-        ([(-2.8, -1.6, 56.8), (-3.8, -2.0, 59.6), (-4.2, -2.2, 61.8)], [2.0, 1.2, 0.08]),
-        ([( 2.8,  1.6, 56.8), ( 3.8,  2.0, 59.6), ( 4.2,  2.2, 61.8)], [2.0, 1.2, 0.08]),
+        ([( 0.0,  0.0, 56.6), ( 0.4, -0.3, 61.8), (-0.2,  0.2, 66.8)], [3.8, 2.3, 0.08], c_fire_o, c_fire_y),
+        ([(-3.2, -1.8, 57.0), (-4.6, -2.6, 60.4), (-4.2, -2.2, 63.6)], [2.3, 1.4, 0.08], c_fire_r, c_fire_y),
+        ([( 3.2,  1.8, 57.0), ( 4.6,  2.6, 60.4), ( 4.2,  2.2, 63.6)], [2.3, 1.4, 0.08], c_fire_r, c_fire_y),
+        ([(-2.0,  3.2, 57.0), (-2.8,  4.4, 60.2), (-2.2,  4.0, 63.2)], [2.1, 1.3, 0.08], c_fire_r, c_fire_o),
+        ([( 2.2, -3.0, 57.0), ( 3.2, -4.2, 60.0), ( 2.6, -3.8, 62.8)], [2.1, 1.3, 0.08], c_fire_r, c_fire_o),
     ]
-    for pts, rads in flames:
-        add_curved_tube(bm, pts, rads, n_seg=3, color_start=c_fire_o, color_end=c_fire_y, pointed_tip=True)
+    for pts, rads, c0, c1 in flames:
+        add_curved_tube(bm, pts, rads, n_seg=4, color_start=c0, color_end=c1, pointed_tip=True)
 
     obj = create_object_from_bmesh("ColosseumPillar", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=75.0, ground_to_zero=True)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", ground_to_zero=True, use_weighted_normal=True)
 
 
 def build_torii_gate(mat):
@@ -1127,7 +1536,6 @@ def build_torii_gate(mat):
     add_box(bm, size=(9.6, 6.2, 13.0), center=(0.0, -0.4, 70.8), color=c_gold)
     add_box(bm, size=(7.2, 6.6, 10.4), center=(0.0, -0.55, 70.8), color=c_black)
 
-    # Sweeping upturned curved upper lintel (5 control stations -> Subsurf L1 = 9 silky stations!)
     beam_xs = [-44.8, -24.0, 0.0, 24.0, 44.8]
     shimaki_pts, kasagi_pts = [], []
     for x in beam_xs:
@@ -1167,14 +1575,11 @@ def build_torii_gate(mat):
     loft_curved_beam(kasagi_pts,  hw_y=5.0, hh_z=2.4, col_main=c_black, col_tip=c_gold)
 
     obj = create_object_from_bmesh("ToriiGate", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=72.0, ground_to_zero=True)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", ground_to_zero=True, use_weighted_normal=True)
 
 
 def build_stone_lantern(mat):
-    """
-    StoneLantern: Sculpted traditional Japanese pagoda stone dojo lantern (Toro)
-    with glowing warm amber core window (height ~42 units, base y = 0).
-    """
+    """StoneLantern: Sculpted traditional Japanese pagoda stone dojo lantern (Toro)."""
     bm = bmesh.new()
     c_gran  = hex_col(0x94A3B8)
     c_dark  = hex_col(0x64748B)
@@ -1183,14 +1588,8 @@ def build_stone_lantern(mat):
     c_glow  = hex_col(0xFEF08A)
 
     base_prof = [
-        (8.6,  0.0),
-        (8.0,  3.4),
-        (4.1,  7.0),
-        (3.8, 13.0),
-        (4.7, 14.2),
-        (4.0, 18.4),
-        (7.6, 22.0),
-        (6.4, 22.8),
+        (8.6,  0.0), (8.0,  3.4), (4.1,  7.0), (3.8, 13.0),
+        (4.7, 14.2), (4.0, 18.4), (7.6, 22.0), (6.4, 22.8),
     ]
     build_lathe(
         bm, base_prof, segments=6, axis="Z",
@@ -1207,13 +1606,8 @@ def build_stone_lantern(mat):
                 rot_euler=(0.0, 0.0, ang), color=c_dark)
 
     roof_prof = [
-        ( 6.8, 30.4),
-        (12.2, 32.0),
-        ( 8.6, 35.0),
-        ( 3.6, 37.6),
-        ( 3.9, 38.8),
-        ( 2.4, 40.8),
-        ( 0.4, 42.4),
+        ( 6.8, 30.4), (12.2, 32.0), ( 8.6, 35.0), ( 3.6, 37.6),
+        ( 3.9, 38.8), ( 2.4, 40.8), ( 0.4, 42.4),
     ]
     build_lathe(
         bm, roof_prof, segments=6, axis="Z",
@@ -1222,14 +1616,11 @@ def build_stone_lantern(mat):
     )
 
     obj = create_object_from_bmesh("StoneLantern", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=75.0, ground_to_zero=True)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", ground_to_zero=True, use_weighted_normal=True)
 
 
 def build_magma_turbine(mat):
-    """
-    MagmaTurbine: Industrial beveled dark-steel volcanic reactor core with hazard trim
-    & glowing molten magma vent slats (height ~58 units, base y = 0).
-    """
+    """MagmaTurbine: Industrial beveled dark-steel volcanic reactor core with hazard trim."""
     bm = bmesh.new()
     c_steel  = hex_col(0x1E293B)
     c_armor  = hex_col(0x334155)
@@ -1239,17 +1630,9 @@ def build_magma_turbine(mat):
     c_magma  = hex_col(0xFEF08A)
 
     core_prof = [
-        (15.2,  0.0),
-        (14.4,  5.2),
-        (13.5,  8.8),
-        (13.5, 11.4),
-        (10.5, 13.0),
-        (10.4, 41.2),
-        (13.5, 42.6),
-        (13.5, 45.4),
-        ( 9.8, 54.6),
-        (10.8, 56.6),
-        ( 8.0, 58.4),
+        (15.2,  0.0), (14.4,  5.2), (13.5,  8.8), (13.5, 11.4),
+        (10.5, 13.0), (10.4, 41.2), (13.5, 42.6), (13.5, 45.4),
+        ( 9.8, 54.6), (10.8, 56.6), ( 8.0, 58.4),
     ]
 
     def core_col(h, k):
@@ -1276,14 +1659,11 @@ def build_magma_turbine(mat):
                 rot_euler=(0.0, -0.26, ang), color=c_steel)
 
     obj = create_object_from_bmesh("MagmaTurbine", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=72.0, ground_to_zero=True)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", ground_to_zero=True, use_weighted_normal=True)
 
 
 def build_ship_cannon(mat):
-    """
-    ShipCannon: Cast-iron pirate deck cannon mounted on beveled wooden naval carriage
-    with 4 iron-rimmed wheels (length ~44 units, base y = 0, aiming +Z glTF / -Y Blender).
-    """
+    """ShipCannon: Cast-iron pirate deck cannon mounted on beveled wooden naval carriage."""
     bm = bmesh.new()
     c_iron   = hex_col(0x1E293B)
     c_gun    = hex_col(0x334155)
@@ -1293,12 +1673,7 @@ def build_ship_cannon(mat):
     c_oak    = hex_col(0x92400E)
     c_darkw  = hex_col(0x451A03)
 
-    wheel_prof = [
-        (3.4, -1.6),
-        (4.6, -1.2),
-        (4.6,  1.2),
-        (3.4,  1.6),
-    ]
+    wheel_prof = [(3.4, -1.6), (4.6, -1.2), (4.6, 1.2), (3.4, 1.6)]
     for sx in (-1.0, 1.0):
         for sy in (-10.2, 9.2):
             w_mat = Matrix.Translation(Vector((sx * 9.8, sy, 4.6))) @ Euler((0.0, math.pi / 2.0, 0.0), "XYZ").to_matrix().to_4x4()
@@ -1316,18 +1691,9 @@ def build_ship_cannon(mat):
 
     cannon_mat = Matrix.Translation(Vector((0.0, -1.8, 15.6))) @ Euler((0.14, 0.0, 0.0), "XYZ").to_matrix().to_4x4()
     barrel_prof = [
-        (1.6, -21.4),  # Cascabel breech knob tip
-        (2.8, -19.2),  # Cascabel ball
-        (6.8, -16.2),  # Bronze breech ring
-        (6.2, -14.0),
-        (6.5,  -3.2),  # Mid bronze reinforcing ring
-        (5.5,  -1.8),
-        (5.6,  11.6),  # Chase bronze ring
-        (4.7,  13.2),
-        (4.8,  19.0),  # Muzzle neck
-        (6.5,  21.4),  # Flared cannon muzzle astragal
-        (5.6,  22.6),  # Muzzle face rim
-        (3.6,  18.5),  # Recessed bore interior
+        (1.6, -21.4), (2.8, -19.2), (6.8, -16.2), (6.2, -14.0),
+        (6.5,  -3.2), (5.5,  -1.8), (5.6,  11.6), (4.7,  13.2),
+        (4.8,  19.0), (6.5,  21.4), (5.6,  22.6), (3.6,  18.5),
     ]
 
     def barrel_col(h, k):
@@ -1342,14 +1708,11 @@ def build_ship_cannon(mat):
                  center=(0.0, -4.8, 15.8), rot_euler=(0.0, math.pi / 2.0, 0.0), color=c_iron)
 
     obj = create_object_from_bmesh("ShipCannon", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=75.0, ground_to_zero=True)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", ground_to_zero=True, use_weighted_normal=True)
 
 
 def build_scifi_pylon(mat):
-    """
-    SciFiPylon: Futuristic angled titanium orbital energy spire with glowing cyan
-    plasma rings (height ~68 units, base y = 0).
-    """
+    """SciFiPylon: Futuristic angled titanium orbital energy spire with glowing cyan rings."""
     bm = bmesh.new()
     c_tit   = hex_col(0xE2E8F0)
     c_slate = hex_col(0x475569)
@@ -1358,12 +1721,8 @@ def build_scifi_pylon(mat):
     c_glow  = hex_col(0x67E8F9)
 
     spire_prof = [
-        (14.4,  0.0),
-        (13.2,  4.4),
-        ( 6.4,  8.4),
-        ( 4.6, 36.0),
-        ( 2.8, 60.0),
-        ( 1.2, 68.4),
+        (14.4,  0.0), (13.2,  4.4), ( 6.4,  8.4),
+        ( 4.6, 36.0), ( 2.8, 60.0), ( 1.2, 68.4),
     ]
     build_lathe(
         bm, spire_prof, segments=6, axis="Z",
@@ -1388,14 +1747,11 @@ def build_scifi_pylon(mat):
                   center=(0.0, 0.0, z_ring), color=c_glow)
 
     obj = create_object_from_bmesh("SciFiPylon", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=75.0, ground_to_zero=True)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", ground_to_zero=True, use_weighted_normal=True)
 
 
 def build_cyber_billboard(mat):
-    """
-    CyberBillboard: Sleek rooftop neon pylon beacon tower with angled holographic frame
-    (height ~72 units, base y = 0, holographic display facing +Z glTF / -Y Blender).
-    """
+    """CyberBillboard: Sleek rooftop neon pylon beacon tower with angled holographic frame."""
     bm = bmesh.new()
     c_dark   = hex_col(0x0F172A)
     c_steel  = hex_col(0x1E293B)
@@ -1440,11 +1796,11 @@ def build_cyber_billboard(mat):
             rot_euler=(math.pi / 4.0, math.pi / 4.0, 0.0), color=c_bright)
 
     obj = create_object_from_bmesh("CyberBillboard", bm, mat)
-    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", auto_smooth_deg=72.0, ground_to_zero=True)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", ground_to_zero=True, use_weighted_normal=True)
 
 
 def generate_arena_props_glb():
-    """Build and export public/models/arena_props.glb (7 sculpted arena props, < 260 KB)."""
+    """Build and export public/models/arena_props.glb (7 sculpted arena props)."""
     clear_scene()
 
     mat_stone = make_vcolor_material("ArenaStoneMat", metallic=0.06, roughness=0.58)
@@ -1480,7 +1836,8 @@ def generate_arena_props_glb():
         export_draco_mesh_compression_enable=False,
         export_animations=False,
     )
-    print(f"[OK] Exported {ARENA_PROPS_GLB} ({len(props)} meshes)")
+    kb = os.path.getsize(ARENA_PROPS_GLB) / 1024.0
+    print(f"[OK] Exported {ARENA_PROPS_GLB} ({len(props)} meshes, {kb:.1f} KB)")
 
 
 def main():

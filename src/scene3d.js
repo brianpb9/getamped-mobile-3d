@@ -152,14 +152,18 @@ export class Scene3D {
     this.accentPoint.position.set(0, 65, 0);
     this.scene.add(this.accentPoint);
 
-    // Shared Cel-Shaded Anime Comic Ink Outline Material (BackSide shell) & Pure White 2-Frame Hit-Flash Material
+    // Shared Cel-Shaded Anime Comic Ink Outline Material (BackSide shell with polygonOffset for zero interior scratches) & Pure White 2-Frame Hit-Flash Material
     this.outlineMat = new THREE.MeshBasicMaterial({
       color: 0x090d1a,
-      side: THREE.BackSide
+      side: THREE.BackSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 1.5,
+      polygonOffsetUnits: 1.5
     });
     this._hitFlashMat = new THREE.MeshBasicMaterial({
       color: 0xffffff
     });
+    this._contactShadowTex = null;
 
     // Loaders & Caches for Painted Arena Backdrops, Floating 3D Pickup Icon Badges, and Sculpted Blender GLBs
     this._textureLoader = new THREE.TextureLoader();
@@ -1219,6 +1223,38 @@ export class Scene3D {
     return new THREE.Mesh(geo, mat);
   }
 
+  _getContactShadowTexture() {
+    if (this._contactShadowTex) return this._contactShadowTex;
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+    g.addColorStop(0.0, 'rgba(9, 13, 26, 0.72)');
+    g.addColorStop(0.45, 'rgba(9, 13, 26, 0.44)');
+    g.addColorStop(0.78, 'rgba(9, 13, 26, 0.14)');
+    g.addColorStop(1.0, 'rgba(9, 13, 26, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.needsUpdate = true;
+    this._contactShadowTex = tex;
+    return tex;
+  }
+
+  _getSurfaceBelow(stage, x, z, y) {
+    if (!stage || !Array.isArray(stage.platforms)) return 0;
+    let best = null;
+    for (const p of stage.platforms) {
+      if (Math.abs(x - p.x) <= p.w * 0.5 + 10 && Math.abs(z - p.z) <= p.d * 0.5 + 10) {
+        if (p.y <= y + 14 && (best === null || p.y > best)) {
+          best = p.y;
+        }
+      }
+    }
+    return best;
+  }
+
   // Reusable Sculpted 3D Potion Bottle Mesh (full glowing emerald flask OR translucent empty glass flask)
   _createBottleMesh(isEmpty = false, scale = 1.0) {
     const g = new THREE.Group();
@@ -1506,19 +1542,31 @@ export class Scene3D {
       sunOrb.position.set(340, 420, -680);
       this.envGroup.add(sunOrb);
 
-      // Volumetric 3D Fluffy Anime Clouds
-      const cloudMat = new THREE.MeshToonMaterial({ color: 0xfffbeb, gradientMap: getToonGradient(), transparent: true, opacity: 0.90 });
+      // Soft Layered Stylized Anime Clouds (warm sunlit crown + subtle sky-tinted underside puffs!)
+      const cloudTopMat = new THREE.MeshToonMaterial({ color: 0xfffdf5, gradientMap: getToonGradient(), transparent: true, opacity: 0.92 });
+      const cloudBaseMat = new THREE.MeshToonMaterial({ color: 0xe0f2fe, gradientMap: getToonGradient(), transparent: true, opacity: 0.84 });
+      const cloudPuffGeo = new THREE.SphereGeometry(1, 14, 10);
+      const cloudLayout = [
+        { x: -34, y: -3, z:  2, sx: 30, sy: 14, sz: 22, top: false },
+        { x:  34, y: -2, z: -2, sx: 28, sy: 13, sz: 21, top: false },
+        { x:   0, y: -6, z:  4, sx: 46, sy: 14, sz: 26, top: false },
+        { x: -16, y:  9, z:  0, sx: 28, sy: 18, sz: 22, top: true  },
+        { x:  18, y:  7, z:  3, sx: 25, sy: 16, sz: 20, top: true  },
+        { x:   2, y: 15, z: -3, sx: 24, sy: 17, sz: 20, top: true  }
+      ];
       for (let i = 0; i < 10; i++) {
         const cg = new THREE.Group();
-        for (let k = 0; k < 3; k++) {
-          const puff = new THREE.Mesh(new THREE.SphereGeometry(28 + (k === 1 ? 14 : 0), 12, 10), cloudMat);
-          puff.position.set((k - 1) * 28, k === 1 ? 8 : 0, (k % 2) * 8);
-          puff.scale.set(1.4, 0.65, 1.0);
+        for (const p of cloudLayout) {
+          const puff = new THREE.Mesh(cloudPuffGeo, p.top ? cloudTopMat : cloudBaseMat);
+          puff.position.set(p.x, p.y, p.z);
+          puff.scale.set(p.sx, p.sy, p.sz);
           cg.add(puff);
         }
-        cg.position.set(-700 + i * 165, -85 + (i % 3) * 95, -480 - (i % 4) * 95);
+        const s = 0.85 + (i % 3) * 0.22;
+        cg.scale.setScalar(s);
+        cg.position.set(-720 + i * 168, -75 + (i % 3) * 92, -490 - (i % 4) * 95);
         this.envGroup.add(cg);
-        this.clouds.push({ mesh: cg, speed: 12 + (i % 3) * 6 });
+        this.clouds.push({ mesh: cg, speed: 10 + (i % 3) * 5 });
       }
 
       // LANDMARK 1: Grand Golden Colosseum Archway + Fluttering Tournament Banners behind north edge (z = -385)
@@ -1848,31 +1896,121 @@ export class Scene3D {
           cap.position.set(p.x, p.y - 4, p.z);
           this.stageGroup.add(base, shaft, band1, band2, cap);
         } else {
-          // Ornate Marble / Shrine Pillar + Brazier + Flickering Anime Torch Flame (Sky Colosseum & Sakura Dojo!)
+          // Ornate Sculpted Marble / Shrine Pillar + Gold-Rimmed Brazier + Multi-Layered Animated Cel-Shaded Fire Flames!
           const pillarMat = stage.theme === 'dojo'
             ? new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.14 })
-            : new THREE.MeshStandardMaterial({ color: 0xf5efe2, roughness: 0.35, metalness: 0.1 });
+            : new THREE.MeshStandardMaterial({ color: 0xf1e8d6, roughness: 0.36, metalness: 0.10 });
+          const goldTrim = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.24, metalness: 0.76 });
+          const bronzeMat = new THREE.MeshStandardMaterial({ color: 0x332b26, roughness: 0.34, metalness: 0.68 });
+
           const base = new THREE.Mesh(new THREE.BoxGeometry(p.w, 12, p.d), pillarMat);
           base.position.set(p.x, p.y - p.h + 6, p.z); base.castShadow = true; base.receiveShadow = true;
-          const shaft = new THREE.Mesh(new THREE.CylinderGeometry(p.w * 0.38, p.w * 0.42, p.h - 18, 16), pillarMat);
+          const baseRing = new THREE.Mesh(new THREE.TorusGeometry(p.w * 0.43, 3.0, 8, 20), goldTrim);
+          baseRing.rotation.x = Math.PI / 2;
+          baseRing.position.set(p.x, p.y - p.h + 13, p.z);
+
+          const shaft = new THREE.Mesh(new THREE.CylinderGeometry(p.w * 0.37, p.w * 0.42, p.h - 20, 16), pillarMat);
           shaft.position.set(p.x, p.y - p.h * 0.5, p.z); shaft.castShadow = true; shaft.receiveShadow = true;
+
+          const neckRing = new THREE.Mesh(new THREE.TorusGeometry(p.w * 0.40, 2.8, 8, 20), goldTrim);
+          neckRing.rotation.x = Math.PI / 2;
+          neckRing.position.set(p.x, p.y - 11, p.z);
+
           const cap = new THREE.Mesh(new THREE.BoxGeometry(p.w + 4, 10, p.d + 4), trimMat);
           cap.position.set(p.x, p.y - 5, p.z); cap.castShadow = true; cap.receiveShadow = true;
-          const bowl = new THREE.Mesh(new THREE.CylinderGeometry(14, 9, 9, 12), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 }));
-          bowl.position.set(p.x, p.y + 4.5, p.z);
 
-          const outerFlame = new THREE.Mesh(
-            new THREE.ConeGeometry(10.5, 23, 10),
-            new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.78, 0.12) })
+          // Sculpted Multi-Tiered Bronze & Gold Brazier Cauldron + Glowing Ember Bed
+          const brazierGroup = new THREE.Group();
+          brazierGroup.position.set(p.x, p.y, p.z);
+
+          const brazierFoot = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 14.5, 4.5, 12), bronzeMat);
+          brazierFoot.position.y = 2.25;
+          brazierFoot.castShadow = true;
+
+          const bowl = new THREE.Mesh(new THREE.CylinderGeometry(18.5, 10.5, 10.5, 14), bronzeMat);
+          bowl.position.y = 8.8;
+          bowl.castShadow = true;
+          this._addOutline(bowl, 1.045);
+
+          const bowlRim = new THREE.Mesh(new THREE.TorusGeometry(18.2, 2.2, 8, 20), goldTrim);
+          bowlRim.rotation.x = Math.PI / 2;
+          bowlRim.position.y = 13.6;
+          this._addOutline(bowlRim, 1.055);
+
+          const emberBed = new THREE.Mesh(
+            new THREE.CylinderGeometry(15.2, 13.0, 2.8, 14),
+            new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.52, 0.08) })
           );
-          outerFlame.position.set(p.x, p.y + 17, p.z);
-          const innerFlame = new THREE.Mesh(
-            new THREE.ConeGeometry(5.5, 14, 10),
-            new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.35, 0.85) })
-          );
-          innerFlame.position.set(p.x, p.y + 14, p.z);
-          this.stageGroup.add(base, shaft, cap, bowl, outerFlame, innerFlame);
-          this.torchFlames.push({ outer: outerFlame, inner: innerFlame, baseY: p.y + 17, phase: p.x });
+          emberBed.position.y = 13.2;
+
+          brazierGroup.add(brazierFoot, bowl, bowlRim, emberBed);
+
+          // Animated Multi-Layered Cel-Shaded Anime Fire Assembly (NO bare single cone!)
+          const flameRoot = new THREE.Group();
+          flameRoot.position.set(0, 13.6, 0);
+
+          const outerFireMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.95, 0.36, 0.06) });
+          const midFireMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.35, 0.92, 0.14) });
+          const coreFireMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.35, 1.05) });
+
+          // Smooth teardrop flame geometry built by tapering upper half of a sphere
+          const makeFlameGeo = (r, h) => {
+            const g = new THREE.SphereGeometry(r, 12, 10);
+            const pos = g.attributes.position;
+            for (let vi = 0; vi < pos.count; vi++) {
+              const vy = pos.getY(vi);
+              const t = (vy + r) / (2 * r); // 0 bottom -> 1 top
+              const pinch = t > 0.35 ? Math.pow(1 - (t - 0.35) / 0.65, 0.72) : 1.0;
+              pos.setX(vi, pos.getX(vi) * pinch);
+              pos.setZ(vi, pos.getZ(vi) * pinch);
+              pos.setY(vi, t * h);
+            }
+            g.computeVertexNormals();
+            return g;
+          };
+
+          const outerFlame = new THREE.Mesh(makeFlameGeo(11.5, 29), outerFireMat);
+          this._addOutline(outerFlame, 1.06);
+
+          const midFlame = new THREE.Mesh(makeFlameGeo(8.2, 22), midFireMat);
+          midFlame.position.y = 1.0;
+
+          const innerFlame = new THREE.Mesh(makeFlameGeo(4.8, 13.5), coreFireMat);
+          innerFlame.position.y = 1.6;
+
+          // 4 surrounding curling flame tongues + 3 rising glowing ember sparks
+          const tongues = [];
+          const tongueGeo = makeFlameGeo(5.2, 18.5);
+          for (let ti = 0; ti < 4; ti++) {
+            const ang = (ti * Math.PI) / 2 + 0.4;
+            const tg = new THREE.Mesh(tongueGeo, ti % 2 === 0 ? outerFireMat : midFireMat);
+            tg.position.set(Math.cos(ang) * 6.8, 0.6, Math.sin(ang) * 6.8);
+            tg.rotation.set(Math.sin(ang) * 0.28, ang, -Math.cos(ang) * 0.28);
+            flameRoot.add(tg);
+            tongues.push({ mesh: tg, ang, idx: ti });
+          }
+
+          const sparks = [];
+          const sparkGeo = new THREE.OctahedronGeometry(1.5, 0);
+          for (let si = 0; si < 3; si++) {
+            const sp = new THREE.Mesh(sparkGeo, coreFireMat);
+            flameRoot.add(sp);
+            sparks.push({ mesh: sp, phase: si * 2.1 + p.x * 0.03 });
+          }
+
+          flameRoot.add(outerFlame, midFlame, innerFlame);
+          brazierGroup.add(flameRoot);
+
+          this.stageGroup.add(base, baseRing, shaft, neckRing, cap, brazierGroup);
+          this.torchFlames.push({
+            outer: outerFlame,
+            mid: midFlame,
+            inner: innerFlame,
+            tongues,
+            sparks,
+            baseY: p.y + 13.6,
+            phase: p.x * 0.07 + p.z * 0.05
+          });
         }
       } else {
         // Raised Platform Deck with Beveled Rim Frame & Corner Caps
@@ -4769,9 +4907,9 @@ export class Scene3D {
 
     const facePhiLen = Math.PI * 0.62;
     const facePhiStart = Math.PI * 0.5 - facePhiLen * 0.5;
-    const faceGeo = new THREE.SphereGeometry(10.31, 24, 16, facePhiStart, facePhiLen, Math.PI * 0.25, Math.PI * 0.56);
+    const faceGeo = new THREE.SphereGeometry(10.44, 24, 16, facePhiStart, facePhiLen, Math.PI * 0.25, Math.PI * 0.56);
     const faceDecal = new THREE.Mesh(faceGeo, faceMat);
-    faceDecal.scale.set(1.04, 0.96, 1.0);
+    faceDecal.scale.set(1.045, 0.965, 1.01);
     headGroup.add(faceDecal);
 
     // Index 4+: Smooth Sculpted Base Hair Crown & Back Nape (for non-helmet styles)
@@ -4832,20 +4970,23 @@ export class Scene3D {
       }
 
       const bandMat = toon(0xef4444);
-      const band = new THREE.Mesh(new THREE.TorusGeometry(10.35, 1.55, 10, 28), bandMat);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(11.65, 1.45, 10, 28), bandMat);
       band.rotation.x = Math.PI / 2;
-      band.scale.set(1.04, 1.01, 1.05);
-      band.position.set(0, 4.2, 0);
+      band.scale.set(1.04, 1.02, 1.04);
+      band.position.set(0, 4.6, 0);
+      band.userData.keepWithBlenderHeadgear = true;
       this._addOutline(band, 1.06);
       headGroup.add(band);
 
       const knot = new THREE.Mesh(new THREE.SphereGeometry(2.3, 10, 8), bandMat);
-      knot.position.set(0, 4.0, -10.8);
+      knot.position.set(0, 4.4, -12.35);
+      knot.userData.keepWithBlenderHeadgear = true;
       this._addOutline(knot, 1.08);
       headGroup.add(knot);
 
       ribbon = new THREE.Group();
-      ribbon.position.set(0, 4.0, -11.0);
+      ribbon.position.set(0, 4.4, -12.55);
+      ribbon.userData.keepWithBlenderHeadgear = true;
       for (const s of [-1, 1]) {
         const tailPivot = new THREE.Group();
         tailPivot.position.set(s * 1.4, 0, 0);
@@ -4863,12 +5004,14 @@ export class Scene3D {
       }
       headGroup.add(ribbon);
     } else if (f.style.headGear === 'scarf') {
-      const cowlBand = new THREE.Mesh(new THREE.TorusGeometry(10.35, 1.35, 10, 26), subMat);
+      const cowlBand = new THREE.Mesh(new THREE.TorusGeometry(11.65, 1.35, 10, 26), subMat);
       cowlBand.rotation.x = Math.PI / 2;
-      cowlBand.scale.set(1.04, 1.02, 1.0);
-      cowlBand.position.set(0, 4.4, 0);
+      cowlBand.scale.set(1.04, 1.02, 1.02);
+      cowlBand.position.set(0, 4.6, 0);
+      cowlBand.userData.keepWithBlenderHeadgear = true;
       const metalPlate = new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.6, 1.4), glossy(0xe2e8f0, 0.85, 0.18));
-      metalPlate.position.set(0, 4.6, 10.6);
+      metalPlate.position.set(0, 4.7, 12.15);
+      metalPlate.userData.keepWithBlenderHeadgear = true;
       this._addOutline(metalPlate, 1.08);
       headGroup.add(cowlBand, metalPlate);
 
@@ -4884,11 +5027,13 @@ export class Scene3D {
       const scarfCollar = new THREE.Mesh(new THREE.TorusGeometry(8.1, 2.65, 12, 24), scarfMat);
       scarfCollar.rotation.x = Math.PI / 2;
       scarfCollar.position.set(0, -8.3, 0.2);
+      scarfCollar.userData.keepWithBlenderHeadgear = true;
       this._addOutline(scarfCollar, 1.06);
       headGroup.add(scarfCollar);
 
       ribbon = new THREE.Group();
-      ribbon.position.set(-2.2, -8.5, -7.8);
+      ribbon.position.set(-2.2, -8.5, -8.4);
+      ribbon.userData.keepWithBlenderHeadgear = true;
       let parentSeg = ribbon;
       const segLengths = [6.2, 5.8, 5.2];
       const segWidths = [4.6, 4.0, 3.1];
@@ -4920,7 +5065,7 @@ export class Scene3D {
       }
 
       const visorGlass = new THREE.Mesh(
-        new THREE.CylinderGeometry(11.15, 11.15, 4.2, 24, 1, true, -Math.PI * 0.36, Math.PI * 0.72),
+        new THREE.CylinderGeometry(11.95, 11.95, 4.2, 24, 1, true, -Math.PI * 0.36, Math.PI * 0.72),
         new THREE.MeshBasicMaterial({
           color: new THREE.Color(0.35, 1.85, 2.45),
           transparent: true,
@@ -4930,21 +5075,24 @@ export class Scene3D {
         })
       );
       visorGlass.position.set(0, 0.6, 0.15);
+      visorGlass.userData.keepWithBlenderHeadgear = true;
       headGroup.add(visorGlass);
 
       for (const vy of [2.7, -1.5]) {
         const vFrame = new THREE.Mesh(
-          new THREE.TorusGeometry(11.1, 0.48, 8, 24, Math.PI * 0.74),
+          new THREE.TorusGeometry(11.9, 0.48, 8, 24, Math.PI * 0.74),
           glossy(0x0f172a, 0.8, 0.2)
         );
         vFrame.rotation.x = Math.PI / 2;
         vFrame.rotation.z = Math.PI * 0.13;
         vFrame.position.set(0, vy, 0.15);
+        vFrame.userData.keepWithBlenderHeadgear = true;
         headGroup.add(vFrame);
       }
 
-      const hpArch = new THREE.Mesh(new THREE.TorusGeometry(11.0, 1.15, 8, 24, Math.PI), glossy(0x1e293b, 0.75, 0.22));
-      hpArch.position.set(0, 0.8, 0);
+      const hpArch = new THREE.Mesh(new THREE.TorusGeometry(12.2, 1.15, 8, 24, Math.PI), glossy(0x1e293b, 0.75, 0.22));
+      hpArch.position.set(0, 1.1, 0);
+      hpArch.userData.keepWithBlenderHeadgear = true;
       this._addOutline(hpArch, 1.07);
       headGroup.add(hpArch);
 
@@ -4952,12 +5100,14 @@ export class Scene3D {
       for (const s of [-1, 1]) {
         const cup = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.0, 3.0, 18), glossy(0x0f172a, 0.78, 0.2));
         cup.rotation.z = Math.PI / 2;
-        cup.position.set(s * 10.6, 0.4, 0);
+        cup.position.set(s * 11.9, 0.4, 0);
+        cup.userData.keepWithBlenderHeadgear = true;
         this._addOutline(cup, 1.07);
 
         const ledRing = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.55, 8, 20), ledMat);
         ledRing.rotation.y = Math.PI / 2;
-        ledRing.position.set(s * 12.2, 0.4, 0);
+        ledRing.position.set(s * 13.5, 0.4, 0);
+        ledRing.userData.keepWithBlenderHeadgear = true;
         headGroup.add(cup, ledRing);
       }
     } else if (f.style.headGear === 'helmet') {
@@ -5174,6 +5324,22 @@ export class Scene3D {
       root.add(groundRing);
     }
 
+    // Crisp Soft Contact Drop Shadow under each fighter (grounds chibi silhouette onto bright marble!)
+    const shadowGeo = new THREE.PlaneGeometry(38, 38);
+    shadowGeo.rotateX(-Math.PI / 2);
+    const contactShadow = new THREE.Mesh(
+      shadowGeo,
+      new THREE.MeshBasicMaterial({
+        map: this._getContactShadowTexture(),
+        transparent: true,
+        opacity: isClone ? 0.45 : 0.85,
+        depthWrite: false
+      })
+    );
+    contactShadow.position.y = 0.7;
+    contactShadow.renderOrder = 1;
+    root.add(contactShadow);
+
     // Semi-translucent amber/golden-rimmed visual treatment for Shadow Clone 3D rigs!
     const _disposables = [];
     if (isClone) {
@@ -5224,7 +5390,7 @@ export class Scene3D {
       isClone, _disposables,
       heldBomb: headBomb2,
       slashPivot, slashMesh, slashMat, slashCoreMesh, slashCoreMat, slashWaveMesh, slashWaveMat,
-      guardSphere, ampRing, groundRing,
+      guardSphere, ampRing, groundRing, contactShadow,
       flashMaterials: [mainMat, torsoMat, subMat, skinMat],
       whiteFlashActive: false,
       dustCooldown: 0,
@@ -6618,7 +6784,9 @@ export class Scene3D {
     // 16:9 Horizontal Landscape Fighting-Game Camera Framing:
     // Lower dramatic pitch, wider horizontal margin showing BOTH fighters + left/right Ring-Out edges,
     // and clean vertical elevation so bottom touch controls never obstruct the fight!
-    if (this.isLandscape && game.phase !== 'lobby' && !isResultPhase) {
+    // Legacy stage-fit framing: only used when main.js isn't driving the dynamic framing camera
+    // (camState.framed). It forced the whole stage into view, which shrank fighters to ~10% height.
+    if (this.isLandscape && game.phase !== 'lobby' && !isResultPhase && !camState.framed) {
       const alive = (game.fighters || []).filter((f) => !f.eliminated && f.state !== 'dead');
       let spanX = 240;
       if (alive.length >= 2) {
@@ -6693,9 +6861,13 @@ export class Scene3D {
       const dx = cx - tx;
       const dy = cy - ty;
       const dz = cz - tz;
-      const pull = 1 - 0.52 * ds;
+      // Pull is relative to the current framing distance but never closer than ~150u, so the
+      // (already tight) dynamic framing camera doesn't clip into the fighter during KO/skill zooms.
+      const curD = Math.max(1, Math.hypot(dx, dy, dz));
+      const pull = Math.max(1 - 0.52 * ds, Math.min(1, 150 / curD));
+      const pullY = Math.max(1 - 0.62 * ds, Math.min(1, 120 / curD));
       cx = tx + dx * pull;
-      cy = ty + Math.max(24, dy * (1 - 0.62 * ds));
+      cy = ty + Math.max(24, dy * pullY);
       cz = tz + dz * pull;
     }
 
@@ -6779,9 +6951,31 @@ export class Scene3D {
       if (c.mesh.position.x > 850) c.mesh.position.x = -850;
     }
     for (const fl of this.torchFlames) {
-      const f = Math.sin(game.time * 15 + fl.phase) * 0.16;
-      fl.outer.scale.set(1 + f * 0.5, 1 + f, 1 + f * 0.5);
-      fl.inner.scale.set(1 - f * 0.4, 1 + f * 0.8, 1 - f * 0.4);
+      const f = Math.sin(game.time * 13.5 + fl.phase) * 0.14;
+      const sway = Math.sin(game.time * 9.0 + fl.phase * 1.7) * 0.10;
+      fl.outer.scale.set(1 + f * 0.45, 1 + f * 1.05, 1 + f * 0.45);
+      fl.outer.rotation.z = sway;
+      if (fl.mid) {
+        fl.mid.scale.set(1 - f * 0.35, 1 + f * 0.95, 1 - f * 0.35);
+        fl.mid.rotation.z = -sway * 1.2;
+      }
+      fl.inner.scale.set(1 - f * 0.4, 1 + f * 0.85, 1 - f * 0.4);
+      if (fl.tongues) {
+        for (const tg of fl.tongues) {
+          const tf = Math.sin(game.time * 16 + fl.phase + tg.idx * 1.6);
+          tg.mesh.scale.set(1 + tf * 0.12, 0.88 + tf * 0.24, 1 + tf * 0.12);
+        }
+      }
+      if (fl.sparks) {
+        for (const sp of fl.sparks) {
+          const cycle = (game.time * 0.95 + sp.phase) % 1;
+          const ang = game.time * 2.4 + sp.phase * 3.1;
+          const rad = 3.5 + Math.sin(cycle * Math.PI) * 5.5;
+          sp.mesh.position.set(Math.cos(ang) * rad, 8 + cycle * 26, Math.sin(ang) * rad);
+          const sc = Math.sin(cycle * Math.PI) * 1.1;
+          sp.mesh.scale.setScalar(Math.max(0.01, sc));
+        }
+      }
     }
     for (const ap of this.animatedProps) {
       if (ap.type === 'banner') {
@@ -6881,6 +7075,21 @@ export class Scene3D {
           rig.groundRing.material.opacity = isCrimson
             ? (0.72 + Math.sin(game.time * 18) * 0.24)
             : (f.isPlayer ? 0.88 : 0.74);
+        }
+      }
+
+      if (rig.contactShadow) {
+        const surfY = this._getSurfaceBelow(stage, f.x, f.z, f.y);
+        const showShadow = surfY !== null && !f.eliminated && f.y > (stage.ringOutY ?? -195) + 12;
+        rig.contactShadow.visible = showShadow;
+        if (showShadow) {
+          const alt = Math.max(0, f.y - surfY);
+          const sScaleY = Math.max(0.45, rig.root.scale.y || 1);
+          const sScaleXZ = Math.max(0.45, rig.root.scale.x || 1);
+          rig.contactShadow.position.y = (surfY - f.y + 0.65) / sScaleY;
+          const airShrink = Math.max(0.45, 1.0 - alt / 210);
+          rig.contactShadow.scale.set(airShrink / sScaleXZ, 1 / sScaleY, airShrink / sScaleXZ);
+          rig.contactShadow.material.opacity = Math.max(0.18, 0.84 * (1.0 - alt / 260));
         }
       }
     }

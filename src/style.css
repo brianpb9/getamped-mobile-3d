@@ -4532,3 +4532,131 @@ body.hud-lg .btn-amp {
 }
 
 
+
+/* =========================================================================
+   BATTLE HUD POLISH v2 — skill cooldown radial sweep, combo meter placement
+   & styling, ≥48px touch targets, joystick/button spacing (844x390 + 390x844)
+   ========================================================================= */
+
+/* Skill cooldown: clockwise radial reveal (driven by --skill-cd from main.js) */
+.skill-cd-sweep {
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  background: conic-gradient(transparent calc((1 - var(--skill-cd, 0)) * 360deg), rgba(2, 6, 15, 0.74) 0);
+  transition: opacity 0.15s ease;
+}
+.tac-skill.on-cd .skill-cd-sweep { opacity: 1; }
+.tac-skill.on-cd .skill-cd-num {
+  background: transparent;
+  font-size: 24px;
+  font-style: italic;
+  color: #e0f2fe;
+  text-shadow: 0 0 6px rgba(56, 189, 248, 0.65), 0 2px 4px rgba(0, 0, 0, 0.95);
+}
+.tac-skill.on-cd .ring-prog { stroke: #94a3b8; filter: none; }
+.tac-skill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  z-index: 6;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: inset 0 0 0 3px #7dd3fc, inset 0 0 18px rgba(125, 211, 252, 0.85);
+}
+.tac-skill.mp-ready::before { animation: skillReadyPing 0.6s ease-out 1; }
+@keyframes skillReadyPing {
+  0% { opacity: 1; transform: scale(0.82); }
+  100% { opacity: 0; transform: scale(1.06); }
+}
+
+/* Combo meter: never under the opponent cards — sits below the player's card */
+.combo-rank-widget {
+  left: max(10px, env(safe-area-inset-left));
+  right: auto;
+  top: calc(var(--hud-cards-bottom, 96px) + 8px);
+  align-items: flex-start;
+  transform-origin: top left;
+  min-width: 118px;
+  padding: 6px 14px 7px 12px;
+  border-radius: 6px 16px 16px 6px;
+  border: 1px solid rgba(212, 176, 98, 0.42);
+  border-left: 4px solid #facc15;
+  background: linear-gradient(100deg, rgba(10, 18, 36, 0.92) 0%, rgba(6, 11, 24, 0.7) 70%, rgba(6, 11, 24, 0.35) 100%);
+}
+.combo-rank-widget .combo-rank-top { justify-content: flex-start; gap: 9px; }
+.combo-rank-widget .combo-hits-wrap { align-items: flex-start; }
+.combo-rank-widget .combo-hit-count {
+  font-size: 24px;
+  letter-spacing: 0.01em;
+  background: linear-gradient(180deg, #ffffff 0%, #fef9c3 45%, #facc15 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 0 rgba(2, 6, 15, 0.95)) drop-shadow(0 0 6px rgba(250, 204, 21, 0.35));
+  transform-origin: left center;
+}
+.combo-rank-widget .combo-hit-lbl { color: #fde68a; letter-spacing: 0.14em; }
+.combo-rank-widget .combo-dmg { color: #fca5a5; font-weight: 900; }
+.combo-rank-widget .combo-timer-fill { background: linear-gradient(90deg, #facc15, #f97316); }
+.combo-rank-widget.hit-bump .combo-hit-count { animation: comboHitBump 0.18s cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes comboHitBump {
+  0% { transform: scale(1.32) skewX(-8deg); }
+  100% { transform: scale(1) skewX(0); }
+}
+@keyframes comboPop {
+  0% { transform: scale(1.18) translateX(4px); }
+  100% { transform: scale(1) translateX(0); }
+}
+/* While the tutorial pill occupies the left column, park the combo meter on the right */
+.tutorial-hud:not(.hidden) ~ .combo-rank-widget {
+  left: auto;
+  right: max(10px, env(safe-area-inset-right));
+  top: calc(var(--hud-cards-bottom, 96px) + 74px);
+  transform-origin: top right;
+}
+
+/* Top utility pills: invisible hit-area expansion to ≥48px tall */
+#battleTopBar .icon-pill { position: relative; }
+#battleTopBar .icon-pill::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  left: -2px;
+  right: -2px;
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  #battleTopBar .icon-pill { min-width: 34px; }
+  #battleTopBar .icon-pill::before { top: -10px; bottom: -10px; }
+  .combo-rank-widget {
+    top: calc(var(--hud-cards-bottom, 76px) + 6px);
+    padding: 4px 12px 5px 10px;
+    min-width: 104px;
+  }
+  .combo-rank-widget .combo-hit-count { font-size: 19px; }
+  .tutorial-hud:not(.hidden) ~ .combo-rank-widget { top: calc(var(--hud-cards-bottom, 76px) + 72px); }
+  /* Keep the smallest tactical buttons ≥48px even with the "small" HUD preset */
+  .tac-smash { width: 62px; height: 62px; }
+  .tac-guard { width: 60px; height: 60px; }
+  body.hud-sm .action-cluster { transform: scale(0.8); }
+}
+
+@media (orientation: portrait) {
+  /* Clear 4px+ gap between joystick ring and ROLL/GRD button on 390px phones */
+  .tac-guard { right: 168px; bottom: 40px; }
+}
+@media (orientation: portrait) and (max-width: 430px) {
+  /* "Large" preset would make the thumb zones collide on narrow phones */
+  body.hud-lg .action-cluster,
+  body.hud-lg .joy-base { transform: scale(1); }
+}
+@media (orientation: portrait) {
+  /* Announcement banners drop below the (possibly 2-row) fighter card stack */
+  .esports-banner { top: calc(var(--hud-cards-bottom, 96px) + 8px); }
+}
