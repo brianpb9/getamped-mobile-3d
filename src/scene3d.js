@@ -13,7 +13,13 @@ import {
   getArenaFloorTexture,
   getPlatformSideTexture,
   getBannerTexture,
-  getBillboardTexture
+  getBillboardTexture,
+  getCyberWetRoughnessTexture,
+  getSciFiFloorGridTexture,
+  getLightBeamTexture,
+  getOceanWaveTexture,
+  getLavaGlowVeinsTexture,
+  getLobbyRingTexture
 } from './textures.js';
 import {
   buildArenaDecor,
@@ -68,7 +74,9 @@ const BLENDER_HEADGEAR_SKIN_MAP = {
   slayer:        { mesh: 'SpikyHair',      tintHair: true,  hideFace: false, hideEars: false },
   solarknight:   { mesh: 'SpikyHair',      tintHair: true,  hideFace: false, hideEars: false },
   crimson:       { mesh: 'SpikyHair',      tintHair: true,  hideFace: false, hideEars: false },
-  emerald:       { mesh: 'SpikyHair',      tintHair: true,  hideFace: false, hideEars: false }
+  cobalt:        { mesh: 'SpikyHair',      tintHair: true,  hideFace: false, hideEars: false },
+  emerald:       { mesh: 'SpikyHair',      tintHair: true,  hideFace: false, hideEars: false },
+  amber:         { mesh: 'SpikyHair',      tintHair: true,  hideFace: false, hideEars: false }
 };
 
 export class Scene3D {
@@ -242,6 +250,9 @@ export class Scene3D {
     this._vfxGeo.koCore.rotateX(Math.PI / 2);
     this._vfxGeo.koCore.translate(0, 0, 230);
 
+    // Reusable scratch Object3D for zero-allocation InstancedMesh updates
+    this._instDummy = new THREE.Object3D();
+
     // Lobby 360° Turntable Rotation & Showcase Pose State
     this.lobbyYaw = 0;
     this.lobbyYawVel = 0;
@@ -250,6 +261,7 @@ export class Scene3D {
     this.lobbyPoseDur = 0.68;
     this.lobbyPoseName = null;
     this.lobbyPoseIdx = 0;
+    this._lobbyAutoFlourishTimer = 3.6;
 
     // Dramatic Camera Zoom (KO slow-mo zoom-in) & Victory Podium Orbit State
     this.dramaZoom = {
@@ -271,6 +283,9 @@ export class Scene3D {
     this.lockRing.visible = false;
     this.chargeRing.visible = false;
     this.vfxGroup.add(this.playerRing, this.lockRing, this.chargeRing);
+
+    // Homepage / Lobby 3D Hero Showcase Podium, Rotating Energy Rings & Subtle Hero Spotlight
+    this._initLobbyShowcase();
 
     // Non-blocking async load of sculpted Blender 4.0 GLB assets + Opsi 2 custom skin manifest
     this._initBlenderAssets();
@@ -777,9 +792,21 @@ export class Scene3D {
     for (const rig of this.cloneMeshes.values()) this._applyBlenderHeadgearToRig(rig);
   }
 
+  _getArenaTextureHelpers() {
+    return {
+      getLightBeamTexture,
+      getSciFiFloorGridTexture,
+      getOceanWaveTexture,
+      getLavaGlowVeinsTexture
+    };
+  }
+
   _upgradeActiveStageProps() {
     if (!this.currentStage || !this.envGroup) return;
-    const propAnims = buildBlenderStageProps(THREE, this.currentStage, this.envGroup, this.stageGroup);
+    const propAnims = buildBlenderStageProps(THREE, this.currentStage, this.envGroup, this.stageGroup, {
+      isFast: this.qualityMode === 'fast',
+      textures: this._getArenaTextureHelpers()
+    });
     if (Array.isArray(propAnims) && propAnims.length) {
       this.animatedProps.push(...propAnims);
     }
@@ -1149,6 +1176,236 @@ export class Scene3D {
   }
 
   // =========================================================================
+  // LOBBY 3D HERO SHOWCASE (Podium, Rotating Energy Rings, Hero Spotlight & Flourishes)
+  // =========================================================================
+  _initLobbyShowcase() {
+    const grp = new THREE.Group();
+    grp.name = 'lobby_hero_showcase';
+    grp.visible = false;
+
+    // 1. Sleek Low-Profile Beveled Podium Rim flush around (0, 0, 0) so fighter boots rest cleanly on stage center!
+    const rimMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.28,
+      metalness: 0.78
+    });
+    const goldAccentMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xb45309,
+      emissiveIntensity: 0.32,
+      roughness: 0.24,
+      metalness: 0.82
+    });
+    const outerPlinth = new THREE.Mesh(new THREE.TorusGeometry(35.5, 2.4, 8, 48), rimMetalMat);
+    outerPlinth.rotation.x = Math.PI / 2;
+    outerPlinth.position.y = 0.8;
+    outerPlinth.receiveShadow = true;
+
+    const innerGoldTrim = new THREE.Mesh(new THREE.TorusGeometry(32.4, 0.95, 8, 48), goldAccentMat);
+    innerGoldTrim.rotation.x = Math.PI / 2;
+    innerGoldTrim.position.y = 1.15;
+
+    // Subtle illuminated podium core disc (flush at y = 0.22, zero z-fighting via polygonOffset)
+    const coreDiscMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1
+    });
+    const coreDisc = new THREE.Mesh(new THREE.CircleGeometry(31.5, 40), coreDiscMat);
+    coreDisc.rotation.x = -Math.PI / 2;
+    coreDisc.position.y = 0.22;
+
+    // 2. Counter-Rotating Holographic Energy Rings Underfoot
+    const outerRingMat = new THREE.MeshBasicMaterial({
+      map: getLobbyRingTexture(),
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.86,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
+    });
+    const outerEnergyRing = new THREE.Mesh(new THREE.PlaneGeometry(92, 92), outerRingMat);
+    outerEnergyRing.rotation.x = -Math.PI / 2;
+    outerEnergyRing.position.y = 0.55;
+
+    const innerRingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.45, 1.65, 2.2),
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const innerEnergyRing = new THREE.Mesh(new THREE.TorusGeometry(25.5, 0.9, 8, 40), innerRingMat);
+    innerEnergyRing.rotation.x = Math.PI / 2;
+    innerEnergyRing.position.y = 1.45;
+
+    // 3. Subtle Silky Fresnel-Feathered Vertical Volumetric Hero Spotlight Cone descending onto the showcased fighter
+    const spotConeMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uColor: { value: new THREE.Color(0xfff3d1) },
+        uOpacity: { value: 0.22 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewDir;
+        void main() {
+          vUv = uv;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vNormalV = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mvPos.xyz);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewDir;
+        void main() {
+          float fresnel = pow(abs(dot(normalize(vNormalV), normalize(vViewDir))), 1.75);
+          float vFade = smoothstep(1.0, 0.22, vUv.y) * smoothstep(0.0, 0.14, vUv.y);
+          float alpha = fresnel * vFade * uOpacity;
+          gl_FragColor = vec4(uColor, alpha);
+        }
+      `
+    });
+    const spotConeGeo = new THREE.CylinderGeometry(20, 48, 150, 28, 1, true);
+    spotConeGeo.translate(0, 75, 0);
+    const spotCone = new THREE.Mesh(spotConeGeo, spotConeMat);
+    spotCone.position.y = 0.4;
+
+    // 4. Subtle Rising Heroic Sparkle Motes orbiting the podium rim (8 tiny motes, hidden in fast mode)
+    const motesGroup = new THREE.Group();
+    const moteGeo = new THREE.OctahedronGeometry(1.35, 0);
+    const moteMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(2.0, 1.85, 0.95),
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const motes = [];
+    for (let i = 0; i < 8; i++) {
+      const m = new THREE.Mesh(moteGeo, moteMat);
+      motesGroup.add(m);
+      motes.push({ mesh: m, phase: (i / 8) * Math.PI * 2, speed: 0.34 + (i % 3) * 0.08, radius: 28 + (i % 2) * 8 });
+    }
+
+    grp.add(outerPlinth, innerGoldTrim, coreDisc, outerEnergyRing, innerEnergyRing, spotCone, motesGroup);
+    this.scene.add(grp);
+
+    this.lobbyShowcase = {
+      group: grp,
+      outerEnergyRing,
+      innerEnergyRing,
+      outerRingMat,
+      innerRingMat,
+      coreDiscMat,
+      spotCone,
+      spotConeMat,
+      motesGroup,
+      motes,
+      pulseBoost: 0,
+      wasLobby: false
+    };
+  }
+
+  _updateLobbyShowcase(game, stage, playerRef, realDt) {
+    const sc = this.lobbyShowcase;
+    if (!sc) return;
+    const isLobby = game.phase === 'lobby';
+    sc.group.visible = isLobby;
+
+    if (!isLobby) {
+      if (sc.wasLobby) {
+        // Restore active stage's accentPoint preset cleanly when entering battle
+        const lt = ARENA_THEME_LIGHTING[stage?.theme] || ARENA_THEME_LIGHTING.sky;
+        this.accentPoint.position.set(0, 65, 0);
+        this.accentPoint.color.setHex(lt.accentColor || 0xf97316);
+        this.accentPoint.intensity = lt.accentIntensity || 0;
+        sc.wasLobby = false;
+      }
+      this._lobbyAutoFlourishTimer = 3.8;
+      return;
+    }
+    sc.wasLobby = true;
+
+    const isFast = this.qualityMode === 'fast';
+    const px = playerRef ? playerRef.x : 0;
+    const py = playerRef ? playerRef.y : 0;
+    const pz = playerRef ? playerRef.z : 0;
+    sc.group.position.set(px, py, pz);
+
+    // Theme-matched hero energy accent tint
+    const theme = stage?.theme || 'sky';
+    const accentHex = theme === 'dojo'
+      ? 0xfb7185
+      : (theme === 'cyber' ? 0x22d3ee : (theme === 'lava' ? 0xf97316 : (theme === 'space' ? 0x818cf8 : (theme === 'harbor' ? 0x38bdf8 : 0xfacc15))));
+    sc.coreDiscMat.color.setHex(accentHex);
+
+    // Occasional heroic battle-stance flourish while idling in Lobby!
+    if (this.lobbyPoseTimer <= 0 && Math.abs(this.lobbyYawVel) < 0.15) {
+      this._lobbyAutoFlourishTimer -= realDt;
+      if (this._lobbyAutoFlourishTimer <= 0) {
+        const autoCycle = ['victory', 'uppercut', 'roundhouse', 'special'];
+        const nextPose = autoCycle[this.lobbyPoseIdx % autoCycle.length];
+        this.triggerLobbyPose(nextPose, true);
+        this._lobbyAutoFlourishTimer = 5.6 + Math.random() * 2.4;
+      }
+    }
+
+    // Flourish energy flare decays smoothly back to calm showcase glow
+    const targetBoost = this.lobbyPoseTimer > 0 ? 1.0 : 0.0;
+    sc.pulseBoost += (targetBoost - sc.pulseBoost) * Math.min(1, realDt * 7.5);
+
+    const t = game.time || 0;
+    const spinBoost = 1 + sc.pulseBoost * 1.85;
+    sc.outerEnergyRing.rotation.z -= realDt * 0.55 * spinBoost;
+    sc.innerEnergyRing.rotation.z += realDt * 1.05 * spinBoost;
+    const ringScale = 1 + Math.sin(t * 2.6) * 0.025 + sc.pulseBoost * 0.09;
+    sc.innerEnergyRing.scale.setScalar(ringScale);
+    sc.outerRingMat.opacity = 0.78 + Math.sin(t * 2.2) * 0.10 + sc.pulseBoost * 0.14;
+    sc.coreDiscMat.opacity = 0.12 + Math.sin(t * 2.4) * 0.04 + sc.pulseBoost * 0.14;
+
+    // Subtle volumetric hero spotlight cone + reuse existing accentPoint as warm studio key-light (zero extra light shader cost!)
+    sc.spotCone.visible = !isFast;
+    if (sc.spotConeMat.uniforms?.uOpacity) {
+      sc.spotConeMat.uniforms.uOpacity.value = 0.22 + Math.sin(t * 1.8) * 0.03 + sc.pulseBoost * 0.12;
+    }
+    this.accentPoint.position.set(px + 22, py + 92, pz + 68);
+    this.accentPoint.color.setHex(0xfff5dc);
+    this.accentPoint.intensity = isFast ? 0.5 : (1.55 + sc.pulseBoost * 0.65);
+
+    // Spiraling showcase motes around podium rim
+    sc.motesGroup.visible = !isFast;
+    if (!isFast) {
+      for (const m of sc.motes) {
+        const cycle = (t * m.speed + m.phase / (Math.PI * 2)) % 1;
+        const ang = t * 0.85 + m.phase;
+        const r = m.radius + Math.sin(cycle * Math.PI) * 3.5;
+        m.mesh.position.set(Math.cos(ang) * r, 3 + cycle * 54, Math.sin(ang) * r);
+        const s = Math.sin(cycle * Math.PI) * (0.85 + sc.pulseBoost * 0.45);
+        m.mesh.scale.setScalar(Math.max(0.01, s));
+      }
+    }
+  }
+
+  // =========================================================================
   // LOBBY 360° TURNTABLE & TAUNT POSE API
   // =========================================================================
   setLobbyYaw(yaw) {
@@ -1169,13 +1426,16 @@ export class Scene3D {
     this.lobbyYawVel = 0;
   }
 
-  triggerLobbyPose(poseName = null) {
+  triggerLobbyPose(poseName = null, isAutoFlourish = false) {
     const cycle = ['uppercut', 'roundhouse', 'victory', 'special'];
     this.lobbyPoseName = poseName || cycle[this.lobbyPoseIdx % cycle.length];
     this.lobbyPoseIdx = (this.lobbyPoseIdx + 1) % cycle.length;
     this.lobbyPoseDur = this.lobbyPoseName === 'victory' ? 1.15 : 0.72;
     this.lobbyPoseTimer = this.lobbyPoseDur;
-    this.spawnImpactStarburst(0, 26, 12, this.lobbyPoseName === 'victory' ? '#fde047' : '#38bdf8', 0.95);
+    if (!isAutoFlourish) {
+      this._lobbyAutoFlourishTimer = 6.2;
+      this.spawnImpactStarburst(0, 26, 12, this.lobbyPoseName === 'victory' ? '#fde047' : '#38bdf8', 0.95);
+    }
   }
 
   // =========================================================================
@@ -1354,6 +1614,7 @@ export class Scene3D {
       mode = val ? 'high' : 'fast';
     }
 
+    const wasFast = this.qualityMode === 'fast';
     this.qualityMode = mode;
     this.highQuality = mode !== 'fast';
     this.useComposer = mode === 'ultra';
@@ -1365,6 +1626,13 @@ export class Scene3D {
     this.sunLight.castShadow = mode !== 'fast';
     this.renderer.shadowMap.enabled = mode !== 'fast';
     this.resize(window.innerWidth, window.innerHeight);
+
+    // Refresh active stage decor budget if crossing fast <-> high/ultra threshold
+    if (this.currentStage && wasFast !== (mode === 'fast')) {
+      const prevStage = this.currentStage;
+      this.currentStageId = null;
+      this.buildStage(prevStage);
+    }
   }
 
   resize(w, h) {
@@ -1437,6 +1705,8 @@ export class Scene3D {
     this.dangerStrips = [];
     this.backdropMesh = null;
 
+    const isFast = this.qualityMode === 'fast';
+    const stageDecorOpts = { isFast, textures: this._getArenaTextureHelpers() };
     const lt = ARENA_THEME_LIGHTING[stage.theme] || ARENA_THEME_LIGHTING.sky;
     const skyCols = lt.skyCols || [0x1d4ed8, 0x38bdf8, 0xfde68a];
 
@@ -1531,16 +1801,29 @@ export class Scene3D {
     // 4. NON-COLLIDING 3D ARCHITECTURAL LANDMARKS PER STAGE THEME
     const isDecorModuleTheme = ['lava', 'dojo', 'harbor', 'space'].includes(stage.theme);
     if (isDecorModuleTheme) {
-      const extraAnims = buildArenaDecor(THREE, stage, this.envGroup, this.stageGroup);
+      const extraAnims = buildArenaDecor(THREE, stage, this.envGroup, this.stageGroup, stageDecorOpts);
       if (Array.isArray(extraAnims)) this.animatedProps.push(...extraAnims);
     } else if (stage.theme === 'sky') {
-      // Glowing 3D Sun Orb in sky
+      // Glowing 3D Sun Orb + Soft Golden Solar Halo in sky
       const sunOrb = new THREE.Mesh(
         new THREE.SphereGeometry(58, 16, 16),
         new THREE.MeshBasicMaterial({ color: new THREE.Color(1.48, 1.32, 0.68), fog: false })
       );
       sunOrb.position.set(340, 420, -680);
-      this.envGroup.add(sunOrb);
+      const sunHalo = new THREE.Mesh(
+        new THREE.RingGeometry(60, 118, 32),
+        new THREE.MeshBasicMaterial({
+          color: 0xfde68a,
+          transparent: true,
+          opacity: 0.24,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          fog: false
+        })
+      );
+      sunHalo.position.copy(sunOrb.position);
+      this.envGroup.add(sunOrb, sunHalo);
 
       // Soft Layered Stylized Anime Clouds (warm sunlit crown + subtle sky-tinted underside puffs!)
       const cloudTopMat = new THREE.MeshToonMaterial({ color: 0xfffdf5, gradientMap: getToonGradient(), transparent: true, opacity: 0.92 });
@@ -1642,11 +1925,43 @@ export class Scene3D {
         this.envGroup.add(ig);
         this.animatedProps.push({ type: 'bob', mesh: ig, baseY: ic.y, amp: 8, speed: 1.1, phase: ic.x * 0.01 });
       }
+
+      // Subtle sunlit golden floating dust motes (1 InstancedMesh draw call, skipped in fast mode)
+      if (!isFast) {
+        const moteCount = 30;
+        const moteInst = new THREE.InstancedMesh(
+          new THREE.OctahedronGeometry(2.1, 0),
+          new THREE.MeshBasicMaterial({
+            color: new THREE.Color(1.9, 1.7, 0.85),
+            transparent: true,
+            opacity: 0.72,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+          }),
+          moteCount
+        );
+        moteInst.frustumCulled = false;
+        const motes = [];
+        for (let i = 0; i < moteCount; i++) {
+          motes.push({
+            x: ((i * 197) % 1060) - 530,
+            y: 25 + ((i * 83) % 190),
+            z: ((i * 149) % 820) - 410,
+            ampY: 10 + (i % 4) * 5,
+            ampX: 16 + (i % 3) * 8,
+            speed: 0.45 + (i % 5) * 0.14,
+            phase: i * 1.17,
+            scale: 0.55 + (i % 3) * 0.28
+          });
+        }
+        this.envGroup.add(moteInst);
+        this.animatedProps.push({ type: 'ambientMotes', mesh: moteInst, items: motes });
+      }
     } else if (stage.theme === 'cyber') {
       // 3D Neon City Towers in background
-      const bMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.45 });
-      const nCyan = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.28, 1.55, 1.85) });
-      const nPink = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.85, 0.38, 1.15) });
+      const bMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55, metalness: 0.52 });
+      const nCyan = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.28, 1.65, 2.05) });
+      const nPink = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.95, 0.38, 1.25) });
       for (let i = 0; i < 16; i++) {
         const ang = (i / 16) * Math.PI * 2;
         const r = 670 + (i % 3) * 95;
@@ -1663,11 +1978,59 @@ export class Scene3D {
         this.envGroup.add(strip2);
       }
 
-      // LANDMARK 1: Floating Holographic Neon Billboards outside arena perimeter
+      // LANDMARK 1: GLOWING NEON TRIM RAILS ON ELEVATED ROOFTOP DECKS & BACK FLANKS (non-colliding!)
+      const railPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.34, metalness: 0.78 });
+      const addNeonRailSegment = (x, y, z, len, alongZ, tubeMat) => {
+        const rg = new THREE.Group();
+        rg.position.set(x, y, z);
+        if (alongZ) rg.rotation.y = Math.PI / 2;
+        const topTube = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, len, 8), tubeMat);
+        topTube.rotation.z = Math.PI / 2;
+        topTube.position.y = 22;
+        const midTube = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, len, 8), tubeMat === nCyan ? nPink : nCyan);
+        midTube.rotation.z = Math.PI / 2;
+        midTube.position.y = 12;
+        rg.add(topTube, midTube);
+        const postCount = Math.max(2, Math.round(len / 64) + 1);
+        for (let k = 0; k < postCount; k++) {
+          const px = -len * 0.5 + (k / (postCount - 1)) * len;
+          const post = new THREE.Mesh(new THREE.BoxGeometry(4.5, 25, 4.5), railPostMat);
+          post.position.set(px, 12.5, 0);
+          rg.add(post);
+        }
+        this.stageGroup.add(rg);
+      };
+      // North raised deck back neon rail + Side raised decks outer flank neon rails + North helipad corner rails
+      addNeonRailSegment(0, 54, -271, 252, false, nCyan);
+      addNeonRailSegment(-394, 50, -45, 178, true, nPink);
+      addNeonRailSegment(394, 50, 45, 178, true, nCyan);
+      addNeonRailSegment(-290, 0, -323, 270, false, nCyan);
+      addNeonRailSegment(290, 0, -323, 270, false, nPink);
+
+      // LANDMARK 2: HOLOGRAPHIC CYBERPUNK SIGNAGE PANELS + PROJECTION EMITTERS
+      const beamTex = getLightBeamTexture();
+      const holoBeamCyan = new THREE.MeshBasicMaterial({
+        map: beamTex,
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const holoBeamPink = new THREE.MeshBasicMaterial({
+        map: beamTex,
+        color: 0xf472b6,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
       const billboardConfigs = [
-        { x: 0, y: 185, z: -415, ry: 0, w: 220, h: 110, v: 0 },
-        { x: -520, y: 150, z: -225, ry: 0.62, w: 180, h: 90, v: 1 },
-        { x: 520, y: 150, z: -225, ry: -0.62, w: 180, h: 90, v: 2 }
+        { x: 0, y: 185, z: -415, ry: 0, w: 228, h: 114, v: 0, accent: nCyan, beam: holoBeamCyan },
+        { x: -520, y: 152, z: -225, ry: 0.62, w: 184, h: 92, v: 1, accent: nPink, beam: holoBeamPink },
+        { x: 520, y: 152, z: -225, ry: -0.62, w: 184, h: 92, v: 2, accent: nCyan, beam: holoBeamCyan }
       ];
       for (const bc of billboardConfigs) {
         const bg = new THREE.Group();
@@ -1675,24 +2038,69 @@ export class Scene3D {
           new THREE.BoxGeometry(bc.w + 14, bc.h + 14, 8),
           new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.25 })
         );
+        const topBar = new THREE.Mesh(new THREE.BoxGeometry(bc.w + 22, 5.5, 10), bc.accent);
+        topBar.position.y = bc.h * 0.5 + 9;
+        const botBar = new THREE.Mesh(new THREE.BoxGeometry(bc.w + 22, 5.5, 10), bc.accent === nCyan ? nPink : nCyan);
+        botBar.position.y = -bc.h * 0.5 - 9;
         const screenMat = new THREE.MeshBasicMaterial({
           map: getBillboardTexture(bc.v),
           transparent: true,
-          opacity: 0.92,
+          opacity: 0.94,
           side: THREE.DoubleSide
         });
         const screen = new THREE.Mesh(new THREE.PlaneGeometry(bc.w, bc.h), screenMat);
         screen.position.z = 5;
         const pylon = new THREE.Mesh(new THREE.CylinderGeometry(5, 8, 175, 10), bMat);
         pylon.position.y = -bc.h * 0.5 - 88;
-        bg.add(frame, screen, pylon);
+        bg.add(frame, topBar, botBar, screen, pylon);
+        if (!isFast) {
+          const projCone = new THREE.Mesh(new THREE.CylinderGeometry(bc.w * 0.42, 10, 62, 12, 1, true), bc.beam);
+          projCone.position.y = -bc.h * 0.5 - 32;
+          bg.add(projCone);
+        }
         bg.position.set(bc.x, bc.y, bc.z);
         bg.rotation.y = bc.ry;
         this.envGroup.add(bg);
         this.animatedProps.push({ type: 'bob', mesh: bg, baseY: bc.y, amp: 5, speed: 1.6, phase: bc.v * 2.1 });
       }
 
-      // LANDMARK 2: Rooftop Sci-Fi Communication Antennas & Radar Dishes off back corners
+      // LANDMARK 3: SWEEPING VOLUMETRIC CYBERPUNK SKY SEARCHLIGHT BEAMS!
+      const searchlightSpecs = [
+        { x: -580, y: 12, z: -560, col: 0x38bdf8, speed: 0.55, phase: 0.0, ampZ: 0.34, ampX: 0.16 },
+        { x:  580, y: 12, z: -560, col: 0xf472b6, speed: 0.48, phase: 1.7, ampZ: 0.34, ampX: 0.18 },
+        { x: -240, y: -20, z: -690, col: 0xa78bfa, speed: 0.42, phase: 3.1, ampZ: 0.28, ampX: 0.14 },
+        { x:  240, y: -20, z: -690, col: 0x22d3ee, speed: 0.52, phase: 4.5, ampZ: 0.28, ampX: 0.14 }
+      ];
+      const activeSearchlights = isFast ? searchlightSpecs.slice(0, 2) : searchlightSpecs;
+      const slGeo = new THREE.CylinderGeometry(82, 10, 820, 14, 1, true);
+      slGeo.translate(0, 410, 0);
+      for (const sl of activeSearchlights) {
+        const pivot = new THREE.Group();
+        pivot.position.set(sl.x, sl.y, sl.z);
+        const housing = new THREE.Mesh(new THREE.CylinderGeometry(13, 16, 18, 10), railPostMat);
+        const slMat = new THREE.MeshBasicMaterial({
+          map: beamTex,
+          color: sl.col,
+          transparent: true,
+          opacity: isFast ? 0.22 : 0.28,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const beam = new THREE.Mesh(slGeo, slMat);
+        pivot.add(housing, beam);
+        this.envGroup.add(pivot);
+        this.animatedProps.push({
+          type: 'searchlight',
+          mesh: pivot,
+          speed: sl.speed,
+          phase: sl.phase,
+          ampZ: sl.ampZ,
+          ampX: sl.ampX
+        });
+      }
+
+      // LANDMARK 4: Rooftop Sci-Fi Communication Antennas & Radar Dishes off back corners
       const metalMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.78, roughness: 0.25 });
       for (const sx of [-475, 475]) {
         const ag = new THREE.Group();
@@ -1713,20 +2121,56 @@ export class Scene3D {
         this.envGroup.add(ag);
         this.animatedProps.push({ type: 'pulse', mesh: beacon, phase: sx });
       }
+
+      // Subtle floating neon city bokeh / wet-air sparkles (1 InstancedMesh draw call!)
+      const cyberMoteCount = isFast ? 16 : 44;
+      const cyberMoteInst = new THREE.InstancedMesh(
+        new THREE.OctahedronGeometry(2.0, 0),
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.78,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        }),
+        cyberMoteCount
+      );
+      cyberMoteInst.frustumCulled = false;
+      const cyberCols = [new THREE.Color(0.35, 1.85, 2.2), new THREE.Color(2.1, 0.45, 1.35)];
+      const cyberMotes = [];
+      for (let i = 0; i < cyberMoteCount; i++) {
+        cyberMotes.push({
+          x: ((i * 211) % 1120) - 560,
+          y: 22 + ((i * 71) % 210),
+          z: ((i * 157) % 860) - 430,
+          ampY: 12 + (i % 4) * 5,
+          ampX: 14 + (i % 3) * 6,
+          speed: 0.65 + (i % 5) * 0.16,
+          phase: i * 1.31,
+          scale: 0.55 + (i % 3) * 0.3
+        });
+        cyberMoteInst.setColorAt(i, cyberCols[i % 2]);
+      }
+      if (cyberMoteInst.instanceColor) cyberMoteInst.instanceColor.needsUpdate = true;
+      this.envGroup.add(cyberMoteInst);
+      this.animatedProps.push({ type: 'ambientMotes', mesh: cyberMoteInst, items: cyberMotes });
     }
 
     if (!isDecorModuleTheme) {
-      const propAnims = buildBlenderStageProps(THREE, stage, this.envGroup, this.stageGroup);
+      const propAnims = buildBlenderStageProps(THREE, stage, this.envGroup, this.stageGroup, stageDecorOpts);
       if (Array.isArray(propAnims) && propAnims.length) this.animatedProps.push(...propAnims);
     }
 
-    // 5. UPGRADED 3D STAGE SLABS: HD Sculpted Floors + Architectural Side Walls + Thick Beveled Rim Trim + Animated Ring-Out Danger Edge Strips!
+    // 5. UPGRADED 3D STAGE SLABS: HD Sculpted Floors + Wet-Roof Specular Sheen + Architectural Side Walls + Thick Beveled Rim Trim + Animated Ring-Out Danger Edge Strips!
     const floorTex = getArenaFloorTexture(stage.theme);
     const sideTex = getPlatformSideTexture(stage.theme);
+    const isCyberWet = stage.theme === 'cyber';
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: stage.theme === 'sky' ? 0.38 : 0.44,
-      metalness: (stage.theme === 'cyber' || stage.theme === 'space') ? 0.32 : (stage.theme === 'lava' ? 0.24 : 0.08)
+      roughnessMap: isCyberWet ? getCyberWetRoughnessTexture() : null,
+      roughness: isCyberWet ? 0.34 : (stage.theme === 'sky' ? 0.38 : (stage.theme === 'lava' ? 0.40 : 0.44)),
+      metalness: isCyberWet ? 0.56 : (stage.theme === 'space' ? 0.40 : (stage.theme === 'lava' ? 0.30 : 0.08)),
+      envMapIntensity: isCyberWet ? 1.55 : (stage.theme === 'space' ? 1.25 : 1.0)
     });
     const sideMat = new THREE.MeshStandardMaterial({
       map: sideTex,
@@ -1895,11 +2339,58 @@ export class Scene3D {
           const cap = new THREE.Mesh(new THREE.CylinderGeometry(p.w * 0.46, p.w * 0.42, 8, 14), brass);
           cap.position.set(p.x, p.y - 4, p.z);
           this.stageGroup.add(base, shaft, band1, band2, cap);
+        } else if (stage.theme === 'dojo') {
+          // Traditional Vermilion Torii Shrine Pillar + Dark Lacquer Plinth + Warm Glowing Paper Lantern Top!
+          const vermilion = new THREE.MeshStandardMaterial({ color: 0xc81e1e, roughness: 0.36, metalness: 0.14 });
+          const darkLacq = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.52, metalness: 0.25 });
+          const goldTrim = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.26, metalness: 0.74 });
+          const paperGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.15, 0.42) });
+          const haloMat = new THREE.MeshBasicMaterial({
+            color: 0xffb347,
+            transparent: true,
+            opacity: 0.24,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+          });
+
+          const base = new THREE.Mesh(new THREE.BoxGeometry(p.w, 13, p.d), darkLacq);
+          base.position.set(p.x, p.y - p.h + 6.5, p.z); base.castShadow = true; base.receiveShadow = true;
+          const baseCollar = new THREE.Mesh(new THREE.TorusGeometry(p.w * 0.43, 2.8, 8, 18), goldTrim);
+          baseCollar.rotation.x = Math.PI / 2;
+          baseCollar.position.set(p.x, p.y - p.h + 14, p.z);
+
+          const shaft = new THREE.Mesh(new THREE.CylinderGeometry(p.w * 0.37, p.w * 0.42, p.h - 20, 14), vermilion);
+          shaft.position.set(p.x, p.y - p.h * 0.5, p.z); shaft.castShadow = true; shaft.receiveShadow = true;
+
+          const capBeam = new THREE.Mesh(new THREE.BoxGeometry(p.w + 18, 8, p.d + 8), vermilion);
+          capBeam.position.set(p.x, p.y - 6, p.z); capBeam.castShadow = true; capBeam.receiveShadow = true;
+          const capRoof = new THREE.Mesh(new THREE.BoxGeometry(p.w + 24, 5, p.d + 14), darkLacq);
+          capRoof.position.set(p.x, p.y - 0.5, p.z); capRoof.castShadow = true;
+
+          // Warm glowing Japanese shrine lantern mounted cleanly atop the pillar cap!
+          const lanGroup = new THREE.Group();
+          lanGroup.position.set(p.x, p.y + 2, p.z);
+          const lanPed = new THREE.Mesh(new THREE.CylinderGeometry(12, 14, 4, 8), darkLacq);
+          lanPed.position.y = 2;
+          const lanBody = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 18, 8), paperGlow);
+          lanBody.position.y = 13;
+          const lanRib = new THREE.Mesh(new THREE.TorusGeometry(11.3, 0.9, 6, 16), darkLacq);
+          lanRib.rotation.x = Math.PI / 2;
+          lanRib.position.y = 13;
+          const lanEaves = new THREE.Mesh(new THREE.ConeGeometry(21, 11, 4), darkLacq);
+          lanEaves.rotation.y = Math.PI / 4;
+          lanEaves.position.y = 27;
+          const lanFinial = new THREE.Mesh(new THREE.SphereGeometry(3.2, 8, 6), goldTrim);
+          lanFinial.position.y = 33.5;
+          const lanHalo = new THREE.Mesh(new THREE.SphereGeometry(20, 10, 8), haloMat);
+          lanHalo.position.y = 13;
+          lanGroup.add(lanPed, lanBody, lanRib, lanEaves, lanFinial, lanHalo);
+
+          this.stageGroup.add(base, baseCollar, shaft, capBeam, capRoof, lanGroup);
+          this.animatedProps.push({ type: 'pulse', mesh: lanHalo, phase: p.x * 0.03 + p.z * 0.02 });
         } else {
-          // Ornate Sculpted Marble / Shrine Pillar + Gold-Rimmed Brazier + Multi-Layered Animated Cel-Shaded Fire Flames!
-          const pillarMat = stage.theme === 'dojo'
-            ? new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.14 })
-            : new THREE.MeshStandardMaterial({ color: 0xf1e8d6, roughness: 0.36, metalness: 0.10 });
+          // Ornate Sculpted Colosseum Marble Pillar + Gold-Rimmed Brazier + Multi-Layered Animated Cel-Shaded Fire Flames!
+          const pillarMat = new THREE.MeshStandardMaterial({ color: 0xf1e8d6, roughness: 0.36, metalness: 0.10 });
           const goldTrim = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.24, metalness: 0.76 });
           const bronzeMat = new THREE.MeshStandardMaterial({ color: 0x332b26, roughness: 0.34, metalness: 0.68 });
 
@@ -1959,8 +2450,8 @@ export class Scene3D {
             const pos = g.attributes.position;
             for (let vi = 0; vi < pos.count; vi++) {
               const vy = pos.getY(vi);
-              const t = (vy + r) / (2 * r); // 0 bottom -> 1 top
-              const pinch = t > 0.35 ? Math.pow(1 - (t - 0.35) / 0.65, 0.72) : 1.0;
+              const t = Math.max(0, Math.min(1, (vy + r) / (2 * r))); // 0 bottom -> 1 top
+              const pinch = t > 0.35 ? Math.pow(Math.max(0, 1 - (t - 0.35) / 0.65), 0.72) : 1.0;
               pos.setX(vi, pos.getX(vi) * pinch);
               pos.setZ(vi, pos.getZ(vi) * pinch);
               pos.setY(vi, t * h);
@@ -6977,6 +7468,7 @@ export class Scene3D {
         }
       }
     }
+    const dummy = this._instDummy;
     for (const ap of this.animatedProps) {
       if (ap.type === 'banner') {
         ap.mesh.rotation.x = Math.sin(game.time * 3.4 + ap.phase) * 0.14 + 0.08;
@@ -6992,6 +7484,76 @@ export class Scene3D {
       } else if (ap.type === 'uvScroll' && ap.tex) {
         ap.tex.offset.x = (ap.tex.offset.x + ap.sx * dt) % 1;
         ap.tex.offset.y = (ap.tex.offset.y + ap.sy * dt) % 1;
+      } else if (ap.type === 'swayZ') {
+        ap.mesh.rotation.z = Math.sin(game.time * ap.speed + ap.phase) * ap.amp;
+      } else if (ap.type === 'buoyBob') {
+        const w = game.time * ap.speed + ap.phase;
+        ap.mesh.position.y = ap.baseY + Math.sin(w) * ap.amp;
+        ap.mesh.rotation.z = Math.sin(w * 0.85) * 0.11;
+        ap.mesh.rotation.x = Math.cos(w * 0.72) * 0.08;
+      } else if (ap.type === 'searchlight') {
+        const w = game.time * ap.speed + ap.phase;
+        ap.mesh.rotation.z = Math.sin(w) * ap.ampZ;
+        ap.mesh.rotation.x = Math.cos(w * 0.73) * ap.ampX + 0.14;
+      } else if (ap.type === 'gridPulse' && ap.mat) {
+        ap.mat.opacity = ap.baseOpacity + Math.sin(game.time * ap.speed + ap.phase) * ap.amp;
+      } else if (ap.type === 'sakuraPetals' && ap.mesh && ap.items) {
+        const spanY = ap.maxY - ap.minY;
+        const t = game.time;
+        for (let i = 0; i < ap.items.length; i++) {
+          const it = ap.items[i];
+          const prog = (it.yOff + t * it.fallSpeed) % 1;
+          const py = ap.maxY - prog * spanY;
+          const px = ((it.x + t * it.windX + 600) % 1200) - 600 + Math.sin(t * 1.4 + it.phase) * it.swayAmp;
+          const pz = it.z + Math.cos(t * 1.1 + it.phase) * (it.swayAmp * 0.65);
+          dummy.position.set(px, py, pz);
+          dummy.rotation.set(
+            t * it.rotSpeed + it.phase,
+            t * it.rotSpeed * 0.7 + it.phase,
+            Math.sin(t * 2.1 + it.phase) * 0.85
+          );
+          const fade = Math.min(1, prog * 8) * Math.min(1, (1 - prog) * 6);
+          dummy.scale.setScalar(Math.max(0.01, it.scale * fade));
+          dummy.updateMatrix();
+          ap.mesh.setMatrixAt(i, dummy.matrix);
+        }
+        ap.mesh.instanceMatrix.needsUpdate = true;
+      } else if (ap.type === 'risingEmbers' && ap.mesh && ap.items) {
+        const spanY = ap.maxY - ap.minY;
+        const t = game.time;
+        for (let i = 0; i < ap.items.length; i++) {
+          const it = ap.items[i];
+          const prog = (it.yOff + t * it.speed) % 1;
+          const py = ap.minY + prog * spanY;
+          const ang = t * 1.8 + it.phase;
+          const px = it.x + Math.cos(ang) * it.swirl;
+          const pz = it.z + Math.sin(ang * 0.85) * it.swirl;
+          dummy.position.set(px, py, pz);
+          dummy.rotation.set(t * 2.4 + it.phase, t * 3.1, it.phase);
+          const flicker = 0.72 + 0.28 * Math.sin(t * 11 + it.phase * 3);
+          const env = Math.sin(prog * Math.PI);
+          dummy.scale.setScalar(Math.max(0.01, it.scale * env * flicker));
+          dummy.updateMatrix();
+          ap.mesh.setMatrixAt(i, dummy.matrix);
+        }
+        ap.mesh.instanceMatrix.needsUpdate = true;
+      } else if (ap.type === 'ambientMotes' && ap.mesh && ap.items) {
+        const t = game.time;
+        for (let i = 0; i < ap.items.length; i++) {
+          const it = ap.items[i];
+          const w = t * it.speed + it.phase;
+          dummy.position.set(
+            it.x + Math.sin(w) * it.ampX,
+            it.y + Math.cos(w * 0.9) * it.ampY,
+            it.z + Math.sin(w * 0.7 + 1.2) * (it.ampX * 0.7)
+          );
+          dummy.rotation.set(w * 1.2, w * 1.6, 0);
+          const pulse = 0.65 + 0.35 * Math.sin(w * 2.2);
+          dummy.scale.setScalar(it.scale * pulse);
+          dummy.updateMatrix();
+          ap.mesh.setMatrixAt(i, dummy.matrix);
+        }
+        ap.mesh.instanceMatrix.needsUpdate = true;
       }
     }
 
@@ -7098,6 +7660,9 @@ export class Scene3D {
     for (const [k, rig] of this.fighterMeshes.entries()) {
       if (!aliveIds.has(k)) { this.entitiesGroup.remove(rig.root); this.fighterMeshes.delete(k); }
     }
+
+    // Update Homepage / Lobby 3D Hero Showcase (podium, rotating energy rings, spotlight & auto-flourish)
+    this._updateLobbyShowcase(game, stage, playerRef, realDt);
 
     // Sync Autonomous 3D Shadow Clone Fighters (semi-translucent amber-rimmed caster clones!)
     const activeCloneIds = new Set();

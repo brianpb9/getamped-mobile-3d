@@ -2,11 +2,11 @@ import {
   ProfileStore, ALL_TITLE_IDS,
   TRAILS, SHOP_CATEGORIES, SHOP_CATALOG,
   loadProfile, setNickname, buyShopItem, equipItem, claimQuest,
-  getRankInfo, getLevelInfo, getLeaderboard, isOwned,
+  getRankInfo, getMmrTierInfo, getLevelInfo, getLeaderboard, isOwned,
   getSettings, updateSettings, getAchievements, claimAchievement,
-  hasClaimableRewards, fetchGlobalLeaderboard
+  hasClaimableRewards, fetchGlobalLeaderboard, applyMmrSnapshot
 } from './store.js';
-import { getSkillIconUrl, getArenaArtUrl, getSkinArtUrl, PATCH_ACTION_URL, PATCH_LEGENDS_URL, UI_ICONS } from './icons.js';
+import { getSkillIconUrl, getArenaArtUrl, getSkinArtUrl, getRankTierBadgeSvg, PATCH_ACTION_URL, PATCH_LEGENDS_URL, UI_ICONS } from './icons.js';
 import { haptics } from './audio.js';
 import { mp } from './multiplayer.js';
 
@@ -31,6 +31,9 @@ export function initBrawlKuyUI(ctx) {
   let activeShopCat = 'featured';
   let activeStudioTab = 'style';
   let activeCharTab = 'style';
+  let activeRankSort = 'mmr';
+  let ranksFetchSeq = 0;
+  let latestMatchMmr = null;
   let waitTimerSec = 0;
   let waitInterval = null;
   let toastTimer = null;
@@ -139,16 +142,33 @@ export function initBrawlKuyUI(ctx) {
   function refreshDashboard() {
     const p = syncProfileToConfig();
     const rk = getRankInfo(p.rankPoints);
+    const mmrInfo = getMmrTierInfo(p.mmr);
     const lv = getLevelInfo(p.xp);
     if ($('dashCoins')) $('dashCoins').textContent = p.coins.toLocaleString('id-ID');
     if ($('dashGems')) $('dashGems').textContent = p.gems.toLocaleString('id-ID');
     if ($('shopCoins')) $('shopCoins').textContent = p.coins.toLocaleString('id-ID');
     if ($('shopGems')) $('shopGems').textContent = p.gems.toLocaleString('id-ID');
     if ($('dashNick')) $('dashNick').textContent = p.nickname || 'Fighter';
+
+    // Top-left Ranked MMR chip
+    const mmrChip = $('dashMmrChip');
+    if (mmrChip) {
+      mmrChip.dataset.tier = mmrInfo.id;
+      mmrChip.title = `Ranked ${mmrInfo.name} (${mmrInfo.mmr} MMR • Peak ${p.mmrPeak || mmrInfo.mmr}) • ${rk.name} (${p.rankPoints} RP)`;
+    }
+    if ($('dashMmrIcon')) $('dashMmrIcon').innerHTML = getRankTierBadgeSvg(mmrInfo.name, 16);
+    if ($('dashMmrTier')) {
+      $('dashMmrTier').textContent = mmrInfo.name.toUpperCase();
+      $('dashMmrTier').style.color = mmrInfo.color;
+    }
+    if ($('dashMmrVal')) $('dashMmrVal').textContent = `${mmrInfo.mmr} MMR`;
+    if ($('dashMmrLv')) $('dashMmrLv').textContent = `Lv.${lv.level}`;
+
+    // Top-right compact Ranked MMR pill
     if ($('dashRankBadge')) {
-      const tierShort = (rk.name || 'Bronze').split(' ')[0];
-      $('dashRankBadge').textContent = `Lv.${lv.level} • ${tierShort}`;
-      $('dashRankBadge').title = `${rk.name} (${p.rankPoints} RP)`;
+      $('dashRankBadge').innerHTML = `${getRankTierBadgeSvg(mmrInfo.name, 13)}<span>${mmrInfo.mmr}</span>`;
+      $('dashRankBadge').style.color = mmrInfo.color;
+      $('dashRankBadge').title = `Ranked ${mmrInfo.name} (${mmrInfo.mmr} MMR) • Lv.${lv.level}`;
     }
 
     const st = STYLES[Config.style] || STYLES.fighter;
@@ -408,6 +428,12 @@ export function initBrawlKuyUI(ctx) {
         const latest = ProfileStore.loadProfile();
         renderCloudRecoveryStatus(res?.recoveryCode || latest.recoveryCode || '', 'offline');
       }
+      if (res?.ok && res?.profile) {
+        refreshDashboard();
+        if (!$('profileModal')?.classList.contains('hidden')) {
+          renderProfileContent(res.profile);
+        }
+      }
       return res;
     }).catch(() => {
       const latest = ProfileStore.loadProfile();
@@ -416,10 +442,13 @@ export function initBrawlKuyUI(ctx) {
     });
   }
 
-  function openProfile() {
-    const p = loadProfile();
+  function renderProfileContent(p = loadProfile()) {
     const rk = getRankInfo(p.rankPoints);
+    const mmrInfo = getMmrTierInfo(p.mmr);
     const lv = getLevelInfo(p.xp);
+    const peakMmr = Math.max(mmrInfo.mmr, p.mmrPeak || mmrInfo.mmr);
+    const rankedG = p.rankedMatches || 0;
+    const rankedW = p.rankedWins || 0;
     $('profileBody').innerHTML = `
       <div class="prof-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -428,13 +457,24 @@ export function initBrawlKuyUI(ctx) {
             <div style="font-size:11px;color:#f5d89a;font-weight:700;">${escHtml(p.equipped.title)} • Level ${lv.level}</div>
             <div style="font-size:10px;color:#94a3b8;font-family:monospace;margin-top:2px;">ID: ${escHtml(p.id)}</div>
           </div>
-          <div style="text-align:right;">
-            <div style="font-size:14px;font-weight:900;color:${rk.color};">${rk.icon} ${rk.name}</div>
-            <div style="font-size:10px;color:#94a3b8;">${p.rankPoints} RP</div>
+          <div class="prof-mmr-badge" data-tier="${mmrInfo.id}">
+            ${getRankTierBadgeSvg(mmrInfo.name, 30)}
+            <div class="prof-mmr-meta">
+              <div class="prof-mmr-tier" style="color:${mmrInfo.color};">${mmrInfo.name.toUpperCase()}</div>
+              <div class="prof-mmr-num">${mmrInfo.mmr} MMR</div>
+            </div>
           </div>
         </div>
-        <div class="stat-track" style="margin-top:10px;height:7px;"><div class="stat-fill" style="width:${lv.progressPct}%;background:linear-gradient(90deg,#38bdf8,#facc15);"></div></div>
-        <div style="font-size:10px;color:#94a3b8;margin-top:3px;">XP: ${lv.currentLevelXp} / ${lv.nextLevelXp} menuju Level ${lv.level + 1}</div>
+        <div class="prof-ranked-strip">
+          <div class="prof-ranked-item"><span>Peak MMR</span><b>${peakMmr}</b></div>
+          <div class="prof-ranked-item"><span>Ranked W/G</span><b>${rankedW}/${rankedG}</b></div>
+          <div class="prof-ranked-item"><span>Skor Arena</span><b style="color:${rk.color};">${p.rankPoints} RP</b></div>
+        </div>
+        <div class="stat-track" style="margin-top:8px;height:6px;"><div class="stat-fill" style="width:${mmrInfo.progressPct}%;background:linear-gradient(90deg,${mmrInfo.color},#fde047);"></div></div>
+        <div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8;margin-top:3px;">
+          <span>${mmrInfo.nextTier ? `${mmrInfo.mmrToNext} MMR ke ${mmrInfo.nextTier}` : 'Tier Ranked Tertinggi!'}</span>
+          <span>XP: ${lv.currentLevelXp}/${lv.nextLevelXp} (Lv.${lv.level + 1})</span>
+        </div>
         <div class="prof-stats-grid">
           <div class="pstat"><div class="pstat-val">${p.stats.matches}</div><div class="pstat-lbl">Match</div></div>
           <div class="pstat"><div class="pstat-val">${p.stats.wins}</div><div class="pstat-lbl">Menang</div></div>
@@ -461,49 +501,123 @@ export function initBrawlKuyUI(ctx) {
       navigator.clipboard?.writeText(p.id).catch(() => {});
       showToast(`ID ${p.id} disalin!`);
     };
+  }
+
+  function openProfile() {
+    const p = loadProfile();
+    renderProfileContent(p);
     syncCloudRecoveryUI(p, { immediate: true });
     openModal('profileModal');
   }
 
-  function renderRankRows(p, lb, isLive) {
+  function syncRankSortTabsUI() {
+    document.querySelectorAll('#ranksSortTabs .ranks-sort-tab').forEach((btn) => {
+      const isAct = btn.dataset.rankSort === activeRankSort;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', String(isAct));
+    });
+    if ($('ranksSubTitle')) {
+      $('ranksSubTitle').textContent = activeRankSort === 'mmr'
+        ? 'Peringkat Elo MMR Global — Menang Online untuk naik Tier!'
+        : 'Peringkat Skor Arena (RP) — Kumpulkan dari setiap pertarungan!';
+    }
+  }
+
+  function renderRankRows(p, lb, isLive, sortBy = activeRankSort) {
+    const isMmr = sortBy === 'mmr';
     const rk = getRankInfo(p.rankPoints);
-    $('ranksBody').innerHTML = `
-      <div class="prof-card" style="margin-bottom:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div>
-            <div style="font-size:11px;color:#94a3b8;">Rank Kamu Saat Ini ${isLive ? '<span style="color:#4ade80;font-weight:900;">• LIVE GLOBAL</span>' : ''}</div>
-            <div style="font-size:18px;font-weight:900;color:${rk.color};">${rk.name} (${p.rankPoints} RP)</div>
-          </div>
-          <div style="font-size:11px;color:#fde047;text-align:right;">${rk.nextTier ? `${rk.rpToNext} RP ke ${rk.nextTier}` : 'Tier Tertinggi!'}</div>
-        </div>
-      </div>
-      ${lb.map((row) => {
-        const ri = row.rankInfo || getRankInfo(row.rankPoints || 0);
-        return `
-        <div class="rank-row ${row.isPlayer ? 'me' : ''}">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <b style="width:26px;color:${row.rank <= 3 ? '#fde047' : '#94a3b8'};">#${row.rank}</b>
-            <div>
-              <div style="font-size:13px;font-weight:800;color:#fff;">${row.name || row.nickname}${row.isPlayer ? ' (Kamu)' : ''}</div>
-              <div style="font-size:10px;color:#94a3b8;">${ri.name} • ${row.wins || 0} Wins</div>
+    const mmrInfo = getMmrTierInfo(p.mmr);
+    const liveBadge = isLive ? '<span style="color:#4ade80;font-weight:900;">• LIVE GLOBAL</span>' : '';
+    const peakMmr = Math.max(mmrInfo.mmr, p.mmrPeak || mmrInfo.mmr);
+
+    const summaryCard = isMmr
+      ? `
+        <div class="prof-card rank-summary-card" style="margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              ${getRankTierBadgeSvg(mmrInfo.name, 32)}
+              <div style="min-width:0;">
+                <div style="font-size:10.5px;color:#94a3b8;">Ranked Elo Kamu ${liveBadge}</div>
+                <div style="font-size:17px;font-weight:900;color:${mmrInfo.color};">${mmrInfo.name} • ${mmrInfo.mmr} MMR</div>
+              </div>
+            </div>
+            <div style="text-align:right;flex-shrink:0;">
+              <div style="font-size:11px;font-weight:800;color:#fde047;">${mmrInfo.nextTier ? `${mmrInfo.mmrToNext} MMR ke ${mmrInfo.nextTier}` : 'Tier Tertinggi!'}</div>
+              <div style="font-size:9.5px;color:#94a3b8;">Peak ${peakMmr} • ${p.rankedWins || 0}W/${p.rankedMatches || 0}G</div>
             </div>
           </div>
-          <b style="font-size:13px;color:#fde047;">${row.rankPoints} RP</b>
+        </div>`
+      : `
+        <div class="prof-card rank-summary-card" style="margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              ${getRankTierBadgeSvg(rk.name, 30)}
+              <div style="min-width:0;">
+                <div style="font-size:10.5px;color:#94a3b8;">Skor Arena Kamu ${liveBadge}</div>
+                <div style="font-size:17px;font-weight:900;color:${rk.color};">${rk.name} (${p.rankPoints} RP)</div>
+              </div>
+            </div>
+            <div style="font-size:11px;font-weight:800;color:#fde047;text-align:right;flex-shrink:0;">${rk.nextTier ? `${rk.rpToNext} RP ke ${rk.nextTier}` : 'Tier Tertinggi!'}</div>
+          </div>
+        </div>`;
+
+    $('ranksBody').innerHTML = `
+      ${summaryCard}
+      ${lb.map((row) => {
+        const ri = row.rankInfo || getRankInfo(row.rankPoints || 0);
+        const mi = row.mmrInfo || getMmrTierInfo(row.mmr);
+        const subMeta = isMmr
+          ? `${mi.name} • ${row.rankedMatches > 0 ? `${row.rankedWins || 0}W/${row.rankedMatches}G Ranked` : `${row.wins || 0} Wins`}`
+          : `${ri.name} • ${row.wins || 0} Wins • ${mi.mmr} MMR`;
+        const rightScore = isMmr
+          ? `<div class="rank-score-col"><b style="font-size:13px;color:${mi.color};">${mi.mmr} MMR</b><span class="rank-score-sub">${mi.name}</span></div>`
+          : `<div class="rank-score-col"><b style="font-size:13px;color:#fde047;">${row.rankPoints} RP</b><span class="rank-score-sub">${ri.name}</span></div>`;
+        return `
+        <div class="rank-row ${row.isPlayer ? 'me' : ''}">
+          <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+            <b style="width:26px;flex-shrink:0;color:${row.rank <= 3 ? '#fde047' : '#94a3b8'};">#${row.rank}</b>
+            ${getRankTierBadgeSvg(isMmr ? mi.name : ri.name, 20)}
+            <div style="min-width:0;">
+              <div style="font-size:13px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(row.name || row.nickname)}${row.isPlayer ? ' (Kamu)' : ''}</div>
+              <div style="font-size:10px;color:#94a3b8;">${escHtml(subMeta)}</div>
+            </div>
+          </div>
+          ${rightScore}
         </div>`;
       }).join('')}
     `;
   }
 
-  function openRanks() {
+  function loadRanksTab(sortBy = activeRankSort) {
+    activeRankSort = sortBy === 'points' ? 'points' : 'mmr';
+    syncRankSortTabsUI();
     const p = loadProfile();
-    renderRankRows(p, getLeaderboard(p), false);
-    openModal('ranksModal');
-    fetchGlobalLeaderboard(p).then((res) => {
+    const seq = ++ranksFetchSeq;
+    renderRankRows(p, getLeaderboard(p, { sort: activeRankSort }), false, activeRankSort);
+    fetchGlobalLeaderboard(p, { sort: activeRankSort }).then((res) => {
+      if (seq !== ranksFetchSeq) return;
       if (res && res.ok && Array.isArray(res.entries) && res.entries.length > 0 && !$('ranksModal').classList.contains('hidden')) {
-        renderRankRows(p, res.entries, !res.offline);
+        const latestP = loadProfile();
+        renderRankRows(latestP, res.entries, !res.offline, activeRankSort);
+        refreshDashboard();
       }
     }).catch(() => {});
   }
+
+  function openRanks(initialSort = null) {
+    if (initialSort === 'mmr' || initialSort === 'points') {
+      activeRankSort = initialSort;
+    }
+    openModal('ranksModal');
+    loadRanksTab(activeRankSort);
+  }
+
+  document.querySelectorAll('#ranksSortTabs .ranks-sort-tab').forEach((btn) => {
+    btn.onclick = () => {
+      AudioEngine.uiClick?.();
+      loadRanksTab(btn.dataset.rankSort);
+    };
+  });
 
   function openDaily() {
     const p = loadProfile();
@@ -1426,7 +1540,7 @@ export function initBrawlKuyUI(ctx) {
       stage: Flow.localRoom.stage,
       botDifficulty: Flow.localRoom.botDifficulty,
       maxPlayers: maxP,
-      players: [{ id: 'local_me', name: p.nickname || 'Fighter', ready: Flow.localRoom.ready, loadout: getLoadout() }],
+      players: [{ id: 'local_me', name: p.nickname || 'Fighter', ready: Flow.localRoom.ready, mmr: p.mmr, loadout: getLoadout() }],
       bots: Flow.localRoom.bots.slice(0, maxP - 1)
     };
   }
@@ -1474,6 +1588,11 @@ export function initBrawlKuyUI(ctx) {
       const ac = ACCESSORIES[pl.loadout?.accessory] || ACCESSORIES.blaze;
       const vInfo = getVoiceInfoForSeat(pl.id);
       const speakingCls = vInfo.inCall && vInfo.speaking && !vInfo.muted ? ' is-speaking' : '';
+      const hasMmr = typeof pl.mmr === 'number' && Number.isFinite(pl.mmr);
+      const plMmr = hasMmr ? getMmrTierInfo(pl.mmr) : null;
+      const mmrPillHtml = plMmr
+        ? `<span class="seat-mmr-pill" style="color:${plMmr.color};border-color:${plMmr.color}55;" title="Ranked ${plMmr.name} (${plMmr.mmr} MMR)">${getRankTierBadgeSvg(plMmr.name, 12)}<span>${plMmr.mmr}</span></span>`
+        : '';
       seats.push(`
         <div class="seat-card ${pl.ready ? 'ready' : ''} ${isMe ? 'is-me' : ''}${speakingCls}" data-player-id="${escHtml(pl.id)}">
           <div class="seat-avatar" style="border-color:${pal.main};overflow:visible;">
@@ -1485,6 +1604,7 @@ export function initBrawlKuyUI(ctx) {
             <div class="seat-name-row">
               ${pl.id === room.hostId ? '<span class="seat-host-crown" title="Host">★</span>' : ''}
               <span class="seat-name">${escHtml(pl.name)}${isMe ? ' (Kamu)' : ''}</span>
+              ${mmrPillHtml}
             </div>
             <div class="seat-meta">${st.name} • ${ac.short}${pl.ready ? ' • ✓ Siap' : ''}</div>
           </div>
@@ -1784,7 +1904,92 @@ export function initBrawlKuyUI(ctx) {
   mp.on('rtc_ice', (msg) => { handleRtcIce(msg); });
   mp.on('error', (msg) => showToast(msg.message || 'Gagal memproses room'));
   mp.on('room_left', () => { cleanupVoiceAll(false); stopWaitTimer(); closeModal('waitingModal'); closeModal('arenaSelectModal'); });
+  function renderResultMmrBanner(ev) {
+    const banner = $('resultMmrBanner');
+    if (!banner) return;
+    if (!ev || !ev.mine || typeof ev.mine.mmr !== 'number') {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+      return;
+    }
+    const mine = ev.mine;
+    const mmrInfo = getMmrTierInfo(mine.mmr);
+    const delta = Math.round(Number(mine.mmrDelta) || 0);
+    const isRated = Boolean(ev.rated);
+    const deltaCls = !isRated ? 'is-neutral' : (delta > 0 ? 'is-gain' : (delta < 0 ? 'is-loss' : 'is-neutral'));
+    const deltaText = !isRated
+      ? `${mmrInfo.mmr} MMR`
+      : `${delta >= 0 ? '+' : ''}${delta} MMR`;
+
+    banner.className = `result-mmr-banner ${deltaCls}`;
+    banner.innerHTML = `
+      ${getRankTierBadgeSvg(mmrInfo.name, 20)}
+      <span class="result-mmr-delta">${deltaText}</span>
+      <span class="result-mmr-sep" aria-hidden="true">•</span>
+      <span class="result-mmr-tier" style="color:${mmrInfo.color};">${mmrInfo.name.toUpperCase()}</span>
+      <span class="result-mmr-total">(${mmrInfo.mmr}${!isRated ? ' Unrated' : ''})</span>
+    `;
+    banner.classList.remove('hidden');
+  }
+
+  function clearResultMmrBanner() {
+    latestMatchMmr = null;
+    const banner = $('resultMmrBanner');
+    if (banner) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+    }
+  }
+
+  mp.on('mmr_update', (msg) => {
+    const p = loadProfile();
+    const mine = msg?.mine
+      || (Array.isArray(msg?.results)
+        ? msg.results.find((r) => r && (r.playerId === mp.playerId || (r.profileId && r.profileId === p.id)))
+        : null);
+    if (mine && typeof mine.mmr === 'number' && Number.isFinite(mine.mmr)) {
+      applyMmrSnapshot({
+        mmr: mine.mmr,
+        incrementRanked: Boolean(msg?.rated),
+        incrementWin: Boolean(msg?.rated && mine.placement === 1)
+      });
+      refreshDashboard();
+      latestMatchMmr = { ...msg, mine, at: Date.now() };
+      const resOverlay = $('resultOverlay');
+      if (resOverlay && !resOverlay.classList.contains('hidden')) {
+        renderResultMmrBanner(latestMatchMmr);
+      }
+    }
+  });
+
+  const resultOverlayEl = $('resultOverlay');
+  if (resultOverlayEl && typeof MutationObserver !== 'undefined') {
+    let wasResOpen = !resultOverlayEl.classList.contains('hidden');
+    new MutationObserver(() => {
+      const isOpen = !resultOverlayEl.classList.contains('hidden');
+      if (isOpen === wasResOpen) return;
+      wasResOpen = isOpen;
+      if (isOpen) {
+        const freshMmr = latestMatchMmr && (Date.now() - latestMatchMmr.at < 20000)
+          ? latestMatchMmr
+          : null;
+        if (freshMmr) {
+          renderResultMmrBanner(freshMmr);
+        } else {
+          const banner = $('resultMmrBanner');
+          if (banner) {
+            banner.classList.add('hidden');
+            banner.innerHTML = '';
+          }
+        }
+      } else {
+        clearResultMmrBanner();
+      }
+    }).observe(resultOverlayEl, { attributes: true, attributeFilter: ['class'] });
+  }
+
   mp.on('match_start', (msg) => {
+    clearResultMmrBanner();
     launchWithLoadingScreen(msg.room, () => startOnlineMatch(msg.room, msg.fillBots));
   });
 
@@ -2088,6 +2293,11 @@ export function initBrawlKuyUI(ctx) {
   if ($('dashCurrencyBtn')) $('dashCurrencyBtn').onclick = () => { AudioEngine.uiClick?.(); openShop(); };
   if ($('dashAvatarBtn')) $('dashAvatarBtn').onclick = () => { AudioEngine.uiClick?.(); openProfile(); };
   if ($('dashNick')) $('dashNick').onclick = () => { AudioEngine.uiClick?.(); openProfile(); };
+  if ($('dashMmrChip')) $('dashMmrChip').onclick = () => { AudioEngine.uiClick?.(); openProfile(); };
+  if ($('dashRankBadge')) {
+    $('dashRankBadge').style.cursor = 'pointer';
+    $('dashRankBadge').onclick = () => { AudioEngine.uiClick?.(); openRanks('mmr'); };
+  }
   if ($('btnLeaderboard')) $('btnLeaderboard').onclick = () => { AudioEngine.uiClick?.(); openRanks(); };
   if ($('btnDaily')) $('btnDaily').onclick = () => { AudioEngine.uiClick?.(); openDaily(); };
   if ($('btnControls')) $('btnControls').onclick = () => { AudioEngine.uiClick?.(); openModal('comboModal'); };

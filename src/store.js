@@ -950,6 +950,48 @@ export function getRankInfo(rankPoints = 0) {
   };
 }
 
+export const MMR_DEFAULT = 1000;
+export const MMR_TIERS = [
+  { id: 'bronze',   name: 'Bronze',   minMmr: 0,    color: '#e5994b', bg: '#431407' },
+  { id: 'silver',   name: 'Silver',   minMmr: 1050, color: '#cbd5e1', bg: '#1e293b' },
+  { id: 'gold',     name: 'Gold',     minMmr: 1250, color: '#facc15', bg: '#422006' },
+  { id: 'platinum', name: 'Platinum', minMmr: 1500, color: '#22d3ee', bg: '#083344' },
+  { id: 'diamond',  name: 'Diamond',  minMmr: 1800, color: '#818cf8', bg: '#1e1b4b' },
+  { id: 'legend',   name: 'Legend',   minMmr: 2200, color: '#fb7185', bg: '#4c0519' }
+];
+
+export function getMmrTierInfo(rawMmr = MMR_DEFAULT) {
+  const num = Number(rawMmr);
+  const mmr = Number.isFinite(num) ? Math.max(100, Math.min(4000, Math.round(num))) : MMR_DEFAULT;
+  let idx = 0;
+  for (let i = MMR_TIERS.length - 1; i >= 0; i--) {
+    if (mmr >= MMR_TIERS[i].minMmr) {
+      idx = i;
+      break;
+    }
+  }
+  const current = MMR_TIERS[idx];
+  const next = MMR_TIERS[idx + 1] || null;
+  const floor = idx === 0 ? 800 : current.minMmr;
+  const span = next ? Math.max(1, next.minMmr - floor) : 1;
+  const progress = next ? Math.min(1, Math.max(0, (mmr - floor) / span)) : 1;
+
+  return {
+    id: current.id,
+    tier: current.name,
+    name: current.name,
+    mmr,
+    color: current.color,
+    bg: current.bg,
+    minMmr: current.minMmr,
+    nextTier: next ? next.name : null,
+    nextTierMmr: next ? next.minMmr : null,
+    mmrToNext: next ? Math.max(0, next.minMmr - mmr) : 0,
+    progress,
+    progressPct: Math.round(progress * 100)
+  };
+}
+
 export function getLevelInfo(totalXp = 0) {
   const xp = Math.max(0, Math.floor(Number(totalXp) || 0));
   let level = 1;
@@ -1228,6 +1270,11 @@ function createDefaultProfile() {
     xp: 0,
     level: 1,
     rankPoints: 100,
+    mmr: MMR_DEFAULT,
+    mmrPeak: MMR_DEFAULT,
+    mmrTier: getMmrTierInfo(MMR_DEFAULT).name,
+    rankedMatches: 0,
+    rankedWins: 0,
     hapticsEnabled: DEFAULT_SETTINGS.hapticsEnabled,
     bgmTrack: DEFAULT_SETTINGS.bgmTrack,
     stats: {
@@ -1276,6 +1323,11 @@ export const DEFAULT_PROFILE = Object.freeze({
   xp: 0,
   level: 1,
   rankPoints: 100,
+  mmr: MMR_DEFAULT,
+  mmrPeak: MMR_DEFAULT,
+  mmrTier: 'Bronze',
+  rankedMatches: 0,
+  rankedWins: 0,
   hapticsEnabled: DEFAULT_SETTINGS.hapticsEnabled,
   bgmTrack: DEFAULT_SETTINGS.bgmTrack,
   settings: DEFAULT_SETTINGS,
@@ -1374,6 +1426,14 @@ function normalizeProfile(raw) {
       ? raw.id.trim()
       : def.id;
 
+  const rawMmr = Number(raw.mmr);
+  const mmr = Number.isFinite(rawMmr) ? Math.max(100, Math.min(4000, Math.round(rawMmr))) : def.mmr;
+  const rawPeak = Number(raw.mmrPeak);
+  const mmrPeak = Math.max(mmr, Number.isFinite(rawPeak) ? Math.max(100, Math.min(4000, Math.round(rawPeak))) : mmr);
+  const mmrTier = getMmrTierInfo(mmr).name;
+  const rankedMatches = Math.max(0, Math.floor(Number(raw.rankedMatches) || 0));
+  const rankedWins = Math.max(0, Math.min(rankedMatches || 999999, Math.floor(Number(raw.rankedWins) || 0)));
+
   return {
     id: cleanId,
     recoveryCode: normalizeRecoveryCode(raw.recoveryCode),
@@ -1384,6 +1444,11 @@ function normalizeProfile(raw) {
     xp,
     level: levelInfo.level,
     rankPoints: Math.max(0, Math.floor(Number.isFinite(Number(raw.rankPoints)) ? Number(raw.rankPoints) : def.rankPoints)),
+    mmr,
+    mmrPeak,
+    mmrTier,
+    rankedMatches,
+    rankedWins,
     hapticsEnabled: settings.hapticsEnabled,
     bgmTrack: settings.bgmTrack,
     stats,
@@ -1937,25 +2002,48 @@ export function recordMatchResult({
 // LIVE + OFFLINE FALLBACK GLOBAL LEADERBOARD & CLOUD PROFILE SYNC
 // =========================================================================
 const CLOUD_RUN_API_ORIGIN = 'https://getamped-mobile-3d-816019241839.asia-southeast1.run.app';
-const IS_VERCEL_HOST = typeof location !== 'undefined' && Boolean(location.hostname && location.hostname.endsWith('.vercel.app'));
-const LEADERBOARD_ENDPOINT = IS_VERCEL_HOST
-  ? `${CLOUD_RUN_API_ORIGIN}/api/leaderboard`
-  : '/api/leaderboard';
-const PROFILE_ENDPOINT = IS_VERCEL_HOST
-  ? `${CLOUD_RUN_API_ORIGIN}/api/profile`
-  : '/api/profile';
+
+function shouldUseCloudRunOrigin() {
+  if (typeof window !== 'undefined') {
+    if (window.Capacitor?.isNativePlatform?.()) return true;
+    if (typeof location !== 'undefined') {
+      if (location.protocol === 'capacitor:') return true;
+      if (location.hostname === 'localhost' && Boolean(window.Capacitor)) return true;
+    }
+  }
+  if (typeof location !== 'undefined' && location.hostname && location.hostname.endsWith('.vercel.app')) {
+    return true;
+  }
+  return false;
+}
+
+export function getApiOrigin() {
+  return shouldUseCloudRunOrigin() ? CLOUD_RUN_API_ORIGIN : '';
+}
+
+function getLeaderboardEndpoint() {
+  return `${getApiOrigin()}/api/leaderboard`;
+}
+
+function getProfileEndpoint() {
+  return `${getApiOrigin()}/api/profile`;
+}
+
 let cachedGlobalLeaderboard = null;
+let cachedGlobalLeaderboardMmr = null;
 
 const GLOBAL_LEADERBOARD_SEEDS = [
-  { id: 'BK-9F4A2C11', name: 'KuyRajaRingOut', nickname: 'KuyRajaRingOut', country: 'ID', flag: '🇮🇩', rankPoints: 2640, wins: 118, kos: 386, skin: 'goldking', style: 'fighter', acc: 'dragon', title: 'Arena Legend' },
-  { id: 'BK-7E18B0D4', name: 'KazumaJP',       nickname: 'KazumaJP',       country: 'JP', flag: '🇯🇵', rankPoints: 2210, wins: 96,  kos: 312, skin: 'reaper',   style: 'spy',     acc: 'katana', title: 'Combo Master' },
-  { id: 'BK-4C82D39A', name: 'SundaBlitz',     nickname: 'SundaBlitz',     country: 'ID', flag: '🇮🇩', rankPoints: 1850, wins: 78,  kos: 254, skin: 'shinobi',  style: 'esper',   acc: 'shadow', title: 'Ring-Out King' },
-  { id: 'BK-1A95F62E', name: 'SeoulStriker',   nickname: 'SeoulStriker',   country: 'KR', flag: '🇰🇷', rankPoints: 1460, wins: 61,  kos: 198, skin: 'saiyan',   style: 'fighter', acc: 'blaze',  title: 'Combo Master' },
-  { id: 'BK-6B04E81C', name: 'GarudaVolt',     nickname: 'GarudaVolt',     country: 'ID', flag: '🇮🇩', rankPoints: 980,  wins: 42,  kos: 134, skin: 'pirate',   style: 'armor',   acc: 'giant',  title: 'Ring-Out King' },
-  { id: 'BK-8D31A57F', name: 'MerlionAce',     nickname: 'MerlionAce',     country: 'SG', flag: '🇸🇬', rankPoints: 540,  wins: 22,  kos: 71,  skin: 'slayer',   style: 'esper',   acc: 'frost',  title: 'Rookie Brawler' }
+  { id: 'BK-9F4A2C11', name: 'KuyRajaRingOut', nickname: 'KuyRajaRingOut', country: 'ID', flag: '🇮🇩', rankPoints: 2640, wins: 118, kos: 386, skin: 'goldking', style: 'fighter', acc: 'dragon', title: 'Arena Legend', isSeed: true },
+  { id: 'BK-7E18B0D4', name: 'KazumaJP',       nickname: 'KazumaJP',       country: 'JP', flag: '🇯🇵', rankPoints: 2210, wins: 96,  kos: 312, skin: 'reaper',   style: 'spy',     acc: 'katana', title: 'Combo Master', isSeed: true },
+  { id: 'BK-4C82D39A', name: 'SundaBlitz',     nickname: 'SundaBlitz',     country: 'ID', flag: '🇮🇩', rankPoints: 1850, wins: 78,  kos: 254, skin: 'shinobi',  style: 'esper',   acc: 'shadow', title: 'Ring-Out King', isSeed: true },
+  { id: 'BK-1A95F62E', name: 'SeoulStriker',   nickname: 'SeoulStriker',   country: 'KR', flag: '🇰🇷', rankPoints: 1460, wins: 61,  kos: 198, skin: 'saiyan',   style: 'fighter', acc: 'blaze',  title: 'Combo Master', isSeed: true },
+  { id: 'BK-6B04E81C', name: 'GarudaVolt',     nickname: 'GarudaVolt',     country: 'ID', flag: '🇮🇩', rankPoints: 980,  wins: 42,  kos: 134, skin: 'pirate',   style: 'armor',   acc: 'giant',  title: 'Ring-Out King', isSeed: true },
+  { id: 'BK-8D31A57F', name: 'MerlionAce',     nickname: 'MerlionAce',     country: 'SG', flag: '🇸🇬', rankPoints: 540,  wins: 22,  kos: 71,  skin: 'slayer',   style: 'esper',   acc: 'frost',  title: 'Rookie Brawler', isSeed: true }
 ];
 
 function buildPlayerLbEntry(p) {
+  const mmr = Number.isFinite(Number(p.mmr)) ? Math.round(Number(p.mmr)) : MMR_DEFAULT;
+  const mmrPeak = Math.max(mmr, Number.isFinite(Number(p.mmrPeak)) ? Math.round(Number(p.mmrPeak)) : mmr);
   return {
     id: p.id,
     name: p.nickname,
@@ -1963,6 +2051,11 @@ function buildPlayerLbEntry(p) {
     country: 'ID',
     flag: '🇮🇩',
     rankPoints: p.rankPoints,
+    mmr,
+    mmrPeak,
+    mmrTier: getMmrTierInfo(mmr).name,
+    rankedMatches: p.rankedMatches || 0,
+    rankedWins: p.rankedWins || 0,
     wins: p.stats.wins,
     kos: p.stats.kos,
     skin: p.equipped.palette,
@@ -1973,12 +2066,19 @@ function buildPlayerLbEntry(p) {
   };
 }
 
-function hydrateLeaderboardEntries(rawEntries, profile) {
+function hydrateLeaderboardEntries(rawEntries, profile, sortBy = 'points') {
   const p = profile || loadProfile();
   const list = Array.isArray(rawEntries) ? rawEntries : [];
   const hydrated = list.map((e) => {
     const cleanName = String(e.name || e.nickname || 'Fighter');
     const rp = Math.max(0, Math.floor(Number(e.rankPoints) || 0));
+    const isSeed = Boolean(e.isSeed);
+    const fallbackMmr = isSeed ? Math.min(4000, MMR_DEFAULT + Math.round(rp * 0.4)) : MMR_DEFAULT;
+    const rawMmr = Number(e.mmr);
+    const mmr = Number.isFinite(rawMmr) ? Math.max(100, Math.min(4000, Math.round(rawMmr))) : fallbackMmr;
+    const rawPeak = Number(e.mmrPeak);
+    const mmrPeak = Math.max(mmr, Number.isFinite(rawPeak) ? Math.max(100, Math.min(4000, Math.round(rawPeak))) : mmr);
+    const mmrInfo = getMmrTierInfo(mmr);
     return {
       id: String(e.id || ''),
       name: cleanName,
@@ -1986,23 +2086,36 @@ function hydrateLeaderboardEntries(rawEntries, profile) {
       country: e.country || 'ID',
       flag: e.flag || '🇮🇩',
       rankPoints: rp,
+      mmr,
+      mmrPeak,
+      mmrTier: e.mmrTier || mmrInfo.name,
+      mmrInfo,
+      rankedMatches: Math.max(0, Math.floor(Number(e.rankedMatches) || 0)),
+      rankedWins: Math.max(0, Math.floor(Number(e.rankedWins) || 0)),
       wins: Math.max(0, Math.floor(Number(e.wins) || 0)),
       kos: Math.max(0, Math.floor(Number(e.kos) || 0)),
       skin: e.skin || 'crimson',
       style: e.style || 'fighter',
       acc: e.acc || 'blaze',
       title: e.title || 'Rookie Brawler',
-      isSeed: Boolean(e.isSeed),
+      isSeed,
       isPlayer: e.id === p.id
     };
   });
 
   if (!hydrated.some((e) => e.id === p.id)) {
-    hydrated.push(buildPlayerLbEntry(p));
+    const me = buildPlayerLbEntry(p);
+    hydrated.push({ ...me, mmrInfo: getMmrTierInfo(me.mmr) });
   }
 
   hydrated.sort((a, b) => {
-    if (b.rankPoints !== a.rankPoints) return b.rankPoints - a.rankPoints;
+    if (sortBy === 'mmr') {
+      if (b.mmr !== a.mmr) return b.mmr - a.mmr;
+      if (b.rankPoints !== a.rankPoints) return b.rankPoints - a.rankPoints;
+    } else {
+      if (b.rankPoints !== a.rankPoints) return b.rankPoints - a.rankPoints;
+      if (b.mmr !== a.mmr) return b.mmr - a.mmr;
+    }
     if (b.wins !== a.wins) return b.wins - a.wins;
     if (b.kos !== a.kos) return b.kos - a.kos;
     return a.isPlayer ? -1 : b.isPlayer ? 1 : 0;
@@ -2011,17 +2124,57 @@ function hydrateLeaderboardEntries(rawEntries, profile) {
   return hydrated.slice(0, 30).map((entry, idx) => ({
     ...entry,
     rank: idx + 1,
-    rankInfo: getRankInfo(entry.rankPoints)
+    rankInfo: getRankInfo(entry.rankPoints),
+    mmrInfo: entry.mmrInfo || getMmrTierInfo(entry.mmr)
   }));
 }
 
-export function getLeaderboard(profile = null) {
+export function getLeaderboard(profile = null, opts = {}) {
   const p = profile || loadProfile();
-  if (Array.isArray(cachedGlobalLeaderboard) && cachedGlobalLeaderboard.length > 0) {
-    const withoutMe = cachedGlobalLeaderboard.filter((e) => e.id !== p.id);
-    return hydrateLeaderboardEntries([...withoutMe, buildPlayerLbEntry(p)], p);
+  const sortBy = opts?.sort === 'mmr' ? 'mmr' : 'points';
+  const cache = sortBy === 'mmr'
+    ? (cachedGlobalLeaderboardMmr || cachedGlobalLeaderboard)
+    : cachedGlobalLeaderboard;
+  if (Array.isArray(cache) && cache.length > 0) {
+    const withoutMe = cache.filter((e) => e.id !== p.id);
+    return hydrateLeaderboardEntries([...withoutMe, buildPlayerLbEntry(p)], p, sortBy);
   }
-  return hydrateLeaderboardEntries(GLOBAL_LEADERBOARD_SEEDS, p);
+  return hydrateLeaderboardEntries(GLOBAL_LEADERBOARD_SEEDS, p, sortBy);
+}
+
+/**
+ * Persist server-authoritative Ranked Elo MMR snapshot into localStorage cleanly.
+ * Accepts `/api/profile` responses, `cloudProfile` objects, or `mmr_update` player rows.
+ */
+export function applyMmrSnapshot(snapshot = {}) {
+  if (!snapshot || typeof snapshot !== 'object') return loadProfile();
+  const local = loadProfile();
+  const rawMmr = snapshot.mmr ?? snapshot.after;
+  if (rawMmr === undefined || rawMmr === null || !Number.isFinite(Number(rawMmr))) {
+    return local;
+  }
+  const mmr = Math.max(100, Math.min(4000, Math.round(Number(rawMmr))));
+  const rawPeak = snapshot.mmrPeak ?? snapshot.peak;
+  const mmrPeak = Math.max(
+    mmr,
+    local.mmrPeak || MMR_DEFAULT,
+    Number.isFinite(Number(rawPeak)) ? Math.max(100, Math.min(4000, Math.round(Number(rawPeak)))) : mmr
+  );
+  const rankedMatches = snapshot.rankedMatches !== undefined
+    ? Math.max(0, Math.floor(Number(snapshot.rankedMatches) || 0))
+    : (snapshot.incrementRanked ? (local.rankedMatches || 0) + 1 : (local.rankedMatches || 0));
+  const rankedWins = snapshot.rankedWins !== undefined
+    ? Math.max(0, Math.floor(Number(snapshot.rankedWins) || 0))
+    : (snapshot.incrementWin ? (local.rankedWins || 0) + 1 : (local.rankedWins || 0));
+
+  return saveProfile({
+    ...local,
+    mmr,
+    mmrPeak,
+    mmrTier: getMmrTierInfo(mmr).name,
+    rankedMatches,
+    rankedWins
+  });
 }
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 4500) {
@@ -2046,7 +2199,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 4500) {
 
 export async function syncGlobalLeaderboard(profile = null, opts = {}) {
   const p = profile || loadProfile();
-  const endpoint = opts.endpoint || LEADERBOARD_ENDPOINT;
+  const endpoint = opts.endpoint || getLeaderboardEndpoint();
   const payload = {
     id: p.id,
     name: p.nickname,
@@ -2073,7 +2226,11 @@ export async function syncGlobalLeaderboard(profile = null, opts = {}) {
       throw new Error(`HTTP ${res.status}`);
     }
     const data = await res.json();
-    const entries = hydrateLeaderboardEntries(data?.entries || [], p);
+    if (data?.entry && typeof data.entry.mmr === 'number') {
+      applyMmrSnapshot(data.entry);
+    }
+    const latestP = loadProfile();
+    const entries = hydrateLeaderboardEntries(data?.entries || [], latestP, 'points');
     cachedGlobalLeaderboard = entries;
     return {
       ok: true,
@@ -2086,7 +2243,7 @@ export async function syncGlobalLeaderboard(profile = null, opts = {}) {
       updatedAt: data?.updatedAt ?? Date.now()
     };
   } catch (err) {
-    const fallback = getLeaderboard(p);
+    const fallback = getLeaderboard(p, { sort: 'points' });
     return {
       ok: false,
       online: false,
@@ -2101,7 +2258,11 @@ export async function syncGlobalLeaderboard(profile = null, opts = {}) {
 
 export async function fetchGlobalLeaderboard(profile = null, opts = {}) {
   const p = profile || loadProfile();
-  const endpoint = opts.endpoint || LEADERBOARD_ENDPOINT;
+  const sortBy = opts?.sort === 'mmr' ? 'mmr' : 'points';
+  const baseEndpoint = opts.endpoint || getLeaderboardEndpoint();
+  const endpoint = sortBy === 'mmr'
+    ? `${baseEndpoint}${baseEndpoint.includes('?') ? '&' : '?'}sort=mmr`
+    : baseEndpoint;
 
   try {
     const res = await fetchWithTimeout(
@@ -2117,22 +2278,30 @@ export async function fetchGlobalLeaderboard(profile = null, opts = {}) {
       throw new Error(`HTTP ${res.status}`);
     }
     const data = await res.json();
-    const entries = hydrateLeaderboardEntries(data?.entries || [], p);
-    cachedGlobalLeaderboard = entries;
+    const serverMe = Array.isArray(data?.entries) ? data.entries.find((e) => e && e.id === p.id) : null;
+    if (serverMe && typeof serverMe.mmr === 'number') {
+      applyMmrSnapshot(serverMe);
+    }
+    const latestP = loadProfile();
+    const entries = hydrateLeaderboardEntries(data?.entries || [], latestP, sortBy);
+    if (sortBy === 'mmr') cachedGlobalLeaderboardMmr = entries;
+    else cachedGlobalLeaderboard = entries;
     return {
       ok: true,
       online: true,
       offline: false,
+      sort: sortBy,
       entries,
       total: data?.total ?? entries.length,
       updatedAt: data?.updatedAt ?? Date.now()
     };
   } catch (err) {
-    const fallback = getLeaderboard(p);
+    const fallback = getLeaderboard(p, { sort: sortBy });
     return {
       ok: false,
       online: false,
       offline: true,
+      sort: sortBy,
       entries: fallback,
       total: fallback.length,
       error: err?.message || 'offline'
@@ -2172,7 +2341,7 @@ function buildCloudProfilePayload(p) {
 
 async function performProfileCloudSync(profile = null, opts = {}) {
   const p = profile ? normalizeProfile(profile) : loadProfile();
-  const endpoint = opts.endpoint || PROFILE_ENDPOINT;
+  const endpoint = opts.endpoint || getProfileEndpoint();
   const payload = buildCloudProfilePayload(p);
 
   try {
@@ -2190,18 +2359,27 @@ async function performProfileCloudSync(profile = null, opts = {}) {
     }
     const data = await res.json();
     const returnedCode = normalizeRecoveryCode(data?.recoveryCode || data?.profile?.recoveryCode);
+    const cloudProf = data?.profile && typeof data.profile === 'object' ? data.profile : null;
 
-    // Persist newly issued recovery code into localStorage cleanly
+    // Persist newly issued recovery code + server-authoritative Ranked MMR into localStorage cleanly
     let localProfile = loadProfile();
+    const patch = {};
     if (returnedCode && localProfile.id === p.id && localProfile.recoveryCode !== returnedCode) {
-      localProfile = saveProfile({
-        ...localProfile,
-        recoveryCode: returnedCode
-      });
+      patch.recoveryCode = returnedCode;
     } else if (returnedCode && !localProfile.recoveryCode) {
+      patch.recoveryCode = returnedCode;
+    }
+    const serverMmr = cloudProf?.mmr ?? data?.mmr;
+    if (typeof serverMmr === 'number' && Number.isFinite(serverMmr) && localProfile.id === p.id) {
+      patch.mmr = serverMmr;
+      if (typeof cloudProf?.mmrPeak === 'number') patch.mmrPeak = cloudProf.mmrPeak;
+      if (typeof cloudProf?.rankedMatches === 'number') patch.rankedMatches = cloudProf.rankedMatches;
+      if (typeof cloudProf?.rankedWins === 'number') patch.rankedWins = cloudProf.rankedWins;
+    }
+    if (Object.keys(patch).length > 0) {
       localProfile = saveProfile({
         ...localProfile,
-        recoveryCode: returnedCode
+        ...patch
       });
     }
 
@@ -2210,7 +2388,8 @@ async function performProfileCloudSync(profile = null, opts = {}) {
       online: true,
       offline: false,
       recoveryCode: returnedCode || localProfile.recoveryCode,
-      cloudProfile: data?.profile || null,
+      cloudProfile: cloudProf,
+      mmr: localProfile.mmr,
       profile: localProfile
     };
   } catch (err) {
@@ -2226,7 +2405,7 @@ async function performProfileCloudSync(profile = null, opts = {}) {
 }
 
 /**
- * Debounced, safe non-blocking POST to `/api/profile` (bridged to Cloud Run on `*.vercel.app`).
+ * Debounced, safe non-blocking POST to `/api/profile` (bridged to Cloud Run on Capacitor & `*.vercel.app`).
  * Pass `{ immediate: true }` or an explicit `{ endpoint }` to bypass debounce.
  * @param {object | null} [profile]
  * @param {object} [opts]
@@ -2282,7 +2461,7 @@ export async function restoreProfileByCode(code, opts = {}) {
     };
   }
 
-  const endpoint = options.endpoint || PROFILE_ENDPOINT;
+  const endpoint = options.endpoint || getProfileEndpoint();
   const separator = endpoint.includes('?') ? '&' : '?';
   const url = `${endpoint}${separator}code=${encodeURIComponent(cleanCode)}`;
 
@@ -2322,6 +2501,10 @@ export async function restoreProfileByCode(code, opts = {}) {
       recoveryCode: normalizeRecoveryCode(data.recoveryCode || cloud.recoveryCode || cleanCode),
       nickname: cloud.nickname || local.nickname,
       rankPoints: cloud.rankPoints !== undefined ? cloud.rankPoints : local.rankPoints,
+      mmr: cloud.mmr !== undefined ? cloud.mmr : (data.mmr !== undefined ? data.mmr : local.mmr),
+      mmrPeak: cloud.mmrPeak !== undefined ? cloud.mmrPeak : local.mmrPeak,
+      rankedMatches: cloud.rankedMatches !== undefined ? cloud.rankedMatches : local.rankedMatches,
+      rankedWins: cloud.rankedWins !== undefined ? cloud.rankedWins : local.rankedWins,
       coins: cloud.coins !== undefined ? cloud.coins : local.coins,
       gems: cloud.gems !== undefined ? cloud.gems : local.gems,
       xp: cloud.xp !== undefined ? cloud.xp : local.xp,
@@ -2394,15 +2577,19 @@ export const ProfileStore = {
   SHOP_CATALOG,
   SHOP_ITEMS,
   RANK_TIERS,
+  MMR_DEFAULT,
+  MMR_TIERS,
   TRAILS,
   KO_EFFECTS,
   EMOTES,
+  getApiOrigin,
   load: loadProfile,
   save: saveProfile,
   loadProfile,
   saveProfile,
   setNickname,
   markTutorialDone,
+  applyMmrSnapshot,
   syncProfileToCloud,
   restoreProfileByCode,
   getSettings,
@@ -2423,6 +2610,7 @@ export const ProfileStore = {
   hasClaimableRewards,
   recordMatchResult,
   getRankInfo,
+  getMmrTierInfo,
   getLevelInfo,
   getLeaderboard,
   syncGlobalLeaderboard,
@@ -2430,4 +2618,5 @@ export const ProfileStore = {
 };
 
 export default ProfileStore;
+
 

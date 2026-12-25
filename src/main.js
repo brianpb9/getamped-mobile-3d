@@ -63,6 +63,22 @@ const uiCtx = hudCanvas.getContext('2d');
 const scene3d = new Scene3D(stageContainer);
 const vfx = new VfxSkills(scene3d);
 
+const PracticeLab = {
+  active: false,
+  collapsed: false,
+  infMp: false,
+  dummyMode: 'fight', // 'stand' (DIAM) | 'guard' (GUARD) | 'fight' (LAWAN)
+  el: null,
+  styleEl: null,
+  btnToggle: null,
+  btnInfMp: null,
+  btnDummy: null,
+  btnAcc: null,
+  accTagEl: null,
+  btnReset: null,
+  lastPosKey: 0
+};
+
 let canvasW = 390, canvasH = 844, dpr = 1;
 function resizeAll() {
   const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
@@ -74,6 +90,7 @@ function resizeAll() {
   hudCanvas.height = Math.floor(canvasH * dpr);
   uiCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   scene3d.resize(canvasW, canvasH);
+  if (PracticeLab.active) positionPracticeLabBar();
 }
 window.addEventListener('resize', resizeAll);
 if (window.visualViewport) {
@@ -231,6 +248,7 @@ bindBtn('actSkill',  () => { Input.justPressed.special = true; Input.pushBuffer(
 bindBtn('actJump',   () => { Input.justPressed.jump = true; Input.pushBuffer('jump'); }, null, 'jump');
 bindBtn('actPickup', () => { Input.justPressed.pickup = true; }, null, 'tap');
 bindBtn('actAmp',    () => { Input.justPressed.amp = true; }, null, 'special');
+bindBtn('ampBar',    () => { Input.justPressed.amp = true; }, null, 'special');
 bindBtn('actGuardRoll',
   () => {
     const p1 = Game.fighters[0];
@@ -402,7 +420,7 @@ function createFighter(opts) {
     maxJumps: MAX_JUMPS, jumpsLeft: MAX_JUMPS, recoveryUsed: false,
     hp: style.maxHp, hpGhost: style.maxHp, maxHp: style.maxHp, mp: style.maxMp * 0.55, maxMp: style.maxMp,
     skillCd: 0, skillMaxCd: 6.0,
-    amp: 0, ampedTimer: 0, lives: 3, eliminated: false,
+    amp: 0, ampedTimer: 0, _ampReadyNotified: false, _ampAuraAcc: 0, _ampBoltCd: 0, lives: 3, eliminated: false,
     state: 'idle', stateTimer: 0, attackType: null, attackDur: 0, attackHitDone: false,
     comboStep: 0, comboWindow: 0, counterWindow: 0, dashing: false, rollCd: 0, wallBounceCd: 0, chargingSmash: 0,
     // Brawlhalla Chase Dodge, Gravity Cancel, True Combo/String & Multi-hit state
@@ -506,16 +524,58 @@ function tryPickupOrThrow(f, allowPickup = true, allowThrow = true) {
 }
 
 function activateAmpedOverdrive(f) {
-  if (f.amp < 100 || f.state === 'dead' || f.eliminated) return;
-  f.amp = 0; f.ampedTimer = 8.0; f.state = 'idle'; f.invuln = Math.max(f.invuln, 0.65); f.mp = Math.min(f.maxMp, f.mp + 45);
-  AudioEngine.ampBurst(); Cam.shake = 12; Game.hitstop = 0.06;
-  spawnRingBurst(f.x, f.y + 18, f.z, '#facc15', 125);
-  spawnParticles(f.x, f.y + 24, f.z, '#fde047', 26, 260, 10, 0.6, 120);
-  spawnPopup(f.x, f.y + 72, f.z, 'AMPED OVERDRIVE!', '#fde047', 1.35);
+  if (!f || f.amp < 100 || f.state === 'dead' || f.eliminated) return;
+  f.amp = 0;
+  f._ampReadyNotified = false;
+  f._ampAuraAcc = 0;
+  f._ampBoltCd = 0;
+  f.ampedTimer = 8.0;
+  // Clutch combo-breaker: snap out of hurt/knocked/stun/freeze/hitstun cleanly
+  f.state = 'idle';
+  f.stateTimer = 0;
+  f.attackType = null;
+  f.stunTimer = 0;
+  f.freezeTimer = 0;
+  f.hitstun = 0;
+  f.tumbleAngle = 0;
+  f.chargingSmash = 0;
+  f.dashing = false;
+  f.invuln = Math.max(f.invuln, 0.72);
+  f.mp = Math.min(f.maxMp, f.mp + 45);
+
+  AudioEngine.ampBurst?.();
+  Cam.shake = Math.max(Cam.shake, 14);
+  Game.hitstop = Math.max(Game.hitstop, 0.14);
+  triggerImpactFlash('flash-gold');
+  vfx.ampOverdriveBurst(f);
+  scene3d.spawnShockwaveDome?.(f.x, f.y + 20, f.z, '#fbbf24', 155);
+  scene3d.spawnImpactStarburst?.(f.x, f.y + 26, f.z, '#22d3ee', 1.65);
+  spawnRingBurst(f.x, f.y + 18, f.z, '#fbbf24', 155);
+  spawnParticles(f.x, f.y + 24, f.z, '#fde047', 24, 270, 10, 0.6, 120);
+  spawnPopup(f.x, f.y + 74, f.z, 'AMP OVERDRIVE!', '#fde047', 1.4);
+
+  if (f.isPlayer) {
+    haptics.hitHeavy?.();
+    AudioEngine.announce?.('unstoppable');
+    if (typeof window !== 'undefined' && typeof window.showMatchBanner === 'function') {
+      window.showMatchBanner('AMP OVERDRIVE!', 'POWER MAX +25% DMG', '#fbbf24');
+    } else {
+      showEsportsBanner('AMP OVERDRIVE!', 'POWER MAX +25% DMG', 'finish', 1550);
+    }
+    syncMobileButtons(f);
+  }
+
+  // Radial clutch combo-breaker knockback to nearby enemies (radius 155)
+  damageClonesInRadius(f, f.x, f.y + 24, f.z, 155, 40);
   for (const o of Game.fighters) {
     if (o === f || o.eliminated || o.state === 'dead' || o.team === f.team) continue;
     const dx = o.x - f.x, dz = o.z - f.z, dist = Math.hypot(dx, dz);
-    if (dist < 115) { const dl = dist || 1; applyHit3D(f, o, 14, (dx/dl)*380, (dz/dl)*380, 260, true, '#fde047', true); }
+    if (dist <= 155 && Math.abs((o.y + 24) - (f.y + 24)) <= 88) {
+      const dl = dist > 0.5 ? dist : 1;
+      const nx = dist > 0.5 ? (dx / dl) : Math.sin(f.facing || 0);
+      const nz = dist > 0.5 ? (dz / dl) : Math.cos(f.facing || 0);
+      applyHit3D(f, o, 16, nx * 460, nz * 460, 290, true, '#fbbf24', true, false);
+    }
   }
 }
 
@@ -921,16 +981,21 @@ function startAttack(f, kind, chargeRatio = 0, forceGrounded = false) {
   }
 
   if (kind === 'special') {
-    if (f.skillCd > 0) {
+    const infMp = PracticeLab.active && PracticeLab.infMp && f.isPlayer;
+    if (!infMp && f.skillCd > 0) {
       if (f.isPlayer) spawnPopup(f.x, f.y + 56, f.z, `Recharge ${f.skillCd.toFixed(1)}s`, '#a78bfa', 0.88);
       return;
     }
-    const cost = f.ampedTimer > 0 ? Math.round(f.accessory.mpCost * 0.72) : f.accessory.mpCost;
-    if (f.mp < cost) { if (f.isPlayer) spawnPopup(f.x, f.y + 56, f.z, 'Energi Kurang!', '#60a5fa', 0.9); return; }
-    f.mp -= cost;
+    // Auto-awaken AMP Overdrive on next special if untouched at 100% AMP!
+    if (f.isPlayer && f.amp >= 100 && f.ampedTimer <= 0) {
+      activateAmpedOverdrive(f);
+    }
+    const cost = infMp ? 0 : (f.ampedTimer > 0 ? Math.round(f.accessory.mpCost * 0.72) : f.accessory.mpCost);
+    if (!infMp && f.mp < cost) { if (f.isPlayer) spawnPopup(f.x, f.y + 56, f.z, 'Energi Kurang!', '#60a5fa', 0.9); return; }
+    if (!infMp) f.mp -= cost;
     const baseCd = f.accessory.cd || f.skillMaxCd || 5.5;
     f.skillMaxCd = baseCd;
-    f.skillCd = f.ampedTimer > 0 ? Math.max(2.6, baseCd * 0.58) : baseCd;
+    f.skillCd = infMp ? 0 : (f.ampedTimer > 0 ? Math.max(2.6, baseCd * 0.58) : baseCd);
     f.state = 'special'; f.attackType = 'special_' + f.accessory.id; f.attackHitDone = false; f.dashing = false;
     f.attackHitSet = null; f.rasenganDetonated = false; f.bootsStep = 0;
 
@@ -1635,7 +1700,8 @@ function handleKO(f, isRingOut) {
   scene3d.spawnKoBlast?.(f.x, Math.max(-55, f.y + 20), f.z, blastColor);
   AudioEngine.playKoBlast?.();
 
-  const isElimination = f.lives <= 0;
+  const isElimination = Config.mode !== 'practice' && f.lives <= 0;
+  if (Config.mode === 'practice' && f.lives <= 0) f.lives = 3;
   if (isElimination) f.eliminated = true;
 
   const aliveFighters = Game.fighters.filter((x) => !x.eliminated);
@@ -1735,6 +1801,33 @@ function respawnFighter(f) {
 // =========================================================================
 function updateAI(f, dt) {
   if (['dead','hurt','knocked'].includes(f.state) || f.eliminated || f.stunTimer > 0 || f.freezeTimer > 0) return;
+
+  // Practice / Training Lab Dummy Behavior Override (DIAM = Stand, GUARD = Block, LAWAN = Fight AI)
+  if (PracticeLab.active && !f.isPlayer && !f.isRemote && PracticeLab.dummyMode !== 'fight') {
+    const p1 = Game.fighters[0];
+    if (p1 && !p1.eliminated && p1.state !== 'dead') {
+      f.facing = Math.atan2(p1.x - f.x, p1.z - f.z);
+    }
+    f.dashing = false;
+    if (f.onGround) {
+      f.vx *= Math.pow(0.04, dt);
+      f.vz *= Math.pow(0.04, dt);
+      if (Math.hypot(f.vx, f.vz) < 8) { f.vx = 0; f.vz = 0; }
+      if (PracticeLab.dummyMode === 'guard') {
+        f.state = 'guard';
+        f.guardStamina = 100;
+        f.guardTime = Math.max(f.guardTime + dt, 0.35);
+      } else {
+        f.state = 'idle';
+        f.guardTime = 0;
+      }
+    } else if (f.state === 'guard') {
+      f.state = 'idle';
+      f.guardTime = 0;
+    }
+    return;
+  }
+
   const isHard = Config.difficulty === 'hard';
   const diffMult = isHard ? 1.32 : (Config.difficulty === 'easy' ? 0.62 : 0.98);
 
@@ -1861,7 +1954,7 @@ function updateAI(f, dt) {
   }
   const rangedWeapon = f.weapon && ['pistol', 'rocket', 'shield'].includes(f.weapon.type);
   const ideal = rangedWeapon ? 190 : 48;
-  const spdBoost = f.ampedTimer > 0 ? 1.2 : 1.0;
+  const spdBoost = f.ampedTimer > 0 ? 1.14 : 1.0;
   if (dist > ideal + 15) {
     if (dist > 160 && Math.random() < 0.025 * diffMult) f.dashing = true;
     const spd = f.style.spd * spdBoost * (f.dashing ? 1.42 : 0.95);
@@ -2024,9 +2117,25 @@ function syncMobileButtons(f) {
   else grdRollSubEl.textContent = f.state === 'guard' ? 'BLOK' : (f.rollCd > 0 ? 'GUARD' : 'ROLL/GRD');
 
   const ampPct = Math.min(100, Math.round(f.amp));
-  ampFillEl.style.width = ampPct + '%';
-  actAmpEl.classList.toggle('ready', f.amp >= 100);
-  ampLabelEl.textContent = f.ampedTimer > 0 ? `AMPED ${f.ampedTimer.toFixed(1)}s` : (f.amp >= 100 ? 'AMP BURST!' : `AMP ${ampPct}%`);
+  const ampActive = f.ampedTimer > 0;
+  const ampReady = !ampActive && f.amp >= 100;
+  if (ampReady && f.isPlayer && !f._ampReadyNotified && Game.phase === 'playing') {
+    f._ampReadyNotified = true;
+    AudioEngine.pickup?.();
+    spawnPopup(f.x, f.y + 68, f.z, 'AMP 100%! TAP AMP / [Q]', '#fde047', 1.12);
+  } else if (f.amp < 100) {
+    f._ampReadyNotified = false;
+  }
+  if (ampFillEl) {
+    ampFillEl.style.width = (ampActive ? Math.max(0, Math.min(100, Math.round((f.ampedTimer / 8.0) * 100))) : ampPct) + '%';
+  }
+  if (actAmpEl) {
+    actAmpEl.classList.toggle('ready', ampReady);
+    actAmpEl.classList.toggle('overdrive-active', ampActive);
+  }
+  if (ampLabelEl) {
+    ampLabelEl.textContent = ampActive ? `OVERDRIVE ${f.ampedTimer.toFixed(1)}s` : (ampReady ? 'AMP BURST! [Q]' : `AMP ${ampPct}%`);
+  }
 }
 
 function updatePlayer(f, dt) {
@@ -2036,6 +2145,12 @@ function updatePlayer(f, dt) {
   if (Input.buffer.timer > 0) { Input.buffer.timer -= dt; if (Input.buffer.timer <= 0) Input.buffer.action = null; }
   syncMobileButtons(f);
 
+  // Clutch combo-breaker: AMP Overdrive can trigger out of hitstun/hurt/knocked/stun/freeze (not dead)
+  if (!f.eliminated && f.state !== 'dead' && Input.consume('amp') && f.amp >= 100) {
+    activateAmpedOverdrive(f);
+    return;
+  }
+
   if (f.stunTimer > 0 || f.freezeTimer > 0) {
     f.chargingSmash = 0; f.dashing = false;
     Input.consume('light'); Input.consume('heavyTap'); Input.consume('special'); Input.consume('jump'); Input.consume('roll'); Input.consume('amp');
@@ -2044,7 +2159,6 @@ function updatePlayer(f, dt) {
     return;
   }
 
-  if (Input.consume('amp') && f.amp >= 100) { activateAmpedOverdrive(f); return; }
   if (['dead','hurt','knocked'].includes(f.state) || f.eliminated) {
     f.chargingSmash = 0; Input.consume('light'); Input.consume('heavyTap'); Input.consume('special'); Input.consume('jump'); Input.consume('roll'); Input.smashReleasedCharge = 0; return;
   }
@@ -2141,7 +2255,7 @@ function updatePlayer(f, dt) {
   }
   if (f.state === 'attack' || f.state === 'special') return;
 
-  const mv = Input.getMoveVec(), spdBoost = f.ampedTimer > 0 ? 1.24 : 1.0;
+  const mv = Input.getMoveVec(), spdBoost = f.ampedTimer > 0 ? 1.14 : 1.0;
   if (tutMoveEmitCd > 0) tutMoveEmitCd = Math.max(0, tutMoveEmitCd - dt);
   if (mv.mag > 0.06) {
     const sprint = mv.mag >= 0.82 && f.onGround;
@@ -2273,7 +2387,7 @@ function updateFighters(dt) {
     } else if (f.stringGraceTimer > 0) {
       f.stringGraceTimer = Math.max(0, f.stringGraceTimer - dt);
     }
-    if (f.skillCd > 0) f.skillCd = Math.max(0, f.skillCd - dt);
+    if (f.skillCd > 0) f.skillCd = Math.max(0, f.skillCd - dt * (f.ampedTimer > 0 ? 1.5 : 1.0));
     if (f.wallBounceCd > 0) f.wallBounceCd = Math.max(0, f.wallBounceCd - dt);
     if (f.stunTimer > 0) {
       f.stunTimer = Math.max(0, f.stunTimer - dt);
@@ -2285,7 +2399,7 @@ function updateFighters(dt) {
     }
     if (f.ampedTimer > 0) {
       f.ampedTimer = Math.max(0, f.ampedTimer - dt);
-      if (Math.random() < 0.4) spawnParticles(f.x + (Math.random()-0.5)*22, f.y + 18, f.z + (Math.random()-0.5)*22, '#facc15', 1, 70, 5, 0.28, -90);
+      vfx.ampOverdriveAura(f, dt);
     }
     f.hpGhost = f.hpGhost > f.hp ? Math.max(f.hp, f.hpGhost - dt * 55) : f.hp;
     f.damageTier = getDamageColorTier(f);
@@ -2314,7 +2428,12 @@ function updateFighters(dt) {
     }
 
     if (f.state !== 'dead') {
-      f.mp = Math.min(f.maxMp, f.mp + f.style.mpRegen * (f.ampedTimer > 0 ? 1.8 : 1.0) * dt);
+      if (PracticeLab.active && PracticeLab.infMp && f.isPlayer) {
+        f.mp = f.maxMp;
+        f.skillCd = 0;
+      } else {
+        f.mp = Math.min(f.maxMp, f.mp + f.style.mpRegen * (f.ampedTimer > 0 ? 1.5 : 1.0) * dt);
+      }
       if (f.state !== 'guard') f.guardStamina = Math.min(100, f.guardStamina + 28 * dt);
     }
     if (f.state === 'dead') { f.stateTimer -= dt; if (f.stateTimer <= 0) respawnFighter(f); continue; }
@@ -3108,6 +3227,7 @@ function drawHUD() {
 
   const hudRows = isLandscape ? 1 : Math.ceil(count / cols);
   const hudBottom = topPad + hudRows * (cardH + 5) + 6;
+  if (PracticeLab.active) positionPracticeLabBar(hudBottom, isLandscape, isCompactLandscape, count);
   const p1 = Game.fighters[0];
   if (p1 && !p1.eliminated && p1.state !== 'dead' && !isSafeFloor(p1.x, p1.z) && Math.floor(Game.time * 10) % 2 === 0) {
     uiCtx.save(); uiCtx.font = '900 13px system-ui, sans-serif'; uiCtx.textAlign = 'center';
@@ -3306,7 +3426,395 @@ function buildLobbyPreview() {
   scene3d.clearCloneMeshes?.(); vfx.clear();
 }
 
+// =========================================================================
+// INTERACTIVE PRACTICE / TRAINING LAB & AMP OVERDRIVE HUD STYLES
+// =========================================================================
+const PRACTICE_ACC_KEYS = Object.keys(ACCESSORIES);
+const DUMMY_CYCLE = ['stand', 'guard', 'fight'];
+const DUMMY_LABELS = { stand: 'DIAM', guard: 'GUARD', fight: 'LAWAN' };
+
+function ensureInjectedCombatStyles() {
+  if (PracticeLab.styleEl || typeof document === 'undefined') return;
+  const st = document.createElement('style');
+  st.id = 'brawlAmpedLabStyle';
+  st.textContent = `
+@keyframes ampOverdrivePulse {
+  0% { transform: scale(1); box-shadow: 0 0 14px rgba(251,191,36,0.9), 0 0 26px rgba(34,211,238,0.65); }
+  100% { transform: scale(1.07); box-shadow: 0 0 24px rgba(254,240,138,1), 0 0 40px rgba(34,211,238,0.9); }
+}
+@keyframes ampActiveGlow {
+  0% { box-shadow: 0 0 12px rgba(251,191,36,0.85), 0 0 22px rgba(34,211,238,0.6); }
+  100% { box-shadow: 0 0 20px rgba(34,211,238,0.95), 0 0 32px rgba(251,191,36,0.85); }
+}
+#actAmp.ready {
+  border-color: #fef08a !important;
+  background: linear-gradient(135deg, #f59e0b 0%, #fbbf24 48%, #06b6d4 100%) !important;
+  color: #0b1120 !important;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.45);
+  animation: ampOverdrivePulse 0.65s ease-in-out infinite alternate !important;
+}
+#actAmp.ready .amp-svg { color: #0b1120 !important; }
+#actAmp.overdrive-active {
+  border-color: #67e8f9 !important;
+  background: rgba(8, 17, 34, 0.88) !important;
+  color: #fef9c3 !important;
+  animation: ampActiveGlow 0.55s ease-in-out infinite alternate !important;
+}
+#actAmp.overdrive-active .btn-amp-fill {
+  opacity: 1 !important;
+  background: linear-gradient(90deg, #f59e0b 0%, #facc15 50%, #22d3ee 100%) !important;
+}
+.practice-lab-bar {
+  position: absolute;
+  left: 50%;
+  top: 42px;
+  transform: translateX(-50%);
+  z-index: 26;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2.5px 5px;
+  width: max-content;
+  max-width: calc(100vw - 12px);
+  border-radius: 999px;
+  background: linear-gradient(160deg, rgba(8, 15, 30, 0.88) 0%, rgba(15, 23, 42, 0.82) 100%);
+  border: 1.5px solid rgba(56, 189, 248, 0.48);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  font-family: system-ui, -apple-system, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.practice-lab-bar .plab-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: nowrap;
+}
+.practice-lab-bar.is-collapsed .plab-controls { display: none; }
+.plab-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(30, 41, 59, 0.82);
+  color: #e2e8f0;
+  height: 21px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.plab-btn:active { transform: scale(0.93); }
+.plab-toggle {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.34), rgba(30, 64, 175, 0.5));
+  border-color: rgba(56, 189, 248, 0.6);
+  color: #e0f2fe;
+}
+.plab-btn.is-on {
+  background: linear-gradient(135deg, #06b6d4, #2563eb);
+  border-color: #67e8f9;
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.55);
+}
+.plab-btn.dummy-stand { border-color: rgba(148, 163, 184, 0.5); color: #cbd5e1; }
+.plab-btn.dummy-guard { background: rgba(29, 78, 216, 0.52); border-color: #60a5fa; color: #dbeafe; }
+.plab-btn.dummy-fight { background: rgba(180, 83, 9, 0.45); border-color: #fbbf24; color: #fef3c7; }
+.plab-acc {
+  background: rgba(88, 28, 135, 0.46);
+  border-color: rgba(192, 132, 252, 0.55);
+  color: #f3e8ff;
+}
+.plab-tag {
+  padding: 1px 4.5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #fde047;
+  font-size: 8px;
+  font-weight: 900;
+}
+.plab-reset {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.34), rgba(234, 88, 12, 0.44));
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fef08a;
+}
+@media (max-width: 440px) {
+  .practice-lab-bar { padding: 2px 4px; gap: 2.5px; }
+  .practice-lab-bar .plab-controls { gap: 2.5px; flex-wrap: nowrap; justify-content: center; }
+  .plab-btn { height: 21px; padding: 0 4.5px; font-size: 8px; }
+  .plab-tag { font-size: 7.5px; padding: 1px 3.5px; }
+}
+`;
+  document.head.appendChild(st);
+  PracticeLab.styleEl = st;
+}
+
+function positionPracticeLabBar(hudBottomOpt = null, isLandscapeOpt = null, isCompactOpt = null, countOpt = null) {
+  if (!PracticeLab.active || !PracticeLab.el) return;
+  const vw = window.innerWidth || canvasW;
+  const vh = window.innerHeight || canvasH;
+  const isLandscape = vw > vh;
+  const isCompact = isLandscape && vh < 480;
+  const count = countOpt !== null ? countOpt : Game.fighters.length;
+  const tutEl = document.getElementById('tutorialHud');
+  const tutVis = Boolean(tutEl && !tutEl.classList.contains('hidden'));
+  let tutBottom = 0;
+  if (!isLandscape && tutVis && tutEl) {
+    tutBottom = Math.ceil(tutEl.getBoundingClientRect().bottom || 0);
+  }
+  const posKey = (vw << 15) ^ (vh << 5) ^ (count << 1) ^ (tutBottom * 31) ^ (tutVis ? 1 : 0);
+  if (posKey === PracticeLab.lastPosKey) return;
+  PracticeLab.lastPosKey = posKey;
+
+  let topPx;
+  if (isLandscape) {
+    // 2P landscape: sit safely below top-center timer & #battleTopBar (bottom ~40px), between left & right cards; 4P: cleanly below cards
+    if (count <= 2) {
+      topPx = isCompact ? 42 : 46;
+    } else {
+      topPx = hudBottomOpt !== null ? (hudBottomOpt + 2) : (isCompact ? 82 : 94);
+    }
+  } else {
+    const hudBottom = 48 + Math.ceil(Math.max(1, count) / 2) * 53 + 6;
+    topPx = hudBottom + 2;
+    if (tutBottom > 10) topPx = Math.max(topPx, tutBottom + 6);
+  }
+  PracticeLab.el.style.top = topPx + 'px';
+}
+
+function syncPracticeLabUI() {
+  if (!PracticeLab.el) return;
+  PracticeLab.el.classList.toggle('is-collapsed', PracticeLab.collapsed);
+  if (PracticeLab.btnToggle) {
+    PracticeLab.btnToggle.textContent = PracticeLab.collapsed ? 'LAB ▸' : 'LAB ▾';
+    PracticeLab.btnToggle.setAttribute('aria-expanded', PracticeLab.collapsed ? 'false' : 'true');
+  }
+  if (PracticeLab.btnInfMp) {
+    PracticeLab.btnInfMp.classList.toggle('is-on', PracticeLab.infMp);
+    PracticeLab.btnInfMp.textContent = PracticeLab.infMp ? '∞ MP ON' : '∞ MP';
+  }
+  if (PracticeLab.btnDummy) {
+    const dm = PracticeLab.dummyMode;
+    PracticeLab.btnDummy.className = `plab-btn dummy-${dm}`;
+    PracticeLab.btnDummy.textContent = `DUMMY: ${DUMMY_LABELS[dm] || 'LAWAN'}`;
+  }
+  if (PracticeLab.accTagEl) {
+    const p1 = Game.fighters[0];
+    const acc = p1?.accessory || ACCESSORIES[Config.accessory] || ACCESSORIES.blaze;
+    PracticeLab.accTagEl.textContent = acc.short || acc.id;
+  }
+}
+
+function cyclePracticeAccessory() {
+  const p1 = Game.fighters[0];
+  if (!p1 || !PracticeLab.active) return;
+  const curId = p1.accessory?.id || Config.accessory || 'blaze';
+  const curIdx = PRACTICE_ACC_KEYS.indexOf(curId);
+  const nextId = PRACTICE_ACC_KEYS[(curIdx + 1) % PRACTICE_ACC_KEYS.length];
+  const nextAcc = ACCESSORIES[nextId];
+  if (!nextAcc) return;
+
+  Config.accessory = nextId;
+  p1.accessory = nextAcc;
+  p1.skillMaxCd = nextAcc.cd || 5.5;
+  p1.skillCd = 0;
+  p1.mp = Math.max(p1.mp, Math.min(p1.maxMp, (nextAcc.mpCost || 36) + 12));
+  if (p1.state === 'special') {
+    p1.state = 'idle';
+    p1.stateTimer = 0;
+    p1.attackType = null;
+    p1.attackHitSet = null;
+  }
+  lastSkillAccId = '';
+  syncMobileButtons(p1);
+  syncPracticeLabUI();
+  AudioEngine.pickup?.();
+  spawnRingBurst(p1.x, p1.y + 20, p1.z, nextAcc.color || '#38bdf8', 74);
+  spawnParticles(p1.x, p1.y + 26, p1.z, nextAcc.accent || nextAcc.color || '#fde047', 14, 180, 7, 0.38, 60);
+  spawnPopup(p1.x, p1.y + 72, p1.z, (nextAcc.name || nextAcc.short).toUpperCase() + '!', nextAcc.accent || nextAcc.color || '#fde047', 1.15);
+}
+
+function resetPracticeArena() {
+  if (!PracticeLab.active || !Game.fighters.length) return;
+  Game.projectiles = [];
+  Game.clones = [];
+  Game.vortices = [];
+  Game.particles = [];
+  Game.popups = [];
+  Game.hitstop = 0;
+  Game.slowMoTimer = 0;
+  Game.timeScale = 1;
+  Game.timer = Config.mode === 'practice' ? 999 : 120;
+  Game.comboDisplay = { count: 0, dmg: 0, timer: 0, moveName: '', rank: '' };
+  scene3d.clearCloneMeshes?.();
+  scene3d.clearDramaZoom?.();
+  vfx.clear();
+
+  const botSpots = [
+    { x: 110, z: 20, f: -Math.PI * 0.5 },
+    { x: 120, z: -95, f: -Math.PI * 0.65 },
+    { x: -110, z: -95, f: Math.PI * 0.35 }
+  ];
+  let botIdx = 0;
+  for (const f of Game.fighters) {
+    f.eliminated = false;
+    f.lives = Math.max(3, f.lives);
+    f.hp = f.maxHp;
+    f.hpGhost = f.maxHp;
+    f.mp = f.maxMp;
+    f.skillCd = 0;
+    f.ampedTimer = 0;
+    f._ampAuraAcc = 0;
+    f._ampBoltCd = 0;
+    f.state = 'idle';
+    f.stateTimer = 0;
+    f.attackType = null;
+    f.attackHitSet = null;
+    f.comboStep = 0;
+    f.comboWindow = 0;
+    f.counterWindow = 0;
+    f.dashing = false;
+    f.chargingSmash = 0;
+    f.stunTimer = 0;
+    f.freezeTimer = 0;
+    f.hitstun = 0;
+    f.stringGraceTimer = 0;
+    f.invuln = 0;
+    f.flashTimer = 0;
+    f.tumbleAngle = 0;
+    f.guardTime = 0;
+    f.guardStamina = 100;
+    f.jumpsLeft = MAX_JUMPS;
+    f.recoveryUsed = false;
+    f.vx = 0; f.vy = 0; f.vz = 0;
+    f.y = 0; f.onGround = true;
+    f.damageTier = getDamageColorTier(f);
+    if (f.isPlayer) {
+      f.x = -110; f.z = 20; f.facing = Math.PI * 0.5;
+      f.amp = 100;
+      f._ampReadyNotified = false;
+    } else {
+      const sp = botSpots[botIdx % botSpots.length];
+      botIdx++;
+      f.x = sp.x; f.z = sp.z; f.facing = sp.f;
+      f.amp = 0;
+    }
+    spawnRingBurst(f.x, 12, f.z, f.isPlayer ? '#fbbf24' : '#38bdf8', 68);
+  }
+  const p1 = Game.fighters[0];
+  if (p1) {
+    spawnPopup(p1.x, p1.y + 72, p1.z, 'RESET! AMP 100%', '#fde047', 1.24);
+    syncMobileButtons(p1);
+  }
+  syncComboRankHUD();
+  syncPracticeLabUI();
+  AudioEngine.beep?.(true);
+}
+
+function mountPracticeLab() {
+  ensureInjectedCombatStyles();
+  unmountPracticeLab();
+  const host = document.getElementById('touchHud') || document.body;
+  if (!host) return;
+  const bar = document.createElement('div');
+  bar.id = 'practiceLabBar';
+  bar.className = 'practice-lab-bar';
+  bar.setAttribute('role', 'toolbar');
+  bar.setAttribute('aria-label', 'Practice Training Lab');
+  bar.innerHTML = `
+    <button id="plabToggle" type="button" class="plab-btn plab-toggle" aria-expanded="true">LAB ▾</button>
+    <div class="plab-controls">
+      <button id="plabInfMp" type="button" class="plab-btn">∞ MP</button>
+      <button id="plabDummy" type="button" class="plab-btn dummy-fight">DUMMY: LAWAN</button>
+      <button id="plabAcc" type="button" class="plab-btn plab-acc" title="Ganti Jurus (16)">GANTI JURUS <span id="plabAccTag" class="plab-tag">Blaze</span></button>
+      <button id="plabReset" type="button" class="plab-btn plab-reset" title="Reset Arena &amp; AMP 100%">RESET</button>
+    </div>
+  `;
+  // Prevent toolbar touches from leaking to joystick/canvas
+  const stopBubble = (e) => e.stopPropagation();
+  bar.addEventListener('pointerdown', stopBubble);
+  bar.addEventListener('touchstart', stopBubble, { passive: true });
+  host.appendChild(bar);
+
+  PracticeLab.el = bar;
+  PracticeLab.btnToggle = bar.querySelector('#plabToggle');
+  PracticeLab.btnInfMp = bar.querySelector('#plabInfMp');
+  PracticeLab.btnDummy = bar.querySelector('#plabDummy');
+  PracticeLab.btnAcc = bar.querySelector('#plabAcc');
+  PracticeLab.accTagEl = bar.querySelector('#plabAccTag');
+  PracticeLab.btnReset = bar.querySelector('#plabReset');
+  PracticeLab.lastPosKey = 0;
+
+  PracticeLab.btnToggle.addEventListener('click', (e) => {
+    e.preventDefault();
+    PracticeLab.collapsed = !PracticeLab.collapsed;
+    AudioEngine.uiClick?.();
+    syncPracticeLabUI();
+  });
+  PracticeLab.btnInfMp.addEventListener('click', (e) => {
+    e.preventDefault();
+    PracticeLab.infMp = !PracticeLab.infMp;
+    const p1 = Game.fighters[0];
+    if (PracticeLab.infMp && p1) {
+      p1.mp = p1.maxMp;
+      p1.skillCd = 0;
+      syncMobileButtons(p1);
+      spawnPopup(p1.x, p1.y + 66, p1.z, '∞ MP & NO CD ON!', '#22d3ee', 1.12);
+    }
+    AudioEngine.uiClick?.();
+    syncPracticeLabUI();
+  });
+  PracticeLab.btnDummy.addEventListener('click', (e) => {
+    e.preventDefault();
+    const nextIdx = (DUMMY_CYCLE.indexOf(PracticeLab.dummyMode) + 1) % DUMMY_CYCLE.length;
+    PracticeLab.dummyMode = DUMMY_CYCLE[nextIdx];
+    AudioEngine.uiClick?.();
+    const bot = Game.fighters.find((x) => !x.isPlayer && !x.eliminated);
+    if (bot) {
+      spawnPopup(bot.x, bot.y + 68, bot.z, `DUMMY: ${DUMMY_LABELS[PracticeLab.dummyMode]}`, '#38bdf8', 1.1);
+    }
+    syncPracticeLabUI();
+  });
+  PracticeLab.btnAcc.addEventListener('click', (e) => {
+    e.preventDefault();
+    cyclePracticeAccessory();
+  });
+  PracticeLab.btnReset.addEventListener('click', (e) => {
+    e.preventDefault();
+    resetPracticeArena();
+  });
+
+  syncPracticeLabUI();
+  positionPracticeLabBar();
+}
+
+function unmountPracticeLab() {
+  if (PracticeLab.el && PracticeLab.el.parentNode) {
+    PracticeLab.el.parentNode.removeChild(PracticeLab.el);
+  }
+  PracticeLab.el = null;
+  PracticeLab.btnToggle = null;
+  PracticeLab.btnInfMp = null;
+  PracticeLab.btnDummy = null;
+  PracticeLab.btnAcc = null;
+  PracticeLab.accTagEl = null;
+  PracticeLab.btnReset = null;
+  PracticeLab.lastPosKey = 0;
+}
+
 function enterBattleUI(player) {
+  ensureInjectedCombatStyles();
   syncAudioHapticsSettings();
   document.getElementById('dashboardOverlay').classList.add('hidden');
   document.getElementById('avatarStudioLayer').classList.add('hidden');
@@ -3320,6 +3828,8 @@ function enterBattleUI(player) {
   spawnRandomItem('bottle');
   spawnRandomItem();
   syncMobileButtons(player);
+  if (PracticeLab.active) mountPracticeLab();
+  else unmountPracticeLab();
 }
 
 function startMatch(opts = {}) {
@@ -3330,7 +3840,12 @@ function startMatch(opts = {}) {
   window.triggerDramaticOverlay?.(false);
   tutMoveAccum = 0; tutMoveEmitCd = 0; lastCountdownStep = 4;
   Input.guardHeld = false; Input.grdRollDown = false; Input.smashHeld = false; Input.smashHoldTime = 0; Input.smashReleasedCharge = 0; Input.buffer = { action: null, timer: 0 };
-  Game.phase = 'countdown'; Game.countdown = 2.4; Game.timer = 120; Game.hitstop = 0; Game.isOnline = false; Game.maxCombo = 0; Game.slowMoTimer = 0; Game.timeScale = 1; Game.climaxStarted = false; Game.bottlesShattered = 0;
+  const isExplicitPractice = Config.mode === 'practice';
+  Game.phase = 'countdown'; Game.countdown = 2.4; Game.timer = isExplicitPractice ? 999 : 120; Game.hitstop = 0; Game.isOnline = false; Game.maxCombo = 0; Game.slowMoTimer = 0; Game.timeScale = 1; Game.climaxStarted = false; Game.bottlesShattered = 0;
+  PracticeLab.active = true;
+  PracticeLab.collapsed = !isExplicitPractice;
+  PracticeLab.infMp = false;
+  PracticeLab.dummyMode = isExplicitPractice ? 'stand' : 'fight';
   Game.suddenDeath = false; Game.firstStrikeDone = false; Game.readyAnnounced = false;
   Game.dramaticFinishPending = false; Game.dramaticFinishTimer = 0; Game.dramaticTarget = null;
   Game.items = []; Game.projectiles = []; Game.particles = []; Game.popups = []; Game.killFeed = [];
@@ -3364,7 +3879,11 @@ function startMatch(opts = {}) {
     x: -190, z: 120, facing: Math.PI*0.5
   });
 
-  if (Config.mode === '1v1') Game.fighters = [player, makeBot(0, 1, 190, -40, -Math.PI*0.5, 'CPU ')];
+  if (Config.mode === 'practice') {
+    player.x = -110; player.z = 20; player.facing = Math.PI * 0.5;
+    player.amp = 100;
+    Game.fighters = [player, makeBot(0, 1, 110, 20, -Math.PI * 0.5, 'DUMMY ')];
+  } else if (Config.mode === '1v1') Game.fighters = [player, makeBot(0, 1, 190, -40, -Math.PI*0.5, 'CPU ')];
   else if (Config.mode === '2v2') {
     player.x = -210; player.z = 125;
     Game.fighters = [player, makeBot(0, 0, -210, -110, Math.PI*0.5, 'ALLY '), makeBot(1, 1, 210, 125, -Math.PI*0.5, 'CPU '), makeBot(2, 1, 210, -110, -Math.PI*0.5, 'CPU ')];
@@ -3395,6 +3914,10 @@ function startOnlineMatch(room, fillBots = true) {
   window.triggerDramaticOverlay?.(false);
   tutMoveAccum = 0; tutMoveEmitCd = 0; lastCountdownStep = 4;
   Input.guardHeld = false; Input.grdRollDown = false; Input.smashHeld = false; Input.smashHoldTime = 0; Input.smashReleasedCharge = 0; Input.buffer = { action: null, timer: 0 };
+  PracticeLab.active = false;
+  PracticeLab.infMp = false;
+  PracticeLab.dummyMode = 'fight';
+  unmountPracticeLab();
   Game.phase = 'countdown'; Game.countdown = 2.4; Game.timer = 120; Game.hitstop = 0; Game.isOnline = true; Game.mpSyncAccum = 0; Game.maxCombo = 0; Game.slowMoTimer = 0; Game.timeScale = 1; Game.climaxStarted = false; Game.bottlesShattered = 0;
   Game.suddenDeath = false; Game.firstStrikeDone = false; Game.readyAnnounced = false;
   Game.dramaticFinishPending = false; Game.dramaticFinishTimer = 0; Game.dramaticTarget = null;
@@ -3579,6 +4102,7 @@ function tryTriggerSuddenDeath() {
 function finishMatch(fromTimeUp = false) {
   Game.phase = 'gameover'; Game.slowMoTimer = 0; Game.timeScale = 1; Game.climaxStarted = false;
   Game.dramaticFinishPending = false; Game.dramaticFinishTimer = 0; Game.dramaticTarget = null;
+  PracticeLab.active = false; PracticeLab.infMp = false; PracticeLab.dummyMode = 'fight'; unmountPracticeLab();
   Game.clones = []; Game.vortices = []; scene3d.clearCloneMeshes?.(); vfx.clear();
   AudioEngine.setBgmIntensity?.(false);
   AudioEngine.setBgmMode('victory');
@@ -3644,6 +4168,7 @@ function finishMatch(fromTimeUp = false) {
 function returnToLobby() {
   Game.phase = 'lobby'; Game.isOnline = false; Game.slowMoTimer = 0; Game.timeScale = 1; Game.climaxStarted = false;
   Game.suddenDeath = false; Game.dramaticFinishPending = false; Game.dramaticFinishTimer = 0; Game.dramaticTarget = null;
+  PracticeLab.active = false; PracticeLab.infMp = false; PracticeLab.dummyMode = 'fight'; unmountPracticeLab();
   clearTimeout(dramaticOverlayTimeoutId);
   window.triggerDramaticOverlay?.(false);
   Game.clones = []; Game.vortices = []; scene3d.clearCloneMeshes?.(); vfx.clear();
@@ -3722,16 +4247,16 @@ function tick(now) {
         }
         updateFighters(rawDt);
       } else if (Game.phase === 'playing') {
-        if (!Game.dramaticFinishPending) {
+        if (!Game.dramaticFinishPending && Config.mode !== 'practice') {
           Game.timer -= dt;
         }
-        if (!Game.climaxStarted && Game.timer <= 30) {
+        if (!Game.climaxStarted && Config.mode !== 'practice' && Game.timer <= 30) {
           Game.climaxStarted = true;
           AudioEngine.setBgmIntensity?.(true);
           broadcastBanner('FINAL 30s!', 'CLIMAX OVERDRIVE!', 'gold', 'finish', 1200);
         }
         if (Game.comboDisplay.count > Game.maxCombo) Game.maxCombo = Game.comboDisplay.count;
-        if (Game.timer <= 0 && !Game.dramaticFinishPending) {
+        if (Config.mode !== 'practice' && Game.timer <= 0 && !Game.dramaticFinishPending) {
           if (!tryTriggerSuddenDeath()) {
             Game.timer = 0;
             AudioEngine.announce?.('time_up');

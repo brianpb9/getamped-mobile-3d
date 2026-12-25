@@ -1333,7 +1333,7 @@ export function getBannerTexture(primaryHex = '#dc2626', accentHex = '#fbbf24') 
 
 // Holographic Neon Billboard Texture for Cyber Rooftop Landmarks
 export function getBillboardTexture(variant = 0) {
-  const key = `billboard_${variant}`;
+  const key = `billboard_v2_${variant}`;
   if (cache.has(key)) return cache.get(key);
 
   const c = document.createElement('canvas');
@@ -1342,9 +1342,9 @@ export function getBillboardTexture(variant = 0) {
   const ctx = c.getContext('2d');
 
   const palettes = [
-    { bg1: '#0c4a6e', bg2: '#3b0764', border: '#22d3ee', title: 'BRAWLKUY!', sub: 'SKY ARENA CIRCUIT' },
-    { bg1: '#4c0519', bg2: '#1e1b4b', border: '#f472b6', title: 'AMPED!!', sub: 'OVERDRIVE READY' },
-    { bg1: '#064e3b', bg2: '#0f172a', border: '#34d399', title: 'KO ZONE', sub: 'RING-OUT ACTIVE' }
+    { bg1: '#082f49', bg2: '#3b0764', border: '#22d3ee', accent: '#f472b6', title: 'BRAWL AMPED', sub: 'NEO-TOKYO SKY CIRCUIT // 01', tag: 'LIVE ARENA' },
+    { bg1: '#4c0519', bg2: '#1e1b4b', border: '#f472b6', accent: '#38bdf8', title: 'OVERDRIVE!!', sub: 'MAX COMBO VOLTAGE // 999%', tag: 'HYPER MODE' },
+    { bg1: '#064e3b', bg2: '#0f172a', border: '#34d399', accent: '#facc15', title: 'K.O. ZONE', sub: 'HIGH-ALTITUDE RING-OUT //', tag: 'DANGER' }
   ];
   const p = palettes[variant % palettes.length];
 
@@ -1354,28 +1354,419 @@ export function getBillboardTexture(variant = 0) {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 512, 256);
 
-  // Holographic scanlines
-  ctx.fillStyle = 'rgba(255,255,255,0.07)';
-  for (let y = 0; y < 256; y += 8) ctx.fillRect(0, y, 512, 3);
+  // Subtle diagonal cyberpunk tech grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 2;
+  for (let x = -256; x < 768; x += 36) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 256, 256);
+    ctx.stroke();
+  }
 
-  // Outer neon frame
+  // Holographic scanlines
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  for (let y = 0; y < 256; y += 6) ctx.fillRect(0, y, 512, 2);
+
+  // Outer neon frame + glowing inner corner brackets
   ctx.strokeStyle = p.border;
-  ctx.lineWidth = 12;
+  ctx.lineWidth = 10;
   ctx.strokeRect(12, 12, 488, 232);
+
+  ctx.strokeStyle = p.accent;
+  ctx.lineWidth = 5;
+  const br = 36;
+  for (const [cx, cy, dx, dy] of [[24, 24, 1, 1], [488, 24, -1, 1], [24, 232, 1, -1], [488, 232, -1, -1]]) {
+    ctx.beginPath();
+    ctx.moveTo(cx + dx * br, cy);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx, cy + dy * br);
+    ctx.stroke();
+  }
+
+  // Top-left glowing status pill badge
+  ctx.fillStyle = p.accent;
+  ctx.fillRect(30, 28, 124, 26);
+  ctx.fillStyle = '#020617';
+  ctx.font = '900 16px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(p.tag, 92, 42);
+
+  // Signal equalizer bars top-right
+  for (let i = 0; i < 6; i++) {
+    const bh = 10 + ((i * 7 + variant * 5) % 18);
+    ctx.fillStyle = i % 2 === 0 ? p.border : p.accent;
+    ctx.fillRect(410 + i * 12, 54 - bh, 7, bh);
+  }
 
   // Bold Arcade Headline
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '900 72px system-ui, -apple-system, sans-serif';
+  ctx.font = '900 60px system-ui, -apple-system, sans-serif';
   ctx.fillStyle = '#ffffff';
   ctx.shadowColor = p.border;
-  ctx.shadowBlur = 18;
-  ctx.fillText(p.title, 256, 112);
+  ctx.shadowBlur = 20;
+  ctx.fillText(p.title, 256, 122);
 
   ctx.shadowBlur = 0;
-  ctx.font = '700 26px system-ui, -apple-system, sans-serif';
+  ctx.font = '800 22px system-ui, -apple-system, sans-serif';
   ctx.fillStyle = p.border;
-  ctx.fillText(p.sub, 256, 186);
+  ctx.fillText(p.sub, 256, 192);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  cache.set(key, tex);
+  return tex;
+}
+
+// Reflective Wet-Roof Puddle Roughness Map for Neon Rooftop (`cyber`)
+// Darker values = mirror-glossy rainwater puddles; lighter values = damp brushed steel plates
+export function getCyberWetRoughnessTexture() {
+  const key = 'cyber_wet_roughness_v1';
+  if (cache.has(key)) return cache.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  const rng = mulberry32(2077);
+
+  // Damp metallic rooftop base roughness (~0.48)
+  ctx.fillStyle = 'rgb(132, 132, 132)';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle brushed metal plate seams (slightly rougher along edges)
+  ctx.strokeStyle = 'rgb(168, 168, 168)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i <= 8; i++) {
+    const p = i * 64;
+    ctx.beginPath();
+    ctx.moveTo(p, 0); ctx.lineTo(p, 512);
+    ctx.moveTo(0, p); ctx.lineTo(512, p);
+    ctx.stroke();
+  }
+
+  // Organic glossy rainwater puddles (very smooth -> bright PMREM + neon specular reflections!)
+  for (let i = 0; i < 24; i++) {
+    const px = 42 + rng() * 428;
+    const py = 42 + rng() * 428;
+    const rx = 28 + rng() * 68;
+    const ry = 20 + rng() * 52;
+    const g = ctx.createRadialGradient(px, py, 4, px, py, Math.max(rx, ry));
+    g.addColorStop(0.0, 'rgba(14, 14, 14, 0.94)');
+    g.addColorStop(0.62, 'rgba(28, 28, 28, 0.78)');
+    g.addColorStop(1.0, 'rgba(132, 132, 132, 0)');
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(rng() * Math.PI);
+    ctx.scale(rx / Math.max(rx, ry), ry / Math.max(rx, ry));
+    ctx.translate(-px, -py);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(px, py, Math.max(rx, ry), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  cache.set(key, tex);
+  return tex;
+}
+
+// Pulsing Translucent Holographic Sci-Fi Floor Grid Overlay for Cyber/Orbital Station (`space`)
+export function getSciFiFloorGridTexture() {
+  const key = 'scifi_floor_grid_v1';
+  if (cache.has(key)) return cache.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 512, 512);
+
+  // Crisp glowing cyan grid lines + sub-grid ticks
+  const step = 64;
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= 8; i++) {
+    const p = i * step;
+    ctx.beginPath();
+    ctx.moveTo(p, 18); ctx.lineTo(p, 494);
+    ctx.moveTo(18, p); ctx.lineTo(494, p);
+    ctx.stroke();
+  }
+
+  // Glowing node crosshairs at intersections
+  ctx.fillStyle = 'rgba(125, 211, 252, 0.85)';
+  for (let y = 1; y < 8; y++) {
+    for (let x = 1; x < 8; x++) {
+      ctx.fillRect(x * step - 5, y * step - 1.2, 10, 2.4);
+      ctx.fillRect(x * step - 1.2, y * step - 5, 2.4, 10);
+    }
+  }
+
+  // Concentric holographic radar/reactor rings in center
+  ctx.save();
+  ctx.translate(256, 256);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([22, 12]);
+  ctx.beginPath();
+  ctx.arc(0, 0, 178, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(165, 180, 252, 0.78)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([12, 10]);
+  ctx.beginPath();
+  ctx.arc(0, 0, 126, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Soft cyan radial energy core glow
+  const g = ctx.createRadialGradient(0, 0, 8, 0, 0, 110);
+  g.addColorStop(0, 'rgba(125, 211, 252, 0.55)');
+  g.addColorStop(0.55, 'rgba(56, 189, 248, 0.18)');
+  g.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, 110, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Outer perimeter glowing rail frame
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(18, 18, 476, 476);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  cache.set(key, tex);
+  return tex;
+}
+
+// Smooth Volumetric Light-Beam Gradient Texture (searchlights, lighthouse beacon, lobby hero spotlight)
+export function getLightBeamTexture() {
+  const key = 'vol_light_beam_v1';
+  if (cache.has(key)) return cache.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+
+  // Vertical fade: strong at source (bottom v=1 / y=256), feathering smoothly to 0 at far end (top y=0)
+  const vGrad = ctx.createLinearGradient(0, 256, 0, 0);
+  vGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.92)');
+  vGrad.addColorStop(0.18, 'rgba(255, 255, 255, 0.58)');
+  vGrad.addColorStop(0.58, 'rgba(255, 255, 255, 0.18)');
+  vGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = vGrad;
+  ctx.fillRect(0, 0, 128, 256);
+
+  // Soft horizontal falloff so open cylinder/cone edges never look harsh
+  ctx.globalCompositeOperation = 'destination-in';
+  const hGrad = ctx.createLinearGradient(0, 0, 128, 0);
+  hGrad.addColorStop(0.0, 'rgba(255,255,255,0.22)');
+  hGrad.addColorStop(0.25, 'rgba(255,255,255,0.92)');
+  hGrad.addColorStop(0.5, 'rgba(255,255,255,1.0)');
+  hGrad.addColorStop(0.75, 'rgba(255,255,255,0.92)');
+  hGrad.addColorStop(1.0, 'rgba(255,255,255,0.22)');
+  ctx.fillStyle = hGrad;
+  ctx.fillRect(0, 0, 128, 256);
+  ctx.globalCompositeOperation = 'source-over';
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cache.set(key, tex);
+  return tex;
+}
+
+// Seamless Animated Tropical Ocean Wave & Sunlit Caustic Shimmer Texture (`harbor`)
+export function getOceanWaveTexture(glintOnly = false) {
+  const key = glintOnly ? 'ocean_glint_v1' : 'ocean_wave_v1';
+  if (cache.has(key)) return cache.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  const rng = mulberry32(glintOnly ? 7712 : 7711);
+
+  if (!glintOnly) {
+    // Rich cerulean-turquoise tropical ocean base
+    const base = ctx.createLinearGradient(0, 0, 512, 512);
+    base.addColorStop(0, '#0284c7');
+    base.addColorStop(0.5, '#0369a1');
+    base.addColorStop(1, '#0284c7');
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Seamless undulating sunlit wave bands (periodic across 512px!)
+    for (let i = 0; i < 18; i++) {
+      const y0 = (i / 18) * 512;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(56, 189, 248, 0.42)' : 'rgba(12, 74, 110, 0.34)';
+      ctx.lineWidth = 10 + (i % 3) * 5;
+      ctx.beginPath();
+      for (let x = 0; x <= 512; x += 32) {
+        const yy = y0 + Math.sin((x / 512) * Math.PI * 2 + i * 0.9) * 14;
+        if (x === 0) ctx.moveTo(x, yy);
+        else ctx.lineTo(x, yy);
+      }
+      ctx.stroke();
+    }
+
+    // Soft sea-foam wave crest ribbons
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.45)';
+    ctx.lineWidth = 3.5;
+    for (let i = 0; i < 24; i++) {
+      const sx = rng() * 512;
+      const sy = rng() * 512;
+      const len = 34 + rng() * 58;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(sx + len * 0.5, sy - 7, sx + len, sy + 2);
+      ctx.stroke();
+    }
+  } else {
+    // Transparent additive sunlit diamond specular glints for dual-layer shimmer
+    ctx.clearRect(0, 0, 512, 512);
+    for (let i = 0; i < 56; i++) {
+      const x = rng() * 512;
+      const y = rng() * 512;
+      const w = 14 + rng() * 36;
+      const h = 3 + rng() * 6;
+      const g = ctx.createRadialGradient(x, y, 1, x, y, w * 0.55);
+      g.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+      g.addColorStop(0.5, 'rgba(125, 211, 252, 0.32)');
+      g.addColorStop(1, 'rgba(125, 211, 252, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - w * 0.6, y - h * 1.4, w * 1.2, h * 2.8);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(glintOnly ? 7 : 6, glintOnly ? 7 : 6);
+  tex.anisotropy = 4;
+  cache.set(key, tex);
+  return tex;
+}
+
+// Seamless Additive Incandescent Lava Veins Texture for Dual-Layer Magma Foundry (`lava`)
+export function getLavaGlowVeinsTexture() {
+  const key = 'lava_glow_veins_v1';
+  if (cache.has(key)) return cache.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 512, 512);
+  const rng = mulberry32(6661);
+
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 16; i++) {
+    const y0 = (i / 16) * 512;
+    ctx.strokeStyle = 'rgba(249, 115, 22, 0.45)';
+    ctx.lineWidth = 18;
+    ctx.beginPath();
+    for (let x = 0; x <= 512; x += 32) {
+      const yy = y0 + Math.sin((x / 512) * Math.PI * 2 + i * 1.1) * 24;
+      if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.72)';
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+  }
+
+  // White-hot magma pockets
+  for (let i = 0; i < 20; i++) {
+    const bx = rng() * 512;
+    const by = rng() * 512;
+    const r = 10 + rng() * 20;
+    const g = ctx.createRadialGradient(bx, by, 1, bx, by, r);
+    g.addColorStop(0, 'rgba(254, 249, 195, 0.85)');
+    g.addColorStop(0.5, 'rgba(251, 146, 60, 0.42)');
+    g.addColorStop(1, 'rgba(234, 88, 12, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(bx, by, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 5);
+  cache.set(key, tex);
+  return tex;
+}
+
+// Rotating Hero Showcase Energy Ring Texture for Lobby 3D Podium
+export function getLobbyRingTexture() {
+  const key = 'lobby_hero_ring_v1';
+  if (cache.has(key)) return cache.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 512, 512);
+  ctx.save();
+  ctx.translate(256, 256);
+
+  // Soft outer radiant halo
+  const halo = ctx.createRadialGradient(0, 0, 140, 0, 0, 248);
+  halo.addColorStop(0, 'rgba(250, 204, 21, 0)');
+  halo.addColorStop(0.55, 'rgba(56, 189, 248, 0.28)');
+  halo.addColorStop(0.8, 'rgba(250, 204, 21, 0.48)');
+  halo.addColorStop(1, 'rgba(250, 204, 21, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(0, 0, 248, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp outer segmented arcade hero arcs
+  ctx.strokeStyle = '#fef08a';
+  ctx.lineWidth = 11;
+  for (let i = 0; i < 4; i++) {
+    const a0 = (i * Math.PI) / 2 + 0.14;
+    ctx.beginPath();
+    ctx.arc(0, 0, 214, a0, a0 + Math.PI * 0.36);
+    ctx.stroke();
+  }
+
+  // Cyan inner calibration ring + directional ticks
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 6;
+  ctx.setLineDash([18, 12]);
+  ctx.beginPath();
+  ctx.arc(0, 0, 184, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = '#ffffff';
+  for (let i = 0; i < 24; i++) {
+    const a = (i * Math.PI * 2) / 24;
+    const isMajor = i % 6 === 0;
+    ctx.save();
+    ctx.rotate(a);
+    ctx.fillRect(-3, isMajor ? -236 : -202, 6, isMajor ? 22 : 12);
+    ctx.restore();
+  }
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;

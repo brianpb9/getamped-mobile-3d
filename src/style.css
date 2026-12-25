@@ -4660,3 +4660,464 @@ body.hud-lg .btn-amp {
   /* Announcement banners drop below the (possibly 2-row) fighter card stack */
   .esports-banner { top: calc(var(--hud-cards-bottom, 96px) + 8px); }
 }
+
+/* =========================================================================
+   COMBAT ICON FALLBACK RESILIENCE, RANKED ELO MMR UI & RESULT OVERLAY POLISH
+   ========================================================================= */
+
+/* Layered Combat Icon Wrapper: instant crisp inline SVG behind full-bleed WebP */
+.tac-art-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.tac-fallback-svg {
+  position: relative;
+  z-index: 1;
+  width: 84%;
+  height: 84%;
+  display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.72));
+}
+.tac-art-wrap .tac-art-img {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 999px;
+}
+.tac-punch.pickup-ready .tac-art-img,
+.tac-art-pickup.tac-art-img {
+  filter: brightness(1.18) saturate(1.16) contrast(1.06);
+}
+.tac-skill.mp-low .tac-fallback-svg {
+  opacity: 0.45;
+  filter: grayscale(0.55) brightness(0.75);
+}
+
+/* Ranked Tier SVG Crest styling */
+.mmr-tier-svg {
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.65));
+}
+
+/* Homepage Top-Left Ranked MMR Chip (under Season Header) */
+.bh-mmr-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 3.5px 9px;
+  border: 2px solid #0b1528;
+  border-radius: 4px;
+  background: linear-gradient(95deg, #102442 0%, #1a3763 62%, #112749 100%);
+  color: #f8fafc;
+  cursor: pointer;
+  transform: skewX(-8deg);
+  box-shadow: 0 2.5px 0 #0b1528, inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  flex-shrink: 0;
+  transition: transform 0.1s ease, filter 0.12s ease;
+}
+.bh-mmr-chip > * {
+  transform: skewX(8deg);
+}
+.bh-mmr-chip:hover {
+  filter: brightness(1.08);
+}
+.bh-mmr-chip:active {
+  transform: skewX(-8deg) scale(0.97);
+}
+.bh-mmr-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.bh-mmr-tier {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+.bh-mmr-dot {
+  font-size: 9px;
+  color: rgba(148, 163, 184, 0.72);
+}
+.bh-mmr-val {
+  font-size: 10px;
+  font-weight: 900;
+  color: #fef08a;
+  white-space: nowrap;
+}
+.bh-mmr-lv {
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #bae6fd;
+  white-space: nowrap;
+}
+
+/* Homepage Top-Right Compact Ranked MMR Pill */
+.bh-util-rank {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 900;
+}
+
+/* Profile Modal Ranked Elo Showcase */
+.prof-mmr-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px 5px 7px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.88), rgba(30, 41, 59, 0.72));
+  border: 1.5px solid rgba(250, 204, 21, 0.35);
+  flex-shrink: 0;
+}
+.prof-mmr-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+.prof-mmr-tier {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+.prof-mmr-num {
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffffff;
+}
+.prof-ranked-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 9px;
+}
+.prof-ranked-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 6px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+.prof-ranked-item span {
+  font-size: 9px;
+  font-weight: 700;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.prof-ranked-item b {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #f8fafc;
+  margin-top: 1px;
+}
+
+/* Waiting Room Player Slot MMR Pill */
+.seat-mmr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: rgba(10, 18, 36, 0.82);
+  border: 1px solid rgba(250, 204, 21, 0.32);
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1.1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Global Leaderboard Ranked / Skor Toggle Tabs */
+.ranks-sort-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(9, 17, 34, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  flex-shrink: 0;
+}
+.ranks-sort-tab {
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.ranks-sort-tab.active {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(250, 204, 21, 0.16));
+  border-color: rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+  box-shadow: 0 2px 10px rgba(245, 158, 11, 0.2);
+}
+.rank-score-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+  flex-shrink: 0;
+}
+.rank-score-sub {
+  font-size: 9px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+/* Victory / Match Result Overlay (#resultOverlay) — Crisp Portrait & Compact 2-Col Landscape */
+.result-box {
+  width: 100%;
+  max-width: 460px;
+  padding: 16px 18px;
+  text-align: center;
+  border: 1.5px solid rgba(250, 204, 21, 0.34);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.result-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.result-summary-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.result-title {
+  margin: 6px 0 2px;
+  line-height: 1.15;
+}
+.result-sub {
+  margin: 0 0 8px;
+}
+.result-summary-col .reward-strip {
+  width: 100%;
+  margin-bottom: 0;
+  padding: 7px 10px;
+  gap: 8px;
+}
+.result-mmr-banner {
+  margin-top: 8px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  border: 1.5px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+}
+.result-mmr-banner.is-gain {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(245, 158, 11, 0.2));
+  border-color: rgba(74, 222, 128, 0.65);
+  box-shadow: 0 0 18px rgba(34, 197, 94, 0.24);
+}
+.result-mmr-banner.is-gain .result-mmr-delta {
+  color: #4ade80;
+}
+.result-mmr-banner.is-loss {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.24), rgba(15, 23, 42, 0.85));
+  border-color: rgba(248, 113, 113, 0.58);
+}
+.result-mmr-banner.is-loss .result-mmr-delta {
+  color: #fca5a5;
+}
+.result-mmr-banner.is-neutral .result-mmr-delta {
+  color: #bae6fd;
+}
+.result-mmr-sep {
+  opacity: 0.55;
+}
+.result-mmr-total {
+  font-size: 11px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+.result-board-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.result-table-wrap {
+  border-radius: 12px;
+  background: rgba(7, 13, 26, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  padding: 2px 8px;
+}
+.result-table {
+  margin-top: 0;
+}
+.result-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.result-table td:nth-child(2) {
+  white-space: nowrap;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.result-actions {
+  margin-top: 2px;
+}
+
+/* Landscape 844x390: Compact 2-Column Result Card + Tight MMR Chips (Zero Clipping/Scroll!) */
+@media (orientation: landscape) and (max-height: 540px) {
+  .bh-mmr-chip {
+    padding: 2px 7px;
+    gap: 4px;
+  }
+  .bh-mmr-tier,
+  .bh-mmr-val {
+    font-size: 9px;
+  }
+  .bh-mmr-lv {
+    font-size: 7.5px;
+    padding: 0.5px 4px;
+  }
+  .ranks-sort-tabs {
+    margin-bottom: 6px;
+    padding: 3px;
+  }
+  .ranks-sort-tab {
+    height: 26px;
+    font-size: 10px;
+  }
+  .seat-mmr-pill {
+    font-size: 8px;
+    padding: 0.5px 4px;
+  }
+
+  .modal-box.result-box {
+    max-width: min(760px, 94vw);
+    padding: 12px 16px;
+    max-height: 92dvh;
+    overflow: hidden;
+  }
+  .result-layout {
+    display: grid;
+    grid-template-columns: minmax(215px, 0.92fr) minmax(0, 1.38fr);
+    gap: 14px;
+    align-items: stretch;
+  }
+  .result-summary-col {
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: linear-gradient(160deg, rgba(15, 29, 54, 0.86), rgba(8, 15, 31, 0.9));
+    border: 1px solid rgba(148, 163, 184, 0.2);
+  }
+  .result-badge {
+    font-size: 10px;
+    padding: 3px 10px;
+  }
+  .result-title {
+    font-size: 18px;
+    margin: 5px 0 2px;
+  }
+  .result-sub {
+    font-size: 10.5px;
+    margin-bottom: 7px;
+  }
+  .result-summary-col .reward-strip {
+    padding: 5px 8px;
+    font-size: 10.5px;
+    gap: 6px;
+    border-radius: 10px;
+  }
+  .result-mmr-banner {
+    margin-top: 6px;
+    padding: 4.5px 8px;
+    font-size: 10.5px;
+    gap: 4px;
+  }
+  .result-mmr-total {
+    font-size: 9.5px;
+  }
+  .result-board-col {
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .result-table-wrap {
+    padding: 2px 7px;
+  }
+  .result-table {
+    font-size: 11px;
+  }
+  .result-table th {
+    padding: 4px 3px;
+    font-size: 10px;
+  }
+  .result-table td {
+    padding: 4.5px 3px;
+  }
+  .result-table .hud-portrait-img {
+    width: 20px !important;
+    height: 20px !important;
+  }
+  .result-actions .play-cta,
+  .result-actions .sec-btn {
+    height: 36px;
+    font-size: 12px;
+  }
+}
+
+/* Portrait 390x844: Tight Result Table & MMR Banner so zero horizontal scroll or overflow */
+@media (orientation: portrait) and (max-width: 430px) {
+  .modal-box.result-box {
+    max-width: 95vw;
+    padding: 14px 12px;
+    max-height: 92dvh;
+    overflow-y: auto;
+  }
+  .result-table {
+    font-size: 11px;
+  }
+  .result-table th,
+  .result-table td {
+    padding: 6px 3px;
+  }
+  .result-table td:nth-child(2) {
+    max-width: 122px;
+  }
+  .result-mmr-banner {
+    font-size: 11px;
+    padding: 5px 8px;
+  }
+}
+

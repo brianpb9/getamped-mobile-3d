@@ -29,6 +29,7 @@ Usage:
 
 import math
 import os
+import sys
 
 import bmesh
 import bpy
@@ -1799,8 +1800,169 @@ def build_cyber_billboard(mat):
     return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", ground_to_zero=True, use_weighted_normal=True)
 
 
+def build_harbor_lighthouse(mat):
+    """
+    HarborLighthouse: Sculpted coastal red-and-white striped nautical lighthouse tower
+    with stone breakwater plinth, iron gallery balcony, brass-framed glowing lantern room,
+    and crimson cupola dome (height ~88u, base y = 0).
+    """
+    bm = bmesh.new()
+    c_stone  = hex_col(0x64748B)
+    c_dark   = hex_col(0x1E293B)
+    c_white  = hex_col(0xF8FAFC)
+    c_red    = hex_col(0xDC2626)
+    c_brass  = hex_col(0xF59E0B)
+    c_glow   = hex_col(0xFEF08A)
+
+    # Tapered striped lighthouse masonry tower + stone base + gallery deck
+    tower_prof = [
+        (17.5,  0.0), (16.4,  5.5), (14.2,  9.0),  # stone breakwater plinth
+        (13.2, 10.5), (12.1, 22.5),                 # white lower band
+        (11.9, 23.0), (10.7, 35.5),                 # crimson band 1
+        (10.5, 36.0), ( 9.4, 48.0),                 # white mid band
+        ( 9.2, 48.5), ( 8.2, 59.5),                 # crimson band 2
+        (11.4, 61.0), (11.6, 63.4), ( 8.4, 64.2),  # cantilevered gallery deck
+    ]
+
+    def tower_col(h, k):
+        if k <= 2:
+            return c_stone
+        if k in (3, 4, 7, 8):
+            return c_white
+        if k in (5, 6, 9, 10):
+            return c_red
+        return c_dark
+
+    build_lathe(bm, tower_prof, segments=10, axis="Z", color_fn=tower_col, smooth_vcol=False)
+
+    # Iron gallery handrail ring + stanchions
+    add_torus(bm, major_r=11.0, minor_r=0.75, major_seg=12, minor_seg=4, center=(0.0, 0.0, 67.2), color=c_dark)
+    for i in range(6):
+        ang = (2.0 * math.pi * i) / 6.0
+        add_cylinder(bm, r1=0.65, r2=0.65, depth=4.4, segments=5,
+                     center=(math.cos(ang) * 10.8, math.sin(ang) * 10.8, 65.2), color=c_dark)
+
+    # Glowing brass-framed lantern room
+    add_cylinder(bm, r1=7.2, r2=7.2, depth=10.5, segments=10, center=(0.0, 0.0, 69.2), color=c_glow)
+    for i in range(6):
+        ang = (2.0 * math.pi * i) / 6.0
+        add_box(bm, size=(1.1, 1.1, 11.0),
+                center=(math.cos(ang) * 7.5, math.sin(ang) * 7.5, 69.2),
+                rot_euler=(0.0, 0.0, ang), color=c_brass)
+
+    # Crimson cupola roof dome + golden finial spire
+    dome_prof = [
+        (8.6, 74.2), (9.2, 75.6), (7.6, 79.0), (4.4, 82.0), (1.4, 83.8), (0.35, 88.2),
+    ]
+    build_lathe(bm, dome_prof, segments=10, axis="Z",
+                color_fn=lambda h, k: c_brass if k >= 4 else c_red, smooth_vcol=True)
+
+    # Arched harbor entrance doorway at base (+Z front = -Y Blender)
+    add_box(bm, size=(5.6, 4.4, 10.2), center=(0.0, -13.2, 11.2), color=c_dark)
+    add_box(bm, size=(6.8, 2.0, 1.8), center=(0.0, -14.8, 16.4), color=c_brass)
+
+    obj = create_object_from_bmesh("HarborLighthouse", bm, mat)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", ground_to_zero=True, use_weighted_normal=True)
+
+
+def build_harbor_crane(mat):
+    """
+    HarborCrane: Sculpted weathered timber-and-iron harbor dockside jib crane
+    with stone-bolted base, braced mast, angled cargo boom, brass pulleys & iron hook
+    (height ~78u, extending toward +Z front / -Y Blender, base y = 0).
+    """
+    bm = bmesh.new()
+    c_stone = hex_col(0x475569)
+    c_oak   = hex_col(0x7C2D12)
+    c_wood  = hex_col(0x92400E)
+    c_iron  = hex_col(0x1E293B)
+    c_brass = hex_col(0xD97706)
+    c_rope  = hex_col(0xE7C68E)
+
+    # Heavy bolted stone & iron turntable plinth
+    add_box(bm, size=(20.0, 20.0, 5.5), center=(0.0, 0.0, 2.75), color=c_stone)
+    add_cylinder(bm, r1=8.6, r2=7.8, depth=4.5, segments=8, center=(0.0, 0.0, 7.6), color=c_iron)
+
+    # Vertical main kingpost timber mast + iron collars
+    add_box(bm, size=(6.2, 6.2, 52.0), center=(0.0, 1.5, 34.5), color=c_oak)
+    for zc in (16.0, 34.0, 54.0):
+        add_box(bm, size=(7.4, 7.4, 2.8), center=(0.0, 1.5, zc), color=c_iron)
+
+    # Diagonal counter-weighted backstay + heavy iron counterweight block
+    add_box(bm, size=(4.4, 4.4, 26.0), center=(0.0, 9.2, 22.0), rot_euler=(-0.48, 0.0, 0.0), color=c_wood)
+    add_box(bm, size=(12.0, 9.6, 10.5), center=(0.0, 12.2, 13.5), color=c_iron)
+    add_box(bm, size=(12.6, 10.2, 2.0), center=(0.0, 12.2, 17.2), color=c_brass)
+
+    # Sweeping forward diagonal crane jib boom (extending toward -Y Blender = +Z glTF!)
+    add_box(bm, size=(5.2, 5.2, 62.0), center=(0.0, -16.5, 48.0), rot_euler=(0.66, 0.0, 0.0), color=c_wood)
+    # Cross-brace struts connecting kingpost to jib boom
+    add_box(bm, size=(3.8, 3.8, 30.0), center=(0.0, -10.0, 56.0), rot_euler=(1.32, 0.0, 0.0), color=c_iron)
+    add_box(bm, size=(3.6, 3.6, 20.0), center=(0.0, -9.0, 32.0), rot_euler=(0.95, 0.0, 0.0), color=c_oak)
+
+    # Brass top pulley sheave at boom tip
+    add_cylinder(bm, r1=4.2, r2=4.2, depth=3.0, segments=8,
+                 center=(0.0, -35.8, 72.6), rot_euler=(0.0, math.pi / 2.0, 0.0), color=c_brass)
+
+    # Hanging hoist cable + pulley block + sculpted curved iron cargo hook
+    add_cylinder(bm, r1=0.95, r2=0.95, depth=26.0, segments=6, center=(0.0, -36.5, 58.5), color=c_rope)
+    add_box(bm, size=(4.8, 4.8, 5.8), center=(0.0, -36.5, 44.5), color=c_iron)
+    add_torus(bm, major_r=3.4, minor_r=1.05, major_seg=8, minor_seg=4,
+              center=(0.0, -36.5, 38.8), rot_euler=(0.0, math.pi / 2.0, 0.0),
+              arc_angle=math.pi * 1.45, color=c_brass)
+
+    obj = create_object_from_bmesh("HarborCrane", bm, mat)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", ground_to_zero=True, use_weighted_normal=True)
+
+
+def build_basalt_spire(mat):
+    """
+    BasaltSpire: Sculpted jagged hexagonal volcanic obsidian-basalt spire cluster
+    with glowing molten orange-gold magma veins encrusted at the base (height ~88u, base y = 0).
+    """
+    bm = bmesh.new()
+    c_obsid = hex_col(0x181414)
+    c_rock  = hex_col(0x292524)
+    c_ash   = hex_col(0x44403C)
+    c_lava  = hex_col(0xEA580C)
+    c_gold  = hex_col(0xFDE047)
+
+    # Tall central jagged hexagonal basalt spire
+    main_prof = [
+        (17.5,  0.0), (15.0, 12.0), (13.4, 28.0),
+        (10.6, 52.0), ( 7.2, 72.0), ( 2.4, 86.0), (0.3, 90.0),
+    ]
+    build_lathe(
+        bm, main_prof, segments=6, axis="Z",
+        color_fn=lambda h, k: c_lava if k == 0 else (c_obsid if k in (1, 3, 5) else (c_ash if k >= 6 else c_rock)),
+        smooth_vcol=True,
+    )
+
+    # Two flanking tilted hexagonal basalt crystal spires
+    flanks = [
+        ((-12.5,  5.5, 0.0), ( 0.10, -0.18, 0.4), 56.0, 11.2),
+        (( 13.0, -4.5, 0.0), (-0.08,  0.16, 1.1), 46.0, 10.0),
+        (( -3.5, -13.0, 0.0), ( 0.16,  0.06, 2.2), 34.0,  8.8),
+    ]
+    for pos, rot, fh, fr in flanks:
+        m = Matrix.Translation(Vector(pos)) @ Euler(rot, "XYZ").to_matrix().to_4x4()
+        prof = [(fr, 0.0), (fr * 0.85, fh * 0.35), (fr * 0.56, fh * 0.78), (fr * 0.14, fh)]
+        build_lathe(
+            bm, prof, segments=6, axis="Z", matrix=m,
+            color_fn=lambda h, k: c_lava if k == 0 else (c_obsid if k == 1 else c_rock),
+            smooth_vcol=True,
+        )
+
+    # Glowing molten magma collar veins wrapping the volcanic base
+    add_torus(bm, major_r=16.8, minor_r=1.8, major_seg=10, minor_seg=4, center=(0.0, 0.0, 4.2), color=c_lava)
+    add_torus(bm, major_r=14.0, minor_r=1.2, major_seg=8, minor_seg=4, center=(0.0, 0.0, 14.0),
+              rot_euler=(0.14, -0.12, 0.0), color=c_gold)
+
+    obj = create_object_from_bmesh("BasaltSpire", bm, mat)
+    return finalize_mesh(obj, subsurf_levels=1, uv_mode="planar_front", ground_to_zero=True, use_weighted_normal=True)
+
+
 def generate_arena_props_glb():
-    """Build and export public/models/arena_props.glb (7 sculpted arena props)."""
+    """Build and export public/models/arena_props.glb (10 sculpted arena props)."""
     clear_scene()
 
     mat_stone = make_vcolor_material("ArenaStoneMat", metallic=0.06, roughness=0.58)
@@ -1815,6 +1977,9 @@ def generate_arena_props_glb():
         build_ship_cannon(mat_wood),
         build_scifi_pylon(mat_metal),
         build_cyber_billboard(mat_metal),
+        build_harbor_lighthouse(mat_stone),
+        build_harbor_crane(mat_wood),
+        build_basalt_spire(mat_stone),
     ]
 
     for obj in props:
@@ -1841,9 +2006,11 @@ def generate_arena_props_glb():
 
 
 def main():
-    generate_headgear_glb()
+    arena_only = "--arena-only" in sys.argv
+    if not arena_only:
+        generate_headgear_glb()
     generate_arena_props_glb()
-    print("[DONE] All hero headgear & arena prop GLB assets built successfully.")
+    print("[DONE] All requested hero & arena prop GLB assets built successfully.")
 
 
 if __name__ == "__main__":

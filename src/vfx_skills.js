@@ -1408,4 +1408,116 @@ export class VfxSkills {
     if (!mini) { this.impactFrame(1); this.flash(isNova ? '#f5d0fe' : '#fed7aa', 0.22, 0.2); }
     this.shake(mini ? 'medium' : 'heavy');
   }
+
+  // =====================================================================
+  // AMP OVERDRIVE AWAKENING (radial golden-cyan dome + rising pillars + aura)
+  // =====================================================================
+  ampOverdriveBurst(f) {
+    if (!this._ensure() || !f) return;
+    this._quality();
+    const L = this.lite;
+    const x = f.x, y = f.y + 24, z = f.z, gy = Math.max(2, f.y + 2);
+
+    // 1. Radial golden-cyan shockwave dome (dual layered Fresnel shells)
+    this.sphere(x, y, z, 16, 158, 0.56, '#fbbf24', '#fef9c3', MODE.shock, 1.0);
+    if (!L) {
+      const sd2 = this.sphere(x, y, z, 12, 138, 0.48, '#22d3ee', '#ffffff', MODE.shock, 0.88);
+      if (sd2) { sd2.delay = 0.04; sd2.dur += 0.04; }
+    }
+
+    // 2. Expanding golden & cyan ground shockwave rings
+    this.ring(x, gy, z, 16, 168, 0.52, '#fbbf24', '#ffffff', 1.0);
+    const r2 = this.ring(x, gy + 2, z, 12, 144, 0.46, '#22d3ee', '#e0f2fe', 0.9);
+    if (r2) { r2.delay = 0.06; r2.dur += 0.06; }
+
+    // 3. Rising flame & lightning energy pillars around the fighter
+    const coreCol = this.column('cone', x, gy, z, 18, 46, 32, 178, 0.62, '#f59e0b', '#fef08a', MODE.fire, 0.95);
+    if (coreCol) { this._follow(coreCol, f, 0, -2, 0, null); coreCol.followYaw = false; coreCol.spin = 11; }
+
+    const nPillars = L ? 2 : 4;
+    for (let i = 0; i < nPillars; i++) {
+      const a = (i / nPillars) * TAU + Math.PI * 0.25;
+      const pr = 42;
+      const px = x + Math.cos(a) * pr, pz = z + Math.sin(a) * pr;
+      const isCyan = (i & 1) === 1;
+      const col = this.column(
+        'col', px, gy, pz,
+        6, 16, 24, 150 + (i % 2) * 24, 0.52,
+        isCyan ? '#06b6d4' : '#f59e0b',
+        isCyan ? '#e0f2fe' : '#fef08a',
+        isCyan ? MODE.tornado : MODE.fire,
+        0.92
+      );
+      if (col) { col.delay = i * 0.025; col.dur += col.delay; col.spin = isCyan ? -12 : 12; }
+    }
+
+    // 4. Vertical jagged lightning bolts cracking skyward
+    const nBolts = L ? 2 : 5;
+    for (let i = 0; i < nBolts; i++) {
+      const a = (i / nBolts) * TAU + rand(-0.2, 0.2);
+      const r = rand(24, 62), h = rand(130, 185);
+      const bx = x + Math.cos(a) * r, bz = z + Math.sin(a) * r;
+      const isCyan = (i & 1) === 0;
+      const b = this.bolt(bx, gy, bz, bx + rand(-18, 18), gy + h, bz + rand(-18, 18), 0.36, isCyan ? '#22d3ee' : '#fbbf24', '#ffffff', 3.0, 13);
+      if (b) { b.delay = i * 0.02; b.dur += b.delay; }
+    }
+
+    // 5. Center starburst flare + high-speed golden-cyan sparks + rising spiral wisps
+    this.flare(x, y + 6, z, 36, 142, 0.36, '#fbbf24', '#ffffff', 1.0);
+    this.burst(x, y, z, 26, '#fde047', 460, 0.48, 5, 1, 140, 0.04, 8, 120);
+    this.radial(x, gy + 6, z, 20, '#22d3ee', 430, 0.46, 5.5, 1, 110, 0, 0.035, 14);
+    const nOrbit = this._n(24);
+    for (let i = 0; i < nOrbit; i++) {
+      const hex = i % 3 === 0 ? '#22d3ee' : (i % 3 === 1 ? '#fde047' : '#fbbf24');
+      const idx = this.add.spawn(x, gy + rand(4, 24), z, 0, rand(110, 240), 0, rand(0.45, 0.72), rand(6, 11), 2, hex, i & 1 ? 2 : 0, 0, 0.5, 0, 1);
+      this.add.setOrbit(idx, x, z, rand(14, 34), Math.random() * TAU, rand(8, 13), rand(40, 95));
+    }
+
+    // 6. Impact frame + golden screen flash + anime speed lines + heavy shake
+    this.impactFrame(2, true);
+    this.flash('#fef08a', 0.44, 0.28);
+    this.speedLines(0.46, 0.54);
+    this.shake('heavy');
+  }
+
+  /** Continuous golden-cyan energy aura particles on an Overdrive fighter (zero alloc per frame). */
+  ampOverdriveAura(f, dt) {
+    if (!this._ensure() || !f || f.eliminated || f.state === 'dead') return;
+    this._quality();
+    const rate = this.lite ? 12 : 28;
+    f._ampAuraAcc = (f._ampAuraAcc || 0) + dt * rate;
+    let guard = 0;
+    while (f._ampAuraAcc >= 1 && guard++ < 5) {
+      f._ampAuraAcc -= 1;
+      const a = Math.random() * TAU;
+      const rad = rand(11, 26);
+      const isCyan = Math.random() < 0.38;
+      const hex = isCyan ? (Math.random() < 0.5 ? '#22d3ee' : '#7dd3fc') : (Math.random() < 0.5 ? '#fbbf24' : '#fde047');
+      const shape = isCyan ? 1 : (Math.random() < 0.35 ? 2 : 0);
+      const stretch = shape === 1 ? 0.025 : 0;
+      const idx = this.add.spawn(
+        f.x + Math.cos(a) * rad, f.y + rand(4, 34), f.z + Math.sin(a) * rad,
+        rand(-22, 22), rand(85, 165), rand(-22, 22),
+        rand(0.28, 0.48), rand(4.5, 8.5), 1.8, hex, shape, -45, 1.0, stretch, 0.95
+      );
+      if (idx >= 0 && (guard & 1) === 0) {
+        this.add.setOrbit(idx, f.x, f.z, rad, a, isCyan ? -7.5 : 7.5, -18);
+      }
+    }
+    if (!this.lite) {
+      f._ampBoltCd = (f._ampBoltCd || 0) - dt;
+      if (f._ampBoltCd <= 0) {
+        f._ampBoltCd = rand(0.24, 0.42);
+        const isCyan = Math.random() < 0.5;
+        const b = this.bolt(f.x, f.y + 18, f.z, f.x, f.y + 44, f.z, 0.14, isCyan ? '#22d3ee' : '#fbbf24', '#ffffff', 1.8, 7);
+        if (b) {
+          this._follow(b, f, rand(-8, 8), rand(10, 26), rand(-8, 8), null);
+          b.crackle = rand(18, 28);
+          b.points = 7;
+          b.rejag = 0.04;
+          this._rejag(b);
+        }
+      }
+    }
+  }
 }

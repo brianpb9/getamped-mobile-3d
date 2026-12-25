@@ -100,6 +100,14 @@
             <span id="dashModeSummary" class="bh-season-mode">4P FFA · Sky</span>
           </button>
 
+          <button id="dashMmrChip" type="button" class="bh-mmr-chip" title="Ranked Elo MMR — Klik untuk Profil &amp; Statistik">
+            <span id="dashMmrIcon" class="bh-mmr-ico" aria-hidden="true"></span>
+            <span id="dashMmrTier" class="bh-mmr-tier">BRONZE</span>
+            <span class="bh-mmr-dot" aria-hidden="true">•</span>
+            <span id="dashMmrVal" class="bh-mmr-val">1000 MMR</span>
+            <span id="dashMmrLv" class="bh-mmr-lv">Lv.1</span>
+          </button>
+
           <nav class="bh-menu-stack" aria-label="Menu Utama">
             <button id="btnPlayOnline" type="button" class="bh-menu-bar bh-menu-primary">
               <span class="bh-menu-label">ONLINE PLAY</span>
@@ -702,13 +710,17 @@
     </div>
 
     <div id="ranksModal" class="modal-backdrop hidden">
-      <div class="glass-card sheet-modal">
+      <div class="glass-card sheet-modal ranks-sheet">
         <div class="sheet-hdr">
           <div>
-            <div class="sheet-title">Leaderboard &amp; Rank</div>
-            <div class="sheet-sub">Kumpulkan Rank Points dari setiap kemenangan</div>
+            <div class="sheet-title">Leaderboard &amp; Ranked</div>
+            <div id="ranksSubTitle" class="sheet-sub">Peringkat Elo MMR Global &amp; Top Skor Arena</div>
           </div>
           <button type="button" class="close-x" data-close="ranksModal">✕</button>
+        </div>
+        <div id="ranksSortTabs" class="ranks-sort-tabs" role="tablist" aria-label="Urutkan Leaderboard">
+          <button type="button" class="ranks-sort-tab active" data-rank-sort="mmr" role="tab" aria-selected="true">TOP MMR (RANKED)</button>
+          <button type="button" class="ranks-sort-tab" data-rank-sort="points" role="tab" aria-selected="false">TOP SKOR</button>
         </div>
         <div id="ranksBody" class="list-scroll"></div>
       </div>
@@ -804,28 +816,35 @@
     <!-- Match Over Modal -->
     <div id="resultOverlay" class="modal-backdrop hidden">
       <div class="glass-card modal-box result-box">
-        <div id="resultBadge" class="result-badge">MATCH SELESAI</div>
-        <h2 id="resultTitle" class="modal-h2">KAMU JUARA!</h2>
-        <p id="resultSub" class="modal-p">Sky Colosseum</p>
-        <div id="resultRewards" class="reward-strip"></div>
-        <div class="table-wrap">
-          <table class="result-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Fighter</th>
-                <th class="tc">KO</th>
-                <th class="tc">RO</th>
-                <th class="tr">DMG</th>
-                <th class="tr">Nyawa</th>
-              </tr>
-            </thead>
-            <tbody id="resultTableBody"></tbody>
-          </table>
-        </div>
-        <div class="choice-grid-2" style="margin-top:14px;">
-          <button id="btnRematch" type="button" class="play-cta modal-cta">REMATCH!</button>
-          <button id="btnChangeFighter" type="button" class="sec-btn">DASHBOARD</button>
+        <div class="result-layout">
+          <div class="result-summary-col">
+            <div id="resultBadge" class="result-badge">MATCH SELESAI</div>
+            <h2 id="resultTitle" class="modal-h2 result-title">KAMU JUARA!</h2>
+            <p id="resultSub" class="modal-p result-sub">Sky Colosseum</p>
+            <div id="resultRewards" class="reward-strip"></div>
+            <div id="resultMmrBanner" class="result-mmr-banner hidden" aria-live="polite"></div>
+          </div>
+          <div class="result-board-col">
+            <div class="table-wrap result-table-wrap">
+              <table class="result-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Fighter</th>
+                    <th class="tc">KO</th>
+                    <th class="tc">RO</th>
+                    <th class="tr">DMG</th>
+                    <th class="tr">Nyawa</th>
+                  </tr>
+                </thead>
+                <tbody id="resultTableBody"></tbody>
+              </table>
+            </div>
+            <div class="choice-grid-2 result-actions">
+              <button id="btnRematch" type="button" class="play-cta modal-cta">REMATCH!</button>
+              <button id="btnChangeFighter" type="button" class="sec-btn">DASHBOARD</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

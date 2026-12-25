@@ -1,11 +1,171 @@
 /**
  * Brawl Amped: 3D Arena — Studio-Painted Combat Art & UI Icon Library
- * Full-bleed Wild Rift-grade painted WebP combat icons, arena art helpers,
- * and crisp inline SVG UI icons (zero emojis).
+ * Full-bleed Wild Rift-grade painted WebP combat icons with instant crisp inline SVG
+ * fallbacks (never blank), SVG Ranked Elo Tier crests, arena art helpers, and UI icons.
  */
 
-const COMBAT_ART = (name, extraCls = '') =>
-  `<img src="/art/icons/${name}.webp" class="tac-art-img${extraCls ? ' ' + extraCls : ''}" alt="" draggable="false" />`;
+const COMBAT_SVG = (body, cls = '') =>
+  `<svg viewBox="0 0 48 48" class="tac-fallback-svg${cls ? ' ' + cls : ''}" fill="none" aria-hidden="true">${body}</svg>`;
+
+/**
+ * Crisp high-contrast inline SVG fallback art for every combat button state & weapon.
+ * Rendered directly behind the full-bleed WebP art so buttons NEVER display a blank circle
+ * during first-frame decode or if an image fails to load.
+ */
+const COMBAT_FALLBACK_SVGS = Object.freeze({
+  punch: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#0f2942" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="2"/>',
+      '<path d="M15 24v-6.5a2.8 2.8 0 0 1 5.6 0V21m0-4.5a2.8 2.8 0 0 1 5.6 0V21m0-3.5a2.8 2.8 0 0 1 5.6 0v6m0-2.5a2.8 2.8 0 0 1 5.2 1.2V28a10 10 0 0 1-10 10h-3a9.5 9.5 0 0 1-9.5-9.5V25.5A2.5 2.5 0 0 1 15 24z" fill="#38bdf8" fill-opacity="0.28" stroke="#bae6fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<path d="M10 14l4 2M36 12l-3 3M24 7v4" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/>',
+    ].join('')
+  ),
+  pickup: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#063324" stroke="#4ade80" stroke-opacity="0.65" stroke-width="2"/>',
+      '<circle cx="27.5" cy="17.5" r="5.5" fill="#fde047" stroke="#fef9c3" stroke-width="1.8"/>',
+      '<path d="M27.5 10v-2.2M34.5 17.5h2.2M32.8 12.2l1.6-1.6" stroke="#fef08a" stroke-width="2" stroke-linecap="round"/>',
+      '<path d="M12.5 34.5l4.2-6.5c1.1-1.7 2.8-2.4 4.7-2.2l3.8.4c1.6.2 2.9 1.4 2.9 3 0 1.5-1.2 2.7-2.8 2.7h-4.5" stroke="#86efac" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<path d="M15.5 28.5l2.2-7.8a2.2 2.2 0 0 1 4.2 1.1l-1.2 4.6" stroke="#4ade80" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<path d="M26.8 31.8l5.6-2.4a2.2 2.2 0 0 1 2.9 1.1c.5 1.1 0 2.4-1.1 2.9l-8.4 3.8a8.5 8.5 0 0 1-5.8.4l-6.2-1.8" fill="#22c55e" fill-opacity="0.28" stroke="#bbf7d0" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>',
+    ].join('')
+  ),
+  grab: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#3a2006" stroke="#facc15" stroke-opacity="0.65" stroke-width="2"/>',
+      '<path d="M12 20c2.2-4 5.8-6 10-6h4c4.2 0 7.8 2 10 6" stroke="#fde047" stroke-width="2.6" stroke-linecap="round"/>',
+      '<path d="M13 28c2.4 4 6 6 11 6s8.6-2 11-6" stroke="#fb923c" stroke-width="2.6" stroke-linecap="round"/>',
+      '<path d="M17 19l5 5-5 5M31 19l-5 5 5 5" stroke="#fef9c3" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>',
+    ].join('')
+  ),
+  smash: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#3b1117" stroke="#f97316" stroke-opacity="0.65" stroke-width="2"/>',
+      '<path d="M24 8l3.5 9.2L37 14l-5.8 8.2L40 28l-10.2 1.2L31 39l-7-6.8L17 39l1.2-9.8L8 28l8.8-5.8L11 14l9.5 3.2L24 8z" fill="#f97316" fill-opacity="0.38" stroke="#fde047" stroke-width="2.1" stroke-linejoin="round"/>',
+      '<circle cx="24" cy="24" r="5" fill="#fef08a"/>',
+    ].join('')
+  ),
+  jump: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#2e2408" stroke="#facc15" stroke-opacity="0.6" stroke-width="2"/>',
+      '<path d="M14 23l10-10 10 10" stroke="#fef08a" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<path d="M16 33l8-8 8 8" stroke="#facc15" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<path d="M24 14v22" stroke="#fde047" stroke-opacity="0.65" stroke-width="2.2" stroke-linecap="round"/>',
+    ].join('')
+  ),
+  roll: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#0d2a1f" stroke="#4ade80" stroke-opacity="0.6" stroke-width="2"/>',
+      '<path d="M33 24a9 9 0 1 1-3-6.7L34 21" stroke="#86efac" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<path d="M34 14v7h-7" stroke="#fef08a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<path d="M9 18h5M8 24h4M10 30h5" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/>',
+    ].join('')
+  ),
+  bottle: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#092d1e" stroke="#4ade80" stroke-opacity="0.65" stroke-width="2"/>',
+      '<rect x="20.5" y="9" width="7" height="4.5" rx="1.4" fill="#fde047" stroke="#fef9c3" stroke-width="1.4"/>',
+      '<path d="M21 13.5h6v4l5.5 6.8a5 5 0 0 1 1.1 3.1v5.1A4.5 4.5 0 0 1 29.1 37H18.9a4.5 4.5 0 0 1-4.5-4.5v-5.1a5 5 0 0 1 1.1-3.1l5.5-6.8v-4z" fill="#22c55e" fill-opacity="0.38" stroke="#bbf7d0" stroke-width="2.2" stroke-linejoin="round"/>',
+      '<path d="M24 22.5v8M20 26.5h8" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>',
+    ].join('')
+  ),
+  bottle_throw: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#1b263b" stroke="#7dd3fc" stroke-opacity="0.65" stroke-width="2"/>',
+      '<path d="M29 12l7 7-13 13a4.8 4.8 0 0 1-6.8 0l-1.2-1.2a4.8 4.8 0 0 1 0-6.8L29 12z" fill="#38bdf8" fill-opacity="0.3" stroke="#e0f2fe" stroke-width="2.2" stroke-linejoin="round"/>',
+      '<path d="M10 14c4-3 9-3 13 0M11 35l5-3" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/>',
+    ].join('')
+  ),
+  throw: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#1e293b" stroke="#facc15" stroke-opacity="0.65" stroke-width="2"/>',
+      '<path d="M12 32c3-10 10-16 21-17" stroke="#fde047" stroke-width="2.8" stroke-linecap="round"/>',
+      '<path d="M27 10l8 5-6 7" stroke="#fef9c3" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<circle cx="13" cy="32" r="3.2" fill="#38bdf8"/>',
+    ].join('')
+  ),
+  bat: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#2b1e10" stroke="#f59e0b" stroke-opacity="0.6" stroke-width="2"/>',
+      '<path d="M33 11c2 2 2.4 5.2.8 7.2L19.5 32.5l-4-4L29.8 14.2c1.4-1.6 1.6-2.4 3.2-3.2z" fill="#f59e0b" fill-opacity="0.45" stroke="#fef08a" stroke-width="2.2" stroke-linejoin="round"/>',
+      '<path d="M15.5 28.5l-4.2 4.2M13.5 34.5l-2-2" stroke="#fde68a" stroke-width="2.8" stroke-linecap="round"/>',
+    ].join('')
+  ),
+  hammer: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#2c1610" stroke="#fb923c" stroke-opacity="0.65" stroke-width="2"/>',
+      '<rect x="17" y="10" width="18" height="10" rx="2.5" transform="rotate(35 26 15)" fill="#fb923c" fill-opacity="0.48" stroke="#fef08a" stroke-width="2.2"/>',
+      '<path d="M24 22L12 36" stroke="#fde68a" stroke-width="3.6" stroke-linecap="round"/>',
+    ].join('')
+  ),
+  pistol: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#0f2338" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="2"/>',
+      '<path d="M12 18h22v7H23l-3 10h-5l2-10h-5v-7z" fill="#38bdf8" fill-opacity="0.38" stroke="#e0f2fe" stroke-width="2.2" stroke-linejoin="round"/>',
+      '<path d="M36 21h4M37 16l3-2M37 26l3 2" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/>',
+    ].join('')
+  ),
+  bomb: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#2d1212" stroke="#ef4444" stroke-opacity="0.65" stroke-width="2"/>',
+      '<circle cx="22" cy="27" r="9.5" fill="#1e293b" stroke="#fca5a5" stroke-width="2.2"/>',
+      '<path d="M27 19l3-3c1.8-1.8 4-1.8 5.5-.5" stroke="#fde047" stroke-width="2.4" stroke-linecap="round"/>',
+      '<circle cx="36" cy="15" r="2.6" fill="#fef08a"/>',
+    ].join('')
+  ),
+  iceOrb: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#0b2840" stroke="#38bdf8" stroke-opacity="0.75" stroke-width="2"/>',
+      '<circle cx="24" cy="24" r="11" fill="#0ea5e9" fill-opacity="0.35" stroke="#bae6fd" stroke-width="2.2"/>',
+      '<path d="M24 13v22M13 24h22M16.2 16.2l15.6 15.6M31.8 16.2L16.2 31.8" stroke="#e0f2fe" stroke-width="2" stroke-linecap="round"/>',
+      '<circle cx="24" cy="24" r="3.2" fill="#ffffff"/>',
+    ].join('')
+  ),
+  rocket: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#32140c" stroke="#f97316" stroke-opacity="0.65" stroke-width="2"/>',
+      '<path d="M35 13c-5 0-10.5 2.5-14 6l-5 5 9 9 5-5c3.5-3.5 6-9 6-14l-1-1z" fill="#f97316" fill-opacity="0.45" stroke="#fef08a" stroke-width="2.1" stroke-linejoin="round"/>',
+      '<circle cx="27" cy="21" r="2.6" fill="#e0f2fe"/>',
+      '<path d="M12 36l4-4" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>',
+    ].join('')
+  ),
+  shield: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#0f2544" stroke="#60a5fa" stroke-opacity="0.7" stroke-width="2"/>',
+      '<path d="M24 9l12 4.5v9.8c0 7.4-5 13-12 15.7-7-2.7-12-8.3-12-15.7v-9.8L24 9z" fill="#2563eb" fill-opacity="0.42" stroke="#bfdbfe" stroke-width="2.2" stroke-linejoin="round"/>',
+      '<path d="M24 16l2.1 4.4 4.8.7-3.5 3.4.8 4.8-4.2-2.2-4.2 2.2.8-4.8-3.5-3.4 4.8-.7L24 16z" fill="#fef08a"/>',
+    ].join('')
+  ),
+  mjolnir: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#102542" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="2"/>',
+      '<rect x="13" y="11" width="22" height="12" rx="2.5" fill="#64748b" stroke="#e0f2fe" stroke-width="2.2"/>',
+      '<path d="M24 23v14" stroke="#fde047" stroke-width="3.6" stroke-linecap="round"/>',
+      '<path d="M10 14l4 3-3 3M38 14l-4 3 3 3" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+    ].join('')
+  ),
+  skill: COMBAT_SVG(
+    [
+      '<circle cx="24" cy="24" r="20" fill="#132240" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="2"/>',
+      '<path d="M26 8L12 26h10l-2 14 16-20H26l0-12z" fill="#38bdf8" fill-opacity="0.4" stroke="#fef08a" stroke-width="2.2" stroke-linejoin="round"/>',
+    ].join('')
+  ),
+});
+
+const COMBAT_ART_NAMES = new Set();
+
+const COMBAT_ART = (name, extraCls = '', fallbackKey = name) => {
+  COMBAT_ART_NAMES.add(name);
+  const fb =
+    COMBAT_FALLBACK_SVGS[fallbackKey] ||
+    (String(fallbackKey).startsWith('skill_') ? COMBAT_FALLBACK_SVGS.skill : COMBAT_FALLBACK_SVGS.punch);
+  return (
+    `<span class="tac-art-wrap${extraCls ? ' ' + extraCls : ''}">` +
+      fb +
+      `<img src="/art/icons/${name}.webp" class="tac-art-img${extraCls ? ' ' + extraCls : ''}" alt="" draggable="false" decoding="sync" onerror="this.style.display='none'" />` +
+    `</span>`
+  );
+};
 
 const UI_SVG = (body) =>
   `<svg viewBox="0 0 24 24" width="1em" height="1em" class="ui-ico" style="display:inline-block;vertical-align:-0.16em;flex-shrink:0" fill="none" aria-hidden="true">${body}</svg>`;
@@ -74,41 +234,158 @@ export const ARENA_ART_URLS = Object.freeze({
 
 /**
  * Dynamic full-bleed painted combat HUD icons for tactical battle buttons.
+ * Every entry includes a layered inline SVG fallback underneath the WebP image.
  */
 export const COMBAT_ICONS = Object.freeze({
-  fist: COMBAT_ART('punch'),
-  pickup: COMBAT_ART('pickup'),
-  grab: COMBAT_ART('grab'),
-  bottleFull: COMBAT_ART('bottle'),
-  bottleEmpty: COMBAT_ART('bottle_throw'),
-  bat: COMBAT_ART('bat'),
-  hammer: COMBAT_ART('hammer'),
-  pistol: COMBAT_ART('pistol'),
-  bomb: COMBAT_ART('bomb'),
-  rocket: COMBAT_ART('rocket'),
-  mjolnir: COMBAT_ART('mjolnir'),
-  counter: COMBAT_ART('punch', 'tac-art-counter'),
-  smash: COMBAT_ART('smash'),
-  jump: COMBAT_ART('jump'),
-  roll: COMBAT_ART('roll'),
-  shield: COMBAT_ART('shield'),
-  skill_blaze: COMBAT_ART('skill_blaze'),
-  skill_katana: COMBAT_ART('skill_katana'),
-  skill_cannon: COMBAT_ART('skill_cannon'),
-  skill_wings: COMBAT_ART('skill_wings'),
-  skill_frost: COMBAT_ART('skill_frost'),
-  skill_giant: COMBAT_ART('skill_giant'),
-  skill_shadow: COMBAT_ART('skill_shadow'),
-  skill_dragon: COMBAT_ART('skill_dragon'),
-  skill_chidori: COMBAT_ART('skill_chidori'),
-  skill_rasengan: COMBAT_ART('skill_rasengan'),
-  skill_bunshin: COMBAT_ART('skill_bunshin'),
-  skill_repulsor: COMBAT_ART('skill_repulsor'),
-  skill_batarang: COMBAT_ART('skill_batarang'),
-  skill_heatvision: COMBAT_ART('skill_heatvision'),
-  skill_scythe: COMBAT_ART('skill_scythe'),
-  skill_boots: COMBAT_ART('skill_boots'),
+  fist: COMBAT_ART('punch', '', 'punch'),
+  punch: COMBAT_ART('punch', '', 'punch'),
+  pickup: COMBAT_ART('pickup', 'tac-art-pickup', 'pickup'),
+  grab: COMBAT_ART('grab', '', 'grab'),
+  throw: COMBAT_ART('bottle_throw', '', 'throw'),
+  bottleFull: COMBAT_ART('bottle', '', 'bottle'),
+  bottleEmpty: COMBAT_ART('bottle_throw', '', 'bottle_throw'),
+  bat: COMBAT_ART('bat', '', 'bat'),
+  hammer: COMBAT_ART('hammer', '', 'hammer'),
+  pistol: COMBAT_ART('pistol', '', 'pistol'),
+  bomb: COMBAT_ART('bomb', '', 'bomb'),
+  iceOrb: COMBAT_ART('skill_frost', 'tac-art-ice', 'iceOrb'),
+  rocket: COMBAT_ART('rocket', '', 'rocket'),
+  mjolnir: COMBAT_ART('mjolnir', '', 'mjolnir'),
+  counter: COMBAT_ART('punch', 'tac-art-counter', 'punch'),
+  smash: COMBAT_ART('smash', '', 'smash'),
+  jump: COMBAT_ART('jump', '', 'jump'),
+  roll: COMBAT_ART('roll', '', 'roll'),
+  shield: COMBAT_ART('shield', '', 'shield'),
+  skill_blaze: COMBAT_ART('skill_blaze', '', 'skill'),
+  skill_katana: COMBAT_ART('skill_katana', '', 'skill'),
+  skill_cannon: COMBAT_ART('skill_cannon', '', 'skill'),
+  skill_wings: COMBAT_ART('skill_wings', '', 'skill'),
+  skill_frost: COMBAT_ART('skill_frost', '', 'iceOrb'),
+  skill_giant: COMBAT_ART('skill_giant', '', 'hammer'),
+  skill_shadow: COMBAT_ART('skill_shadow', '', 'skill'),
+  skill_dragon: COMBAT_ART('skill_dragon', '', 'skill'),
+  skill_chidori: COMBAT_ART('skill_chidori', '', 'skill'),
+  skill_rasengan: COMBAT_ART('skill_rasengan', '', 'skill'),
+  skill_bunshin: COMBAT_ART('skill_bunshin', '', 'skill'),
+  skill_repulsor: COMBAT_ART('skill_repulsor', '', 'pistol'),
+  skill_batarang: COMBAT_ART('skill_batarang', '', 'throw'),
+  skill_heatvision: COMBAT_ART('skill_heatvision', '', 'skill'),
+  skill_scythe: COMBAT_ART('skill_scythe', '', 'skill'),
+  skill_boots: COMBAT_ART('skill_boots', '', 'roll'),
 });
+
+// Preload all combat WebP icons into memory & hide any broken <img> cleanly
+const _preloadedCombatImgs = [];
+export function preloadCombatIcons() {
+  if (typeof Image === 'undefined' || _preloadedCombatImgs.length > 0) return;
+  for (const name of COMBAT_ART_NAMES) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = `/art/icons/${name}.webp`;
+    _preloadedCombatImgs.push(img);
+  }
+}
+
+if (typeof document !== 'undefined') {
+  // Capture-phase fallback in case inline onerror is ever blocked by strict CSP
+  document.addEventListener(
+    'error',
+    (ev) => {
+      const target = ev?.target;
+      if (target && target.tagName === 'IMG' && target.classList?.contains('tac-art-img')) {
+        target.style.display = 'none';
+      }
+    },
+    true
+  );
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', preloadCombatIcons, { once: true });
+  } else {
+    preloadCombatIcons();
+  }
+}
+
+/**
+ * Crisp SVG Ranked Elo Tier Crests (Bronze / Silver / Gold / Platinum / Diamond / Legend).
+ */
+const TIER_CREST_BODIES = Object.freeze({
+  bronze:
+    '<path d="M12 2.2l7.6 3.2v6.2c0 5-3.2 8.7-7.6 10.4-4.4-1.7-7.6-5.4-7.6-10.4V5.4L12 2.2z" fill="#92400e" stroke="#f59e0b" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<path d="M12 4.4l5.4 2.3v4.7c0 3.7-2.2 6.4-5.4 7.8-3.2-1.4-5.4-4.1-5.4-7.8V6.7L12 4.4z" fill="#b45309"/>' +
+    '<path d="M8.6 10.6L12 13.8l3.4-3.2M9.6 14.3L12 16.5l2.4-2.2" stroke="#fed7aa" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>',
+
+  silver:
+    '<path d="M12 2l8 3.2v6.4c0 5.1-3.4 8.9-8 10.6-4.6-1.7-8-5.5-8-10.6V5.2L12 2z" fill="#475569" stroke="#e2e8f0" stroke-width="1.55" stroke-linejoin="round"/>' +
+    '<path d="M12 4.3l5.7 2.3v4.8c0 3.8-2.4 6.6-5.7 8-3.3-1.4-5.7-4.2-5.7-8V6.6L12 4.3z" fill="#94a3b8"/>' +
+    '<path d="M12 4.3v15.1" stroke="#f8fafc" stroke-opacity="0.45" stroke-width="1"/>' +
+    '<polygon points="12,7.2 13.5,10.3 16.8,10.8 14.4,13.1 15,16.4 12,14.8 9,16.4 9.6,13.1 7.2,10.8 10.5,10.3" fill="#f8fafc" stroke="#334155" stroke-width="0.6" stroke-linejoin="round"/>',
+
+  gold:
+    '<path d="M12 1.8l8.2 3.3v6.5c0 5.3-3.5 9.1-8.2 10.8-4.7-1.7-8.2-5.5-8.2-10.8V5.1L12 1.8z" fill="#b45309" stroke="#fef08a" stroke-width="1.55" stroke-linejoin="round"/>' +
+    '<path d="M12 4l5.8 2.4v5c0 3.9-2.4 6.7-5.8 8.2-3.4-1.5-5.8-4.3-5.8-8.2v-5L12 4z" fill="#f59e0b"/>' +
+    '<path d="M7.6 14.8l-.6-5.2 2.8 2.2L12 7.8l2.2 4 2.8-2.2-.6 5.2H7.6z" fill="#fef9c3" stroke="#92400e" stroke-width="0.7" stroke-linejoin="round"/>',
+
+  platinum:
+    '<path d="M4.2 7.2L12 2l7.8 5.2-1.2 6.8c-.7 3.8-3 6.8-6.6 8.3-3.6-1.5-5.9-4.5-6.6-8.3L4.2 7.2z" fill="#0e7490" stroke="#a5f3fc" stroke-width="1.55" stroke-linejoin="round"/>' +
+    '<polygon points="12,4.4 17.6,8.2 16.4,14.2 12,19.4 7.6,14.2 6.4,8.2" fill="#22d3ee"/>' +
+    '<polygon points="12,6.8 15.2,11.6 12,16.8 8.8,11.6" fill="#ecfeff" stroke="#0891b2" stroke-width="0.7"/>' +
+    '<path d="M2.2 9.2l2.4 1.6M21.8 9.2l-2.4 1.6" stroke="#67e8f9" stroke-width="1.6" stroke-linecap="round"/>',
+
+  diamond:
+    '<polygon points="7,3 17,3 21.8,9.2 12,21.6 2.2,9.2" fill="#1d4ed8" stroke="#bfdbfe" stroke-width="1.55" stroke-linejoin="round"/>' +
+    '<polygon points="7.5,3.8 16.5,3.8 14.8,9.2 9.2,9.2" fill="#93c5fd"/>' +
+    '<polygon points="9.2,9.2 14.8,9.2 12,20.4" fill="#60a5fa"/>' +
+    '<polygon points="7.5,3.8 9.2,9.2 3.4,9.2" fill="#e0f2fe" fill-opacity="0.85"/>' +
+    '<polygon points="16.5,3.8 20.6,9.2 14.8,9.2" fill="#818cf8" fill-opacity="0.75"/>' +
+    '<path d="M12 6.4l1.1 2.4 2.4 1.1-2.4 1.1-1.1 2.4-1.1-2.4-2.4-1.1 2.4-1.1L12 6.4z" fill="#ffffff"/>',
+
+  legend:
+    '<path d="M2.4 8.2l3.8-1.8 1.4 3.4L12 2.2l4.4 7.6 1.4-3.4 3.8 1.8-2.2 6.8c-1.1 3.4-3.6 5.8-7.4 7.2-3.8-1.4-6.3-3.8-7.4-7.2L2.4 8.2z" fill="#991b1b" stroke="#fde047" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<path d="M12 4.8l5 6.4-1.3 4.4c-.7 2.2-2 3.6-3.7 4.5-1.7-.9-3-2.3-3.7-4.5L7 11.2l5-6.4z" fill="#ef4444" stroke="#fef08a" stroke-width="0.9" stroke-linejoin="round"/>' +
+    '<polygon points="12,8.4 14.8,12.5 12,17 9.2,12.5" fill="#fef08a" stroke="#ffffff" stroke-width="0.7"/>' +
+    '<circle cx="12" cy="2.6" r="1.3" fill="#fef9c3"/>',
+});
+
+export const RANK_TIER_BADGES = Object.freeze({
+  bronze: TIER_CREST_BODIES.bronze,
+  silver: TIER_CREST_BODIES.silver,
+  gold: TIER_CREST_BODIES.gold,
+  platinum: TIER_CREST_BODIES.platinum,
+  diamond: TIER_CREST_BODIES.diamond,
+  legend: TIER_CREST_BODIES.legend,
+});
+
+function resolveTierKey(tierOrMmr) {
+  if (typeof tierOrMmr === 'number' && Number.isFinite(tierOrMmr)) {
+    if (tierOrMmr >= 2200) return 'legend';
+    if (tierOrMmr >= 1800) return 'diamond';
+    if (tierOrMmr >= 1500) return 'platinum';
+    if (tierOrMmr >= 1250) return 'gold';
+    if (tierOrMmr >= 1050) return 'silver';
+    return 'bronze';
+  }
+  const s = String(tierOrMmr || 'bronze').trim().toLowerCase();
+  if (s.includes('legend') || s.includes('grandmaster')) return 'legend';
+  if (s.includes('diamond')) return 'diamond';
+  if (s.includes('plat')) return 'platinum';
+  if (s.includes('gold')) return 'gold';
+  if (s.includes('silver')) return 'silver';
+  return 'bronze';
+}
+
+/**
+ * Returns a crisp inline SVG Ranked Tier Crest badge for a tier name or numeric MMR.
+ * @param {string | number} tierOrMmr
+ * @param {number} [size=18]
+ * @param {string} [extraCls='']
+ * @returns {string}
+ */
+export function getRankTierBadgeSvg(tierOrMmr, size = 18, extraCls = '') {
+  const key = resolveTierKey(tierOrMmr);
+  const body = TIER_CREST_BODIES[key] || TIER_CREST_BODIES.bronze;
+  const px = Math.max(10, Math.round(Number(size) || 18));
+  return `<svg viewBox="0 0 24 24" width="${px}" height="${px}" class="mmr-tier-svg tier-${key}${extraCls ? ' ' + extraCls : ''}" style="display:inline-block;vertical-align:-0.18em;flex-shrink:0" fill="none" aria-hidden="true">${body}</svg>`;
+}
 
 /**
  * Crisp studio-grade UI icons replacing raw emojis across Shop, Profile,
@@ -406,6 +683,8 @@ const WEAPON_ICON_MAP = Object.freeze({
   bottle_empty: COMBAT_ICONS.bottleEmpty,
   emptyBottle: COMBAT_ICONS.bottleEmpty,
   empty_bottle: COMBAT_ICONS.bottleEmpty,
+  throw: COMBAT_ICONS.throw,
+  thrownWeapon: COMBAT_ICONS.throw,
   bat: COMBAT_ICONS.bat,
   baseballBat: COMBAT_ICONS.bat,
   hammer: COMBAT_ICONS.hammer,
@@ -414,6 +693,11 @@ const WEAPON_ICON_MAP = Object.freeze({
   blaster: COMBAT_ICONS.pistol,
   gun: COMBAT_ICONS.pistol,
   bomb: COMBAT_ICONS.bomb,
+  iceOrb: COMBAT_ICONS.iceOrb,
+  iceorb: COMBAT_ICONS.iceOrb,
+  ice_orb: COMBAT_ICONS.iceOrb,
+  frostOrb: COMBAT_ICONS.iceOrb,
+  frost_orb: COMBAT_ICONS.iceOrb,
   rocket: COMBAT_ICONS.rocket,
   bazooka: COMBAT_ICONS.rocket,
   launcher: COMBAT_ICONS.rocket,
@@ -462,7 +746,8 @@ const SKILL_ICON_MAP = Object.freeze({
 });
 
 /**
- * Returns the painted combat icon markup for the dynamic PUNCH button based on live combat state.
+ * Returns the painted combat icon markup (with instant inline SVG fallback) for the dynamic
+ * PUNCH button based on live combat state.
  * Priority: nearby item pickup -> held weapon -> Just Guard counter window -> default martial fist.
  *
  * @param {{ nearItem?: boolean, weaponType?: string | null, counterReady?: boolean }} [state]
@@ -542,4 +827,3 @@ export function getSkinArtUrl(skinId) {
   const raw = String(skinId || 'crimson').trim().toLowerCase().replace(/^skin_/, '');
   return SKIN_ART_URLS[raw] || SKIN_ART_URLS.crimson;
 }
-
