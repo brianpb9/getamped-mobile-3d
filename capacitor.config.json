@@ -1,0 +1,36 @@
+{
+  "appId": "id.brawlamped.arena",
+  "appName": "Brawl Amped",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "backgroundColor": "#0b1528",
+  "loggingBehavior": "debug",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false,
+    "allowNavigation": [
+      "getamped-mobile-3d-816019241839.asia-southeast1.run.app"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#0b1528",
+    "buildOptions": {
+      "releaseType": "AAB"
+    }
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "backgroundColor": "#0b1528",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false
+    },
+    "ScreenOrientation": {
+      "orientation": "landscape"
+    }
+  },
+  "orientation": "landscape"
+}

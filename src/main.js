@@ -1,5 +1,6 @@
 import './style.css';
 import { Scene3D } from './scene3d.js';
+import { VfxSkills } from './vfx_skills.js';
 import { AudioEngine, haptics } from './audio.js';
 import { STAGES } from './arenas.js';
 import { ANIME_SKINS } from './skins.js';
@@ -72,6 +73,7 @@ const stageContainer = document.getElementById('stageContainer');
 const hudCanvas = document.getElementById('hudCanvas');
 const uiCtx = hudCanvas.getContext('2d');
 const scene3d = new Scene3D(stageContainer);
+const vfx = new VfxSkills(scene3d);
 
 let canvasW = 390, canvasH = 844, dpr = 1;
 function resizeAll() {
@@ -108,6 +110,7 @@ const Game = {
   fighters: [], clones: [], vortices: [], items: [], projectiles: [], particles: [], popups: [], killFeed: [],
   itemSpawnTimer: 4.5, comboDisplay: { count: 0, dmg: 0, timer: 0, moveName: '', rank: '' }, lockedTargetId: null
 };
+vfx.attach({ cam: Cam, game: Game, config: Config });
 
 let dramaticOverlayTimeoutId = null;
 let tutMoveAccum = 0;
@@ -495,6 +498,7 @@ function tryPickupOrThrow(f, allowPickup = true, allowThrow = true) {
     const w = f.weapon; f.weapon = null;
     if (f.isPlayer) applyAutoAim(f, 340);
     AudioEngine.swing();
+    itemAudio(w.type === 'bottle' ? 'emptyBottle' : w.type);
     const fx = Math.sin(f.facing), fz = Math.cos(f.facing);
     const isBottle = w.type === 'emptyBottle' || w.type === 'bottle';
     const isBomb = w.type === 'bomb' || w.type === 'iceOrb';
@@ -536,6 +540,36 @@ const comboWidgetEl = document.getElementById('comboRankWidget'), comboBadgeEl =
 const comboHitCountEl = document.getElementById('comboHitCount'), comboMoveLblEl = document.getElementById('comboMoveLbl');
 const comboDmgTxtEl = document.getElementById('comboDmgTxt'), comboTimerFillEl = document.getElementById('comboTimerFill');
 let flashTimerId = null, bannerTimerId = null;
+
+// Skill VFX helpers: map the attacker's current move to a hit-spark family (lookup table, no per-hit allocations)
+const VFX_HIT_TYPES = {
+  special_katana: 'blade', special_scythe: 'blade', special_shadow: 'blade',
+  batLight: 'blunt', batHeavy: 'blunt', hammerLight: 'blunt', hammerHeavy: 'blunt', special_giant: 'blunt',
+  suplex: 'blunt', chargeSmash: 'blunt', airGroundPound: 'blunt', airHeavy: 'blunt',
+  special_chidori: 'electric', mjolnirLight: 'electric', mjolnirHeavy: 'electric',
+  special_blaze: 'fire', special_heatvision: 'fire', special_boots: 'fire',
+  special_frost: 'ice',
+  special_dragon: 'energy', special_repulsor: 'energy', special_cannon: 'energy', special_rasengan: 'energy', special_wings: 'energy', airRecovery: 'energy',
+  special_batarang: 'metal', shieldThrow: 'metal'
+};
+const VFX_COLOR_HIT_TYPES = { '#fbbf24': 'metal', '#38bdf8': 'metal', '#bae6fd': 'glass', '#f97316': 'fire', '#ef4444': 'fire', '#c084fc': 'energy', '#a855f7': 'electric', '#06b6d4': 'energy', '#67e8f9': 'ice' };
+function vfxHitType(attacker, color) {
+  const t = attacker && attacker.attackType;
+  if (t && VFX_HIT_TYPES[t]) return VFX_HIT_TYPES[t];
+  if (!t && VFX_COLOR_HIT_TYPES[color]) return VFX_COLOR_HIT_TYPES[color]; // projectile hits (owner no longer attacking)
+  return 'fist';
+}
+// Defensive optional skill audio (AudioEngine.skillVoice / skillSfx are owned by the audio module)
+function skillAudio(fnName, id) {
+  try { AudioEngine[fnName]?.(id); } catch (_) {}
+}
+// Defensive item signature SFX; {fallback:false} because the generic synth (swing/explosion/shatter) also plays
+const ITEM_SFX_TYPES = { pistol: 1, bat: 1, hammer: 1, bomb: 1, iceOrb: 1, emptyBottle: 1 };
+const ITEM_SFX_OPTS = { fallback: false };
+function itemAudio(type) {
+  if (!ITEM_SFX_TYPES[type]) return;
+  try { AudioEngine.itemSfx?.(type, ITEM_SFX_OPTS); } catch (_) {}
+}
 
 function triggerImpactFlash(variant = 'flash-gold') {
   if (!impactFlashEl) return;
@@ -775,6 +809,7 @@ function spawnShadowClones(f) {
     };
     Game.clones.push(clone);
     scene3d.spawnSmokeBurst?.(cx, clone.y + 20, cz, '#f8fafc', 1.05);
+    vfx.smokePuff(cx, clone.y + 20, cz, 0.9);
     spawnParticles(cx, clone.y + 20, cz, '#fef08a', 10, 150, 7, 0.35, 80);
   }
 }
@@ -789,6 +824,7 @@ function damageClonesInRadius(attacker, cx, cy, cz, rad, dmg) {
       scene3d.spawnImpactStarburst?.(c.x, c.y + 22, c.z, '#fef08a', 0.72);
       if (c.hp <= 0) {
         scene3d.spawnSmokeBurst?.(c.x, c.y + 20, c.z, '#fef08a', 0.95);
+        vfx.smokePuff(c.x, c.y + 20, c.z, 0.7);
         spawnPopup(c.x, c.y + 56, c.z, 'POOF!', '#fef08a', 0.95);
         Game.clones.splice(i, 1);
       }
@@ -803,6 +839,7 @@ function detonateRasengan(f) {
   f.vx *= 0.15; f.vz *= 0.15;
   const bx = f.x + fx * 34, by = f.y + 24, bz = f.z + fz * 34;
   scene3d.spawnSpecialVfx?.('rasengan', bx, by, bz, f.facing, '#06b6d4');
+  vfx.rasenganBurst(f, bx, by, bz);
   const gy = getGroundHeightAt(bx, bz, f.y + 24);
   if (gy > -500) scene3d.spawnGroundCrack?.(bx, gy, bz, '#06b6d4', 1.25);
   spawnRingBurst(bx, by, bz, '#67e8f9', 112);
@@ -885,7 +922,7 @@ function startAttack(f, kind, chargeRatio = 0, forceGrounded = false) {
       f.state = 'attack';
       f.attackType = isH ? (kind === 'heavy' ? 'hammerHeavy' : 'hammerLight') : (kind === 'heavy' ? 'batHeavy' : 'batLight');
       f.attackDur = (kind === 'heavy') ? (isH ? 0.48 : 0.44) : (isH ? 0.34 : 0.30);
-      f.stateTimer = f.attackDur; f.attackHitDone = false; f.dashing = false; AudioEngine.swing(); return;
+      f.stateTimer = f.attackDur; f.attackHitDone = false; f.dashing = false; AudioEngine.swing(); itemAudio(f.weapon.type); return;
     }
   }
 
@@ -946,6 +983,7 @@ function startAttack(f, kind, chargeRatio = 0, forceGrounded = false) {
       f.attackDur = 0.44; f.stateTimer = 0.44; f.invuln = Math.max(f.invuln, 0.32);
       scene3d.spawnAfterimage?.(f, '#a78bfa');
       scene3d.spawnSpecialVfx?.('shadow', f.x, f.y + 18, f.z, f.facing, '#a78bfa');
+      vfx.shadowBlink(f.x, f.y, f.z);
       const blinkTarget = findLockTarget(f, 270);
       if (blinkTarget) {
         const bfx = Math.sin(blinkTarget.facing), bfz = Math.cos(blinkTarget.facing);
@@ -1033,6 +1071,9 @@ function startAttack(f, kind, chargeRatio = 0, forceGrounded = false) {
       scene3d.spawnSpecialVfx?.('boots', f.x, f.y, f.z, f.facing, '#f59e0b');
       spawnParticles(f.x, f.y + 16, f.z, '#f59e0b', 16, 220, 7, 0.36, 80);
     }
+    vfx.skillStart(f, aid);
+    skillAudio('skillVoice', aid);
+    skillAudio('skillSfx', aid);
     if (Game.isOnline && mp.inRoom && f.isPlayer) {
       mp.sendEvent({ type: 'special_vfx', kind: aid, x: f.x, y: f.y, z: f.z, facing: f.facing });
     }
@@ -1101,6 +1142,7 @@ function startAttack(f, kind, chargeRatio = 0, forceGrounded = false) {
         f.vy = 540; f.vx = fx * 225; f.vz = fz * 225;
         AudioEngine.playRecovery?.();
         scene3d.spawnSpecialVfx?.('recovery', f.x, f.y, f.z, f.facing, '#38bdf8');
+        vfx.skillStart(f, 'recovery');
         scene3d.spawnAfterimage?.(f, '#fde047');
         spawnRingBurst(f.x, f.y + 12, f.z, '#38bdf8', 72);
         spawnParticles(f.x, f.y + 16, f.z, '#fde047', 16, 195, 7, 0.42, -90);
@@ -1170,7 +1212,7 @@ function fireBeamPistol(f) {
   if (f.isPlayer) applyAutoAim(f, 320);
   f.state = 'attack'; f.attackType = 'pistol'; f.attackDur = 0.25; f.stateTimer = 0.25; f.attackHitDone = true;
   f.weapon.ammo--; if (f.weapon.ammo <= 0) f.weapon = null;
-  AudioEngine.special(); const fx = Math.sin(f.facing), fz = Math.cos(f.facing);
+  AudioEngine.special(); itemAudio('pistol'); const fx = Math.sin(f.facing), fz = Math.cos(f.facing);
   Game.projectiles.push({ kind: 'laser', owner: f, x: f.x + fx*26, y: f.y + 30, z: f.z + fz*26, vx: fx*640, vy: 0, vz: fz*640, radius: 15, life: 1.0, color: '#22d3ee' });
 }
 
@@ -1233,6 +1275,8 @@ function applyHit3D(attacker, target, rawDmg, kbX, kbZ, kbY, isHeavy, color = '#
       if (target.isPlayer) haptics.hitHeavy();
       triggerImpactFlash('flash-cyan');
       scene3d.spawnImpactStarburst?.(target.x, target.y + 28, target.z, '#fde047', 1.35);
+      vfx.hitSpark(target.x, target.y + 28, target.z, 'metal', true, -kbX, -kbZ, '#fde047');
+      vfx.flash('#fef9c3', 0.2, 0.16); vfx.shake('medium');
       spawnRingBurst(target.x, target.y + 28, target.z, '#fde047', 68);
       spawnParticles(target.x, target.y + 28, target.z, '#fde047', 16, 220, 7, 0.35, 100);
       spawnPopup(target.x, target.y + 64, target.z, 'JUST GUARD!', '#fde047', 1.28);
@@ -1245,6 +1289,8 @@ function applyHit3D(attacker, target, rawDmg, kbX, kbZ, kbY, isHeavy, color = '#
       if (target.isPlayer) haptics.hurt();
       triggerImpactFlash('flash-break');
       scene3d.spawnShockwaveDome?.(target.x, target.y + 26, target.z, '#ef4444', 92);
+      vfx.hitSpark(target.x, target.y + 26, target.z, 'glass', true, kbX, kbZ, '#ef4444');
+      vfx.impactFrame(1); vfx.shake('heavy', kbX, kbZ);
       spawnRingBurst(target.x, target.y + 26, target.z, '#ef4444', 76);
       spawnPopup(target.x, target.y + 72, target.z, 'GUARD BREAK!', '#ef4444', 1.3);
       Cam.shake = Math.max(Cam.shake, 11); Game.hitstop = Math.max(Game.hitstop, 0.072);
@@ -1340,6 +1386,10 @@ function applyHit3D(attacker, target, rawDmg, kbX, kbZ, kbY, isHeavy, color = '#
     spawnRingBurst(target.x, target.y + 26, target.z, color, 66);
     spawnParticles(target.x, target.y + 26, target.z, color, 15, 250, 8, 0.42, 360);
     spawnPopup(target.x, target.y + 58, target.z, `-${finalDmg}!`, dmgTier.smoke ? dmgTier.color : '#facc15', 1.25);
+    const bigHit = guardBreaker || finalDmg >= 24;
+    vfx.hitSpark(target.x, target.y + 26, target.z, vfxHitType(attacker, color), true, kbX, kbZ, color);
+    vfx.shake(bigHit ? 'heavy' : 'medium', kbX, kbZ);
+    if (bigHit) vfx.impactFrame(finalDmg >= 30 ? 2 : 1);
   } else {
     target.state = 'hurt'; target.stateTimer = 0.30; AudioEngine.hitLight();
     if (attacker?.isPlayer) haptics.hitLight();
@@ -1348,12 +1398,15 @@ function applyHit3D(attacker, target, rawDmg, kbX, kbZ, kbY, isHeavy, color = '#
     scene3d.spawnImpactStarburst?.(target.x, target.y + 26, target.z, color, 0.72);
     spawnParticles(target.x, target.y + 26, target.z, color, 7, 160, 6, 0.28, 320);
     spawnPopup(target.x, target.y + 52, target.z, `-${finalDmg}`, '#ffffff', 0.98);
+    vfx.hitSpark(target.x, target.y + 26, target.z, vfxHitType(attacker, color), false, kbX, kbZ, color);
+    vfx.shake('light', kbX, kbZ);
   }
   if (target.hp <= 0) handleKO(target, false);
 }
 
 function runAttackHitCheck3D(f) {
   const t = f.attackType, fx = Math.sin(f.facing), fz = Math.cos(f.facing);
+  if (t && t.startsWith('special_')) vfx.skillRelease(f, t.slice(8));
   if (t === 'special_cannon') {
     Game.projectiles.push({ kind: 'nova', owner: f, x: f.x + fx*30, y: f.y + 30, z: f.z + fz*30, vx: fx*410, vy: 0, vz: fz*410, radius: 28, life: 1.6, color: '#c084fc' });
     spawnParticles(f.x + fx*28, f.y + 30, f.z + fz*28, '#f472b6', 14, 150, 7, 0.35, 0); return;
@@ -1663,6 +1716,7 @@ function handleKO(f, isRingOut) {
     }
   }
 
+  vfx.koSlowMo(f, isRingOut, isElimination || isMatchDecider);
   scene3d.spawnShockwaveDome?.(f.x, Math.max(12, f.y + 24), f.z, isRingOut ? '#f97316' : '#ef4444', 120);
   if (isRingOut) {
     spawnPopup(f.x, 45, f.z, 'RING OUT!', '#f97316', 1.65);
@@ -2336,6 +2390,7 @@ function updateFighters(dt) {
           const ringCol = step % 2 === 0 ? '#f59e0b' : '#38bdf8';
           spawnRingBurst(f.x + fx * 26, f.y + 22, f.z + fz * 26, ringCol, isFinisher ? 92 : 62);
           scene3d.spawnAfterimage?.(f, ringCol);
+          vfx.bootsStep(f, step, isFinisher);
           const hx = f.x + fx * 38, hz = f.z + fz * 38;
           const stepDmg = Math.round((isFinisher ? 16 : 7) * f.style.tec);
           damageClonesInRadius(f, hx, f.y + 24, hz, isFinisher ? 78 : 66, stepDmg);
@@ -2376,6 +2431,7 @@ function updateFighters(dt) {
             target.stunTimer = Math.max(target.stunTimer || 0, stunDur);
             scene3d.spawnLightningArc?.(f.x, f.y + 28, f.z, target.x, target.y + 28, target.z, '#e0f2fe', 0.28);
             scene3d.spawnElectricBurst?.(target.x, target.y + 28, target.z, '#38bdf8', 1.15);
+            vfx.chidoriHit(f, target);
             spawnPopup(target.x, target.y + 72, target.z, 'ZAP! STUN!', '#38bdf8', 1.24);
           }
         }
@@ -2524,6 +2580,7 @@ function updateClones(dt) {
 
     if (c.life <= 0 || c.hp <= 0 || c.y < stage.ringOutY || !c.owner || c.owner.eliminated || c.owner.state === 'dead') {
       scene3d.spawnSmokeBurst?.(c.x, Math.max(8, c.y + 20), c.z, '#fef08a', 0.95);
+      vfx.smokePuff(c.x, Math.max(8, c.y + 20), c.z, 0.7);
       spawnParticles(c.x, Math.max(8, c.y + 20), c.z, '#f8fafc', 8, 120, 6, 0.3, 40);
       Game.clones.splice(i, 1);
       continue;
@@ -2611,6 +2668,7 @@ function updateVortices(dt) {
     const rad = v.radius || 104;
     const col = isFinal ? '#38bdf8' : '#67e8f9';
     spawnRingBurst(v.x, v.y, v.z, col, isFinal ? rad * 1.15 : rad * 0.72);
+    vfx.rasenganVortexTick(v.x, v.y, v.z, rad, isFinal);
     spawnParticles(v.x, v.y, v.z, col, isFinal ? 20 : 9, isFinal ? 290 : 140, isFinal ? 9 : 6, 0.38, 120);
     if (isFinal) {
       Cam.shake = Math.max(Cam.shake, 14);
@@ -2722,7 +2780,7 @@ function updateItemsAndProjectiles(dt) {
     } else if (p.kind === 'emptyBottle') {
       const gy = getGroundHeightAt(p.x, p.z, p.y + 15);
       if (gy > -500 && p.y <= gy + 8 && p.vy < 0) {
-        AudioEngine.bottleShatter();
+        AudioEngine.bottleShatter(); itemAudio('emptyBottle');
         spawnParticles(p.x, p.y + 6, p.z, '#bae6fd', 14, 210, 6, 0.4, 380);
         spawnParticles(p.x, p.y + 6, p.z, '#ffffff', 8, 170, 4, 0.32, 320);
         Game.projectiles.splice(i, 1); continue;
@@ -2833,7 +2891,7 @@ function updateItemsAndProjectiles(dt) {
         } else if (p.kind === 'bomb' || p.kind === 'iceOrb' || p.kind === 'nova') {
           detonateProjectile(p); hit = true; break;
         } else if (p.kind === 'emptyBottle') {
-          AudioEngine.bottleShatter();
+          AudioEngine.bottleShatter(); itemAudio('emptyBottle');
           if (p.owner?.isPlayer) Game.bottlesShattered++;
           spawnParticles(p.x, p.y, p.z, '#bae6fd', 18, 260, 7, 0.45, 360);
           spawnParticles(p.x, p.y, p.z, '#ffffff', 10, 210, 5, 0.35, 300);
@@ -2868,6 +2926,7 @@ function detonateRocket(p) {
   const col = isMini ? '#f97316' : '#ef4444';
   Cam.shake = Math.max(Cam.shake, isMini ? 8 : 13);
   scene3d.spawnShockwaveDome?.(p.x, Math.max(10, p.y), p.z, col, rad * 1.05);
+  vfx.cannonBlast(p.x, Math.max(12, p.y), p.z, col, rad, p.kind);
   scene3d.spawnImpactStarburst?.(p.x, Math.max(12, p.y), p.z, '#fde047', isMini ? 1.05 : 1.45);
   spawnRingBurst(p.x, Math.max(8, p.y), p.z, col, rad);
   spawnParticles(p.x, Math.max(12, p.y), p.z, col, isMini ? 16 : 26, 300, isMini ? 8 : 11, 0.52, 260);
@@ -2885,10 +2944,12 @@ function detonateRocket(p) {
 
 function detonateProjectile(p) {
   if (p.kind === 'iceOrb') AudioEngine.bottleShatter();
+  itemAudio(p.kind);
   AudioEngine.explosion(); Cam.shake = Math.max(Cam.shake, 13);
   const isIce = p.kind === 'iceOrb';
   const rad = p.kind === 'nova' ? 115 : (isIce ? 112 : 115);
   const col = p.kind === 'nova' ? '#c084fc' : (isIce ? '#38bdf8' : '#f97316');
+  vfx.cannonBlast(p.x, Math.max(12, p.y), p.z, col, rad, p.kind);
   spawnRingBurst(p.x, Math.max(6, p.y), p.z, col, rad);
   spawnParticles(p.x, Math.max(12, p.y), p.z, col, 24, 290, 11, 0.55, 280);
   spawnParticles(p.x, Math.max(12, p.y), p.z, isIce ? '#e0f2fe' : '#fef08a', 14, 220, 8, 0.35, 160);
@@ -3203,6 +3264,7 @@ function updateCamera(dt) {
   }
   if (Cam.shake > 0.1) { Cam.shakeX = (Math.random()-0.5)*Cam.shake*2.2; Cam.shakeY = (Math.random()-0.5)*Cam.shake*2.2; Cam.shake *= Math.pow(0.008, dt); }
   else { Cam.shake = 0; Cam.shakeX = 0; Cam.shakeY = 0; }
+  if (vfx.kickX || vfx.kickY) { Cam.shakeX += vfx.kickX; Cam.shakeY += vfx.kickY; } // directional hit kick
 }
 
 function buildLobbyPreview() {
@@ -3213,7 +3275,7 @@ function buildLobbyPreview() {
   })];
   Game.items = []; Game.projectiles = []; Game.particles = []; Game.popups = []; Game.killFeed = [];
   Game.clones = []; Game.vortices = [];
-  scene3d.clearCloneMeshes?.();
+  scene3d.clearCloneMeshes?.(); vfx.clear();
 }
 
 function enterBattleUI(player) {
@@ -3243,7 +3305,7 @@ function startMatch(opts = {}) {
   Game.suddenDeath = false; Game.firstStrikeDone = false; Game.readyAnnounced = false;
   Game.dramaticFinishPending = false; Game.dramaticFinishTimer = 0; Game.dramaticTarget = null;
   Game.items = []; Game.projectiles = []; Game.particles = []; Game.popups = []; Game.killFeed = [];
-  Game.clones = []; Game.vortices = []; scene3d.clearCloneMeshes?.(); scene3d.clearDramaZoom?.();
+  Game.clones = []; Game.vortices = []; scene3d.clearCloneMeshes?.(); vfx.clear(); scene3d.clearDramaZoom?.();
   Game.itemSpawnTimer = 4.0; Game.comboDisplay = { count: 0, dmg: 0, timer: 0, moveName: '', rank: '' };
 
   const styleKeys = Object.keys(STYLES);
@@ -3308,7 +3370,7 @@ function startOnlineMatch(room, fillBots = true) {
   Game.suddenDeath = false; Game.firstStrikeDone = false; Game.readyAnnounced = false;
   Game.dramaticFinishPending = false; Game.dramaticFinishTimer = 0; Game.dramaticTarget = null;
   Game.items = []; Game.projectiles = []; Game.particles = []; Game.popups = []; Game.killFeed = [];
-  Game.clones = []; Game.vortices = []; scene3d.clearCloneMeshes?.(); scene3d.clearDramaZoom?.();
+  Game.clones = []; Game.vortices = []; scene3d.clearCloneMeshes?.(); vfx.clear(); scene3d.clearDramaZoom?.();
   Game.itemSpawnTimer = 4.0; Game.comboDisplay = { count: 0, dmg: 0, timer: 0, moveName: '', rank: '' };
 
   const spawns = [
@@ -3400,10 +3462,17 @@ mp.on('p_event', (msg) => {
   const ev = msg.event;
   if (ev.type === 'special_vfx' && ev.kind) {
     scene3d.spawnSpecialVfx?.(ev.kind, ev.x || 0, ev.y || 0, ev.z || 0, ev.facing || 0);
+    const rf = Game.fighters.find((x) => x.id === msg.fromId);
+    vfx.skillStart(rf || { x: ev.x || 0, y: ev.y || 0, z: ev.z || 0, facing: ev.facing || 0 }, ev.kind);
   } else if (ev.type === 'grab_suplex') {
     scene3d.spawnShockwaveDome?.(ev.x || 0, 14, ev.z || 0, '#fb923c', 90);
     AudioEngine.suplex?.();
   }
+});
+mp.on('p_correct', (c) => {
+  if (!Game.isOnline || !Number.isFinite(c?.dx)) return;
+  const me = Game.fighters.find((x) => x.isPlayer);
+  if (me && !me.eliminated) { me.x += c.dx; me.y += c.dy || 0; me.z += c.dz || 0; }
 });
 
 let uiController = null;
@@ -3432,7 +3501,7 @@ function tryTriggerSuddenDeath() {
   Game.projectiles = [];
   Game.clones = [];
   Game.vortices = [];
-  scene3d.clearCloneMeshes?.();
+  scene3d.clearCloneMeshes?.(); vfx.clear();
 
   AudioEngine.announce?.('sudden_death');
   AudioEngine.setBgmMode?.('climax');
@@ -3481,7 +3550,7 @@ function tryTriggerSuddenDeath() {
 function finishMatch(fromTimeUp = false) {
   Game.phase = 'gameover'; Game.slowMoTimer = 0; Game.timeScale = 1; Game.climaxStarted = false;
   Game.dramaticFinishPending = false; Game.dramaticFinishTimer = 0; Game.dramaticTarget = null;
-  Game.clones = []; Game.vortices = []; scene3d.clearCloneMeshes?.();
+  Game.clones = []; Game.vortices = []; scene3d.clearCloneMeshes?.(); vfx.clear();
   AudioEngine.setBgmIntensity?.(false);
   AudioEngine.setBgmMode('victory');
   scene3d.clearDramaZoom?.();
@@ -3514,6 +3583,7 @@ function finishMatch(fromTimeUp = false) {
     bottlesShattered: Game.bottlesShattered, isOnline: Game.isOnline
   });
   syncGlobalLeaderboard().catch(() => {});
+  if (Game.isOnline) mp.reportMatchResult?.({ winnerId: ranked[0]?.id, winnerTeam: winTeam });
   if (uiController) uiController.refreshDashboard();
 
   document.getElementById('resultBadge').textContent = won ? 'VICTORY!' : 'MATCH SELESAI';
@@ -3547,7 +3617,7 @@ function returnToLobby() {
   Game.suddenDeath = false; Game.dramaticFinishPending = false; Game.dramaticFinishTimer = 0; Game.dramaticTarget = null;
   clearTimeout(dramaticOverlayTimeoutId);
   window.triggerDramaticOverlay?.(false);
-  Game.clones = []; Game.vortices = []; scene3d.clearCloneMeshes?.();
+  Game.clones = []; Game.vortices = []; scene3d.clearCloneMeshes?.(); vfx.clear();
   AudioEngine.setBgmIntensity?.(false);
   AudioEngine.setBgmMode('lobby');
   scene3d.clearDramaZoom?.();
@@ -3653,10 +3723,12 @@ function tick(now) {
         }
       } else if (Game.phase === 'lobby' && Game.fighters[0]) Game.fighters[0].animTime += rawDt;
       updateVfx(dt);
+      vfx.update(dt);
     }
     if (!Config.camShake) Cam.shake = 0;
     updateCamera(rawDt);
   }
+  vfx.updateScreen(rawDt);
   scene3d.syncAndRender(Game, Cam, getStage());
   drawHUD();
   requestAnimationFrame(tick);

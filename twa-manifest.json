@@ -1,0 +1,42 @@
+{
+  "packageId": "id.brawlamped.arena",
+  "host": "getamped-mobile-3d-816019241839.asia-southeast1.run.app",
+  "name": "Brawl Amped: 3D Arena",
+  "launcherName": "Brawl Amped",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "themeColor": "#0EA5E9",
+  "themeColorDark": "#0B1528",
+  "navigationColor": "#0B1528",
+  "navigationColorDark": "#0B1528",
+  "navigationDividerColor": "#0B1528",
+  "navigationDividerColorDark": "#0B1528",
+  "backgroundColor": "#0B1528",
+  "enableNotifications": false,
+  "startUrl": "/?source=twa",
+  "iconUrl": "https://getamped-mobile-3d-816019241839.asia-southeast1.run.app/icons/icon-512.png",
+  "maskableIconUrl": "https://getamped-mobile-3d-816019241839.asia-southeast1.run.app/icons/icon-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "brawlamped"
+  },
+  "appVersionName": "2.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://getamped-mobile-3d-816019241839.asia-southeast1.run.app/manifest.json",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://getamped-mobile-3d-816019241839.asia-southeast1.run.app/",
+  "minSdkVersion": 21,
+  "orientationLock": "landscape",
+  "retainedBundles": [],
+  "appVersion": "2.0.0"
+}

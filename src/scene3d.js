@@ -30,6 +30,12 @@ import {
   registerBlenderWeaponGeoms,
   applyArenaItemPose
 } from './items.js';
+import {
+  loadSkinnedFighter,
+  isSkinnedFighterLoaded,
+  createSkinnedInstance,
+  fighterAnimState
+} from './skinned.js';
 
 // Shared Blender 4.0 Sculpted Asset Caches (non-blocking async load with instant procedural fallback)
 const BLENDER_FIGHTER_GEOMS = {};
@@ -404,6 +410,16 @@ export class Scene3D {
           // Optional manifest — silent fallback when empty/unavailable
         });
     }
+
+    // 6. REAL skinned chibi fighter (`/models/fighter_skinned.glb`, armature + 14 actions).
+    //    Replaces the modular body for every fighter once loaded; modular rig remains the fallback.
+    if (!isSkinnedFighterLoaded()) {
+      loadSkinnedFighter(undefined, this._gltfLoader)
+        .then(() => this._upgradeAllSkinnedFighters())
+        .catch((err) => {
+          console.warn('[Scene3D] fighter_skinned.glb unavailable, keeping modular fighter rig:', err?.message || err);
+        });
+    }
   }
 
   /**
@@ -745,6 +761,7 @@ export class Scene3D {
       wingMesh.castShadow = true;
       this._addOutline(wingMesh, 1.035);
       rig.body.add(wingMesh);
+      if (rig.skinned) this._skinnedAdoptToChest(rig, wingMesh);
       rig.valkyrieWings = wingMesh;
     }
 
@@ -870,6 +887,9 @@ export class Scene3D {
     const entry = CUSTOM_SKIN_GLBS.get(skinId);
     if (!entry) return;
 
+    // Opsi 2 custom GLB skins take precedence over the built-in skinned fighter
+    if (rig.skinned) this._removeSkinnedFromRig(rig);
+
     if (rig.customModel) {
       rig.root.remove(rig.customModel);
       rig.customModel = null;
@@ -922,6 +942,164 @@ export class Scene3D {
     for (const rig of this.cloneMeshes.values()) {
       if (rig.parts?.skinId === skinId) this._applyCustomSkinToRig(rig, skinId);
     }
+  }
+
+  // =========================================================================
+  // REAL SKINNED CHIBI FIGHTER (`/models/fighter_skinned.glb`)
+  // Replaces the modular torso/limbs with one SkinnedMesh driven by an AnimationMixer.
+  // The modular headGroup (expressive faceDecal, hair, ears, every skin's headgear)
+  // rides the `head` bone, held weapons / accessory props ride the weapon-arm
+  // `lowerarm` bone in the exact modular forearm frame, and body accessories
+  // (capes, wings, scabbards, jetpacks...) ride the `chest` bone.
+  // =========================================================================
+  _applySkinnedFighterToRig(rig) {
+    if (!rig || rig.skinned || rig.customModel || rig._skinnedFailed || !isSkinnedFighterLoaded()) return;
+    const src = rig._skinnedSrc;
+    if (!src) return;
+    // Opsi 2 custom GLB declared for this skin (pending or loaded) wins over the built-in skinned body
+    if (CUSTOM_SKIN_MANIFEST.skins && CUSTOM_SKIN_MANIFEST.skins[src.skinId]) return;
+
+    let inst;
+    try {
+      inst = createSkinnedInstance(
+        { skin: src.skin, body: src.main, accent: src.sub, hair: src.hair, metallic: src.metallic },
+        {
+          gradientMap: this.toonGradientMap,
+          outlineColor: this.outlineMat?.color?.getHex?.() ?? 0x090d1a,
+          clone: !!rig.isClone,
+          bodyScale: src.sc
+        }
+      );
+    } catch (err) {
+      console.warn('[Scene3D] skinned fighter instance failed, keeping modular rig:', err?.message || err);
+      rig._skinnedFailed = true;
+      return;
+    }
+
+    const moved = [];
+    const hidden = [];
+    const reparent = (obj, newParent) => {
+      if (!obj || !newParent || !obj.parent || obj.parent === newParent) return;
+      moved.push({
+        obj,
+        parent: obj.parent,
+        position: obj.position.clone(),
+        quaternion: obj.quaternion.clone(),
+        scale: obj.scale.clone()
+      });
+      newParent.add(obj); // anchor frames match the modular parent frames, so local transforms carry over
+    };
+    const hide = (obj) => {
+      if (obj && obj.visible) {
+        obj.visible = false;
+        hidden.push(obj);
+      }
+    };
+
+    const p = rig.parts || {};
+
+    // 1. Head: modular headGroup rides the head bone; skinned Skin head replaces the head sphere 1:1
+    if (inst.anchors.head && rig.headGroup) {
+      reparent(rig.headGroup, inst.anchors.head);
+      rig.headGroup.position.set(0, 0, 0);
+      rig.headGroup.rotation.set(0, 0, 0);
+      hide(p.head);
+      inst.setPartVisible('Hair', false);
+      inst.setPartVisible('Eyes', false);
+    }
+
+    // 2. Held pickup weapons + forearm accessory props -> weapon-arm forearm frame
+    const fw = inst.anchors.forearmWeapon;
+    if (fw) {
+      const ud = rig.rArm?.userData || {};
+      for (const k of ['bat', 'hammer', 'pistol', 'bottle', 'emptyBottle', 'rocket', 'shield', 'mjolnir']) {
+        reparent(ud[k], fw);
+      }
+      for (const obj of [rig.accKatana, rig.accKunai, rig.chidoriOrb, rig.rasenganPalm, rig.accScythe]) {
+        reparent(obj, fw);
+      }
+    }
+
+    // 3. Body: hide replaced modular meshes, move accessories to the chest bone, keep VFX in `body`
+    const body = rig.body;
+    const replaced = new Set([p.torso, p.belt, p.buckleOuter, p.buckleGem, rig.lArm, rig.rArm, rig.lLeg, rig.rLeg]);
+    if (body.children[0] === p.torso) {
+      replaced.add(body.children[1]); // pelvis cap
+      replaced.add(body.children[2]); // neck bridge
+    }
+    const stayInBody = new Set([rig.slashPivot, rig.heldBomb, rig.aura, rig.bunshinAura].filter(Boolean));
+    for (const child of [...body.children]) {
+      if (child === rig.headGroup || stayInBody.has(child)) continue;
+      if (replaced.has(child)) {
+        hide(child);
+      } else if (inst.anchors.chest) {
+        reparent(child, inst.anchors.chest);
+      } else {
+        hide(child);
+      }
+    }
+
+    rig.root.add(inst.root);
+    if (!rig.isClone) {
+      rig.flashMaterials.push(...inst.toonMaterials);
+    } else if (rig._disposables) {
+      rig._disposables.push(...Object.values(inst.materials), inst.outlineMat);
+    }
+    rig.skinned = inst;
+    rig._skinnedRestore = { moved, hidden };
+  }
+
+  /** Adopt an object added to `rig.body` after the skinned swap (e.g. late Blender headgear wings). */
+  _skinnedAdoptToChest(rig, obj) {
+    const chest = rig?.skinned?.anchors?.chest;
+    if (!chest || !obj || !obj.parent) return;
+    rig._skinnedRestore?.moved.push({
+      obj,
+      parent: obj.parent,
+      position: obj.position.clone(),
+      quaternion: obj.quaternion.clone(),
+      scale: obj.scale.clone()
+    });
+    chest.add(obj);
+  }
+
+  /** Reverts a rig to its modular body (used when a custom GLB skin takes over). */
+  _removeSkinnedFromRig(rig) {
+    const inst = rig?.skinned;
+    if (!inst) return;
+    const r = rig._skinnedRestore || { moved: [], hidden: [] };
+    for (let i = r.moved.length - 1; i >= 0; i--) {
+      const m = r.moved[i];
+      m.parent.add(m.obj);
+      m.obj.position.copy(m.position);
+      m.obj.quaternion.copy(m.quaternion);
+      m.obj.scale.copy(m.scale);
+    }
+    for (const o of r.hidden) o.visible = true;
+    const own = new Set(inst.toonMaterials);
+    rig.flashMaterials = rig.flashMaterials.filter((m) => !own.has(m));
+    inst.dispose();
+    rig.skinned = null;
+    rig._skinnedRestore = null;
+  }
+
+  _upgradeAllSkinnedFighters() {
+    for (const rig of this.fighterMeshes.values()) this._applySkinnedFighterToRig(rig);
+    for (const rig of this.cloneMeshes.values()) this._applySkinnedFighterToRig(rig);
+  }
+
+  /** Per-frame: drive the skinned instance from the fighter's existing state (read-only). */
+  _animateSkinnedFighter(rig, f, dt, ctx) {
+    const sk = rig.skinned;
+    const a = rig.anim;
+    const req = fighterAnimState(f, ctx);
+    sk.playState(req.name, req);
+    const knocked = f.state === 'knocked';
+    sk.setOrientation(ctx.facingYaw, knocked ? a.bp : 0, knocked ? a.br * 0.5 : 0);
+    const ls = Math.max(0.65, a.landSq || 1);
+    const inv = 1 / Math.sqrt(ls);
+    sk.pivot.scale.set(inv, ls, inv);
+    sk.update(dt);
   }
 
   // Tapered 3D Curved Anime Crescent Slash Ribbon Geometry (2x wider, sweeping & razor-tipped!)
@@ -5116,6 +5294,18 @@ export class Scene3D {
     this._applyBlenderHeadgearToRig(rig);
     this._upgradeRigWeaponMeshes(rig);
     this._applyCustomSkinToRig(rig, pal.id);
+
+    // REAL skinned chibi body (fighter_skinned.glb) when loaded; modular rig stays as fallback
+    rig._skinnedSrc = {
+      skinId: pal.id,
+      sc,
+      skin: pal.skin,
+      main: pal.main,
+      sub: pal.sub,
+      hair: pal.hair,
+      metallic: isMetallicSkin
+    };
+    this._applySkinnedFighterToRig(rig);
     return rig;
   }
 
@@ -5977,7 +6167,20 @@ export class Scene3D {
       }
     }
 
-    rig.headGroup.rotation.set(a.hp, a.hy, 0, 'YXZ');
+    // REAL skinned fighter: AnimationMixer driven by the fighter's existing state machine
+    if (rig.skinned) {
+      this._animateSkinnedFighter(rig, f, dt, {
+        facingYaw,
+        isVictory,
+        isLobbyPosing,
+        lobbyPoseName: this.lobbyPoseName,
+        lobbyProgress: isLobbyPosing ? 1 - this.lobbyPoseTimer / Math.max(0.01, this.lobbyPoseDur) : 0
+      });
+      // Head look comes from the skinned `head` bone; keep the mounted modular headGroup rigid
+      rig.headGroup.rotation.set(0, 0, 0);
+    } else {
+      rig.headGroup.rotation.set(a.hp, a.hy, 0, 'YXZ');
+    }
 
     rig.lArm.rotation.set(a.lap, 0, a.lar);
     rig.lElbow.rotation.x = a.lep;
@@ -6383,6 +6586,7 @@ export class Scene3D {
     };
     applyFlash(rig.body);
     if (rig.customModel) applyFlash(rig.customModel);
+    if (rig.skinned) applyFlash(rig.skinned.root);
   }
 
   // =========================================================================
