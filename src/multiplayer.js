@@ -113,6 +113,9 @@ export class MultiplayerClient {
     if (customUrl) return customUrl;
     if (this.url) return this.url;
     if (typeof location !== 'undefined' && location.host) {
+      if (location.hostname && location.hostname.endsWith('.vercel.app')) {
+        return 'wss://getamped-mobile-3d-816019241839.asia-southeast1.run.app/ws';
+      }
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       return `${proto}//${location.host}/ws`;
     }
@@ -570,7 +573,28 @@ export class MultiplayerClient {
     if (opts.stage !== undefined) payload.stage = opts.stage;
     if (opts.mode !== undefined) payload.mode = opts.mode;
     if (opts.isPublic !== undefined) payload.isPublic = Boolean(opts.isPublic);
+    if (opts.botDifficulty !== undefined) payload.botDifficulty = opts.botDifficulty;
     return this._sendRaw(payload, true);
+  }
+
+  addBot(opts = {}) {
+    const payload = { type: 'add_bot' };
+    if (opts.difficulty) payload.difficulty = opts.difficulty;
+    if (opts.style) payload.style = opts.style;
+    if (opts.accessory) payload.accessory = opts.accessory;
+    if (opts.palette) payload.palette = opts.palette;
+    if (opts.name) payload.name = opts.name;
+    return this._sendRaw(payload, true);
+  }
+
+  removeBot(botId) {
+    const payload = { type: 'remove_bot' };
+    if (botId) payload.botId = botId;
+    return this._sendRaw(payload, true);
+  }
+
+  setBotDiff(difficulty) {
+    return this._sendRaw({ type: 'set_bot_diff', difficulty }, true);
   }
 
   sendChat(text) {

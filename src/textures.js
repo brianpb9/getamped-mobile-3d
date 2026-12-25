@@ -15,13 +15,13 @@ function mulberry32(seed) {
   };
 }
 
-// 4-Band Crisp Anime Cel-Shading Toon Gradient Map
+// 4-Band Crisp Anime Cel-Shading Toon Gradient Map (bold GetAmped shading contrast!)
 export function getToonGradient() {
   if (cache.has('toonGrad')) return cache.get('toonGrad');
   const data = new Uint8Array([
-    108, 108, 108, 255,
-    166, 166, 166, 255,
-    224, 224, 224, 255,
+    92, 92, 98, 255,
+    158, 158, 166, 255,
+    222, 222, 228, 255,
     255, 255, 255, 255
   ]);
   const tex = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
@@ -663,10 +663,45 @@ function drawHazardBorder(ctx, outerPad, thickness, colA, colB, stripeW = 36) {
   ctx.restore();
 }
 
-// HD 1024x1024 Arena Deck Texture (Sky Colosseum / Cyber Rooftop / Magma Bridge)
-// Features crisp beveled tiles, unmistakable ring-out warning borders, and sharp central emblems!
+// Helper: subtle procedural micro-grit & material grain overlay
+function drawMicroGrit(ctx, rng, count, darkAlpha = 0.08, lightAlpha = 0.09, maxSz = 4.5) {
+  for (let i = 0; i < count; i++) {
+    const x = rng() * 1024;
+    const y = rng() * 1024;
+    const w = 1.5 + rng() * maxSz;
+    const h = 1.5 + rng() * (maxSz * 0.7);
+    ctx.fillStyle = i % 2 === 0
+      ? `rgba(15, 23, 42, ${(darkAlpha * (0.4 + rng() * 0.6)).toFixed(3)})`
+      : `rgba(255, 255, 255, ${(lightAlpha * (0.4 + rng() * 0.6)).toFixed(3)})`;
+    ctx.fillRect(x, y, w, h);
+  }
+}
+
+// Helper: subtle recessed ambient occlusion shading inside tile edges & outer arena rim
+function drawTileAO(ctx, px, py, w, h, strength = 0.18) {
+  const gTop = ctx.createLinearGradient(px, py, px, py + 18);
+  gTop.addColorStop(0, `rgba(15, 23, 42, ${strength})`);
+  gTop.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  ctx.fillStyle = gTop;
+  ctx.fillRect(px, py, w, 18);
+
+  const gBot = ctx.createLinearGradient(px, py + h, px, py + h - 18);
+  gBot.addColorStop(0, `rgba(15, 23, 42, ${(strength * 1.15).toFixed(3)})`);
+  gBot.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  ctx.fillStyle = gBot;
+  ctx.fillRect(px, py + h - 18, w, 18);
+
+  const gLeft = ctx.createLinearGradient(px, py, px + 14, py);
+  gLeft.addColorStop(0, `rgba(15, 23, 42, ${(strength * 0.75).toFixed(3)})`);
+  gLeft.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  ctx.fillStyle = gLeft;
+  ctx.fillRect(px, py, 14, h);
+}
+
+// HD 1024x1024 Arena Deck Texture (Sky Colosseum / Cyber Rooftop / Magma Bunker / Dojo / Harbor / Space)
+// Features sculpted beveled tiles, micro-grit detail, AO tile darkening, unmistakable ring-out borders, and sharp emblems!
 export function getArenaFloorTexture(theme) {
-  const key = `floor_v2_${theme}`;
+  const key = `floor_v3_${theme}`;
   if (cache.has(key)) return cache.get(key);
 
   const c = document.createElement('canvas');
@@ -678,83 +713,120 @@ export function getArenaFloorTexture(theme) {
   if (drawArenaFloorExtra(ctx, theme, 1024)) {
     // Handled by arenas.js (dojo, harbor, space)
   } else if (theme === 'sky') {
-    // Polished Marble Tournament Tiles with crisp 3D bevel highlights
+    // Warm Sunlit Sculpted Travertine Marble Colosseum Tiles (richer & warmer than flat cyan-white!)
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, 0, 1024, 1024);
+
     const n = 8, sz = 1024 / n;
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
         const px = x * sz, py = y * sz;
-        ctx.fillStyle = (x + y) % 2 === 0 ? '#f8fafc' : '#e0f2fe';
-        ctx.fillRect(px, py, sz, sz);
+        const alt = (x + y) % 2 === 0;
+        const tileGrad = ctx.createLinearGradient(px, py, px + sz, py + sz);
+        if (alt) {
+          tileGrad.addColorStop(0, '#fffdf7');
+          tileGrad.addColorStop(0.55, '#f5efe2');
+          tileGrad.addColorStop(1, '#e7dcc8');
+        } else {
+          tileGrad.addColorStop(0, '#f3ede0');
+          tileGrad.addColorStop(0.55, '#e5dac4');
+          tileGrad.addColorStop(1, '#d6c7ac');
+        }
+        ctx.fillStyle = tileGrad;
+        ctx.fillRect(px + 2, py + 2, sz - 4, sz - 4);
 
-        // Crisp top-left light bevel + bottom-right shadow bevel
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        // Subtle recessed AO near tile seams
+        drawTileAO(ctx, px + 2, py + 2, sz - 4, sz - 4, 0.14);
+
+        // Crisp 3D chiseled bevel top-left highlight + bottom-right shadow
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
         ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.moveTo(px + 4, py + sz - 4);
-        ctx.lineTo(px + 4, py + 4);
-        ctx.lineTo(px + sz - 4, py + 4);
+        ctx.moveTo(px + 5, py + sz - 5);
+        ctx.lineTo(px + 5, py + 5);
+        ctx.lineTo(px + sz - 5, py + 5);
         ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(15, 23, 42, 0.16)';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(71, 55, 36, 0.28)';
+        ctx.lineWidth = 4.5;
         ctx.beginPath();
-        ctx.moveTo(px + sz - 4, py + 4);
-        ctx.lineTo(px + sz - 4, py + sz - 4);
-        ctx.lineTo(px + 4, py + sz - 4);
+        ctx.moveTo(px + sz - 5, py + 5);
+        ctx.lineTo(px + sz - 5, py + sz - 5);
+        ctx.lineTo(px + 5, py + sz - 5);
         ctx.stroke();
 
-        // Grout seam
-        ctx.strokeStyle = 'rgba(51, 65, 85, 0.22)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(px, py, sz, sz);
+        // Deep carved stone mortar seam
+        ctx.strokeStyle = 'rgba(51, 41, 28, 0.42)';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(px + 1, py + 1, sz - 2, sz - 2);
       }
     }
 
-    // Subtle marble stone veining
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
-    ctx.lineWidth = 2.5;
-    for (let i = 0; i < 36; i++) {
+    // Rich marble mineral veining & sculpted stone micro-cracks
+    for (let i = 0; i < 44; i++) {
+      ctx.strokeStyle = i % 3 === 0 ? 'rgba(180, 140, 82, 0.24)' : 'rgba(120, 113, 108, 0.20)';
+      ctx.lineWidth = i % 4 === 0 ? 3.2 : 1.8;
       ctx.beginPath();
       const sx = rng() * 1024, sy = rng() * 1024;
       ctx.moveTo(sx, sy);
-      ctx.bezierCurveTo(sx + 70, sy - 35, sx + 140, sy + 60, sx + 210, sy + 10);
+      ctx.bezierCurveTo(
+        sx + (rng() - 0.3) * 90, sy + (rng() - 0.5) * 60,
+        sx + (rng() - 0.2) * 150, sy + (rng() - 0.5) * 90,
+        sx + (rng() - 0.2) * 210, sy + (rng() - 0.5) * 70
+      );
       ctx.stroke();
     }
+    drawMicroGrit(ctx, rng, 900, 0.08, 0.14, 3.8);
 
-    // Outer Ring-Out Tournament Warning Border (Golden/Amber diagonal hazard inlay + crisp crimson inner line)
-    drawHazardBorder(ctx, 10, 42, '#f59e0b', '#fef3c7', 34);
-    ctx.strokeStyle = '#92400e';
-    ctx.lineWidth = 8;
+    // Subtle warm radial spotlight center + edge AO depth
+    const aoVig = ctx.createRadialGradient(512, 512, 220, 512, 512, 680);
+    aoVig.addColorStop(0, 'rgba(255, 251, 235, 0.12)');
+    aoVig.addColorStop(0.7, 'rgba(120, 80, 30, 0.04)');
+    aoVig.addColorStop(1, 'rgba(41, 28, 14, 0.28)');
+    ctx.fillStyle = aoVig;
+    ctx.fillRect(0, 0, 1024, 1024);
+
+    // Outer Ring-Out Tournament Warning Border (Royal Gold/Bronze hazard inlay + crimson inner ring)
+    drawHazardBorder(ctx, 10, 42, '#d97706', '#fef3c7', 34);
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 10;
     ctx.strokeRect(10, 10, 1004, 1004);
     ctx.strokeStyle = '#dc2626';
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 8;
     ctx.strokeRect(56, 56, 912, 912);
     ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 6;
     ctx.strokeRect(72, 72, 880, 880);
 
-    // Ornate Sharp Golden Colosseum Tournament Emblem in Center
+    // Ornate Sculpted Golden Colosseum Tournament Medallion in Center
     ctx.save();
     ctx.translate(512, 512);
-    // Subtle dark drop ring for contrast
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.2)';
-    ctx.lineWidth = 30;
-    ctx.beginPath(); ctx.arc(0, 0, 224, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(41, 28, 14, 0.34)';
+    ctx.lineWidth = 34;
+    ctx.beginPath(); ctx.arc(0, 0, 226, 0, Math.PI * 2); ctx.stroke();
 
-    ctx.strokeStyle = '#d97706';
-    ctx.lineWidth = 22;
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 24;
+    ctx.beginPath(); ctx.arc(0, 0, 220, 0, Math.PI * 2); ctx.stroke();
+
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 8;
     ctx.beginPath(); ctx.arc(0, 0, 220, 0, Math.PI * 2); ctx.stroke();
 
     ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 9;
+    ctx.lineWidth = 10;
     ctx.beginPath(); ctx.arc(0, 0, 180, 0, Math.PI * 2); ctx.stroke();
 
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+    const medGrad = ctx.createRadialGradient(0, 0, 16, 0, 0, 176);
+    medGrad.addColorStop(0, 'rgba(254, 240, 138, 0.32)');
+    medGrad.addColorStop(0.75, 'rgba(245, 158, 11, 0.16)');
+    medGrad.addColorStop(1, 'rgba(180, 83, 9, 0.24)');
+    ctx.fillStyle = medGrad;
     ctx.beginPath(); ctx.arc(0, 0, 176, 0, Math.PI * 2); ctx.fill();
 
-    // Cardinal tournament ticks
-    ctx.strokeStyle = '#d97706';
-    ctx.lineWidth = 10;
+    // Cardinal engraved tournament ticks
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 11;
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI) / 4;
       ctx.beginPath();
@@ -763,10 +835,21 @@ export function getArenaFloorTexture(theme) {
       ctx.stroke();
     }
 
-    // Crisp 8-point royal compass star
+    // Crisp 8-point royal compass star with dark drop shadow
+    ctx.fillStyle = 'rgba(41, 28, 14, 0.25)';
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const r = i % 2 === 0 ? 148 : 58;
+      const a = (i * Math.PI) / 8 - Math.PI / 2;
+      const px = Math.cos(a) * r + 4, py = Math.sin(a) * r + 5;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+
     ctx.fillStyle = '#f59e0b';
-    ctx.strokeStyle = '#92400e';
-    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 6;
     ctx.beginPath();
     for (let i = 0; i < 16; i++) {
       const r = i % 2 === 0 ? 142 : 54;
@@ -779,51 +862,77 @@ export function getArenaFloorTexture(theme) {
     ctx.stroke();
 
     // Inner bright gold core medallion
-    ctx.fillStyle = '#fef3c7';
-    ctx.beginPath(); ctx.arc(0, 0, 38, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#d97706';
-    ctx.lineWidth = 7;
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath(); ctx.arc(0, 0, 40, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 8;
     ctx.stroke();
     ctx.restore();
   } else if (theme === 'cyber') {
-    // Dark Brushed Carbon Helipad Deck + Crisp Beveled Metal Plates
-    ctx.fillStyle = '#0b1120';
+    // Dark Brushed Carbon Helipad Deck + Crisp Beveled Metal Plates + Micro-Brushing & AO
+    ctx.fillStyle = '#070d1c';
     ctx.fillRect(0, 0, 1024, 1024);
 
     const n = 8, sz = 1024 / n;
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
         const px = x * sz, py = y * sz;
-        ctx.fillStyle = (x + y) % 2 === 0 ? '#1e293b' : '#162033';
+        const alt = (x + y) % 2 === 0;
+        const pGrad = ctx.createLinearGradient(px, py, px + sz, py + sz);
+        pGrad.addColorStop(0, alt ? '#243249' : '#1b273b');
+        pGrad.addColorStop(1, alt ? '#172235' : '#111a2b');
+        ctx.fillStyle = pGrad;
         ctx.fillRect(px + 4, py + 4, sz - 8, sz - 8);
 
-        // Metallic plate top-left highlight & bottom-right bevel
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-        ctx.lineWidth = 3;
+        // Brushed steel horizontal micro-grain lines
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
+        ctx.lineWidth = 1.5;
+        for (let gy = py + 12; gy < py + sz - 10; gy += 8) {
+          ctx.beginPath();
+          ctx.moveTo(px + 8, gy);
+          ctx.lineTo(px + sz - 8, gy);
+          ctx.stroke();
+        }
+
+        drawTileAO(ctx, px + 4, py + 4, sz - 8, sz - 8, 0.26);
+
+        // Metallic plate top-left specular bevel & bottom-right shadow
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.28)';
+        ctx.lineWidth = 3.5;
         ctx.beginPath();
         ctx.moveTo(px + 6, py + sz - 6);
         ctx.lineTo(px + 6, py + 6);
         ctx.lineTo(px + sz - 6, py + 6);
         ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(2, 6, 23, 0.65)';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(2, 6, 23, 0.8)';
+        ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.moveTo(px + sz - 6, py + 6);
         ctx.lineTo(px + sz - 6, py + sz - 6);
         ctx.lineTo(px + 6, py + sz - 6);
         ctx.stroke();
 
-        // Corner panel bolts
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.26)';
-        ctx.fillRect(px + 11, py + 11, 5, 5);
-        ctx.fillRect(px + sz - 16, py + sz - 16, 5, 5);
+        // Corner panel LED rivets
+        ctx.fillStyle = alt ? '#38bdf8' : '#f472b6';
+        ctx.fillRect(px + 12, py + 12, 5, 5);
+        ctx.fillRect(px + sz - 17, py + sz - 17, 5, 5);
       }
     }
 
-    // Subtle neon circuit trace lines across deck
-    ctx.strokeStyle = 'rgba(6, 182, 212, 0.24)';
-    ctx.lineWidth = 4;
+    drawMicroGrit(ctx, rng, 650, 0.14, 0.07, 3.2);
+
+    // Glowing neon circuit trace lines + node junctions across deck
+    ctx.strokeStyle = 'rgba(6, 182, 212, 0.38)';
+    ctx.lineWidth = 5;
+    for (let i = 1; i < 8; i += 2) {
+      ctx.beginPath();
+      ctx.moveTo(88, i * sz); ctx.lineTo(936, i * sz);
+      ctx.moveTo(i * sz, 88); ctx.lineTo(i * sz, 936);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(165, 243, 252, 0.52)';
+    ctx.lineWidth = 1.8;
     for (let i = 1; i < 8; i += 2) {
       ctx.beginPath();
       ctx.moveTo(88, i * sz); ctx.lineTo(936, i * sz);
@@ -832,23 +941,34 @@ export function getArenaFloorTexture(theme) {
     }
 
     // High-Visibility Ring-Out Yellow/Black Caution Hazard Stripes along outer cliff edge!
-    drawHazardBorder(ctx, 14, 38, '#0f172a', '#facc15', 32);
-    ctx.strokeStyle = '#06b6d4';
-    ctx.lineWidth = 10;
+    drawHazardBorder(ctx, 14, 40, '#0f172a', '#facc15', 32);
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 11;
     ctx.strokeRect(10, 10, 1004, 1004);
     ctx.strokeStyle = '#ec4899';
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 7;
     ctx.strokeRect(62, 62, 900, 900);
 
-    // Sharp Cyber Helipad Emblem & Reticle
+    // Sharp Cyber Helipad Emblem & Reticle with vibrant glow halo
     ctx.save();
     ctx.translate(512, 512);
+    const cyberHalo = ctx.createRadialGradient(0, 0, 120, 0, 0, 260);
+    cyberHalo.addColorStop(0, 'rgba(34, 211, 238, 0.22)');
+    cyberHalo.addColorStop(0.7, 'rgba(236, 72, 153, 0.10)');
+    cyberHalo.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = cyberHalo;
+    ctx.beginPath(); ctx.arc(0, 0, 260, 0, Math.PI * 2); ctx.fill();
+
     ctx.strokeStyle = '#22d3ee';
-    ctx.lineWidth = 18;
+    ctx.lineWidth = 20;
     ctx.beginPath(); ctx.arc(0, 0, 218, 0, Math.PI * 2); ctx.stroke();
 
-    ctx.strokeStyle = '#ec4899';
-    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(0, 0, 218, 0, Math.PI * 2); ctx.stroke();
+
+    ctx.strokeStyle = '#f472b6';
+    ctx.lineWidth = 8;
     ctx.setLineDash([28, 18]);
     ctx.beginPath(); ctx.arc(0, 0, 186, 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
@@ -858,86 +978,141 @@ export function getArenaFloorTexture(theme) {
     ctx.fillRect(-82, -108, 34, 216);
     ctx.fillRect(48, -108, 34, 216);
     ctx.fillRect(-82, -18, 164, 36);
-    // Crisp white inner accent on H
-    ctx.fillStyle = 'rgba(224, 242, 254, 0.65)';
+    ctx.fillStyle = '#e0f2fe';
     ctx.fillRect(-72, -98, 14, 196);
     ctx.fillRect(58, -98, 14, 196);
     ctx.restore();
   } else {
-    // Cracked Volcanic Basalt Slabs + Glowing Molten Magma Veins
-    ctx.fillStyle = '#1c1917';
+    // MAGMA BUNKER: Armored Industrial Steel Bunker Plates + Scorched Basalt + Glowing Lava Grates!
+    ctx.fillStyle = '#181412';
     ctx.fillRect(0, 0, 1024, 1024);
 
     const n = 8, sz = 1024 / n;
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
         const px = x * sz, py = y * sz;
-        ctx.fillStyle = (x + y) % 2 === 0 ? '#44403c' : '#332f2c';
-        ctx.fillRect(px + 5, py + 5, sz - 10, sz - 10);
+        const isEdge = x === 0 || y === 0 || x === n - 1 || y === n - 1;
+        const alt = (x + y) % 2 === 0;
+        const pGrad = ctx.createLinearGradient(px, py, px + sz, py + sz);
+        if (isEdge) {
+          // Bolted steel bunker perimeter decking
+          pGrad.addColorStop(0, '#57534e');
+          pGrad.addColorStop(1, '#3b3734');
+        } else {
+          // Chiseled industrial volcanic bunker slabs
+          pGrad.addColorStop(0, alt ? '#4e4844' : '#3e3936');
+          pGrad.addColorStop(1, alt ? '#36312e' : '#292524');
+        }
+        ctx.fillStyle = pGrad;
+        ctx.fillRect(px + 4, py + 4, sz - 8, sz - 8);
 
-        // Chiseled stone bevels
-        ctx.strokeStyle = 'rgba(255, 237, 213, 0.14)';
+        drawTileAO(ctx, px + 4, py + 4, sz - 8, sz - 8, 0.30);
+
+        // Chiseled steel/stone bevels
+        ctx.strokeStyle = 'rgba(255, 237, 213, 0.22)';
         ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.moveTo(px + 7, py + sz - 7);
-        ctx.lineTo(px + 7, py + 7);
-        ctx.lineTo(px + sz - 7, py + 7);
+        ctx.moveTo(px + 6, py + sz - 6);
+        ctx.lineTo(px + 6, py + 6);
+        ctx.lineTo(px + sz - 6, py + 6);
         ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(12, 10, 9, 0.72)';
+        ctx.strokeStyle = 'rgba(12, 10, 9, 0.85)';
         ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.moveTo(px + sz - 7, py + 7);
-        ctx.lineTo(px + sz - 7, py + sz - 7);
-        ctx.lineTo(px + 7, py + sz - 7);
+        ctx.moveTo(px + sz - 6, py + 6);
+        ctx.lineTo(px + sz - 6, py + sz - 6);
+        ctx.lineTo(px + 6, py + sz - 6);
         ctx.stroke();
+
+        // Industrial rivets on corners of each bunker deck plate
+        ctx.fillStyle = '#1c1917';
+        for (const [rx, ry] of [[14, 14], [sz - 14, 14], [14, sz - 14], [sz - 14, sz - 14]]) {
+          ctx.beginPath();
+          ctx.arc(px + rx, py + ry, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(254, 215, 170, 0.25)';
+          ctx.beginPath();
+          ctx.arc(px + rx - 1, py + ry - 1, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#1c1917';
+        }
+
+        // Recessed glowing magma heat-vent grates on 4 inner bunker tiles
+        if ((x === 2 || x === 5) && (y === 2 || y === 5)) {
+          ctx.fillStyle = '#7c2d12';
+          ctx.fillRect(px + 22, py + 22, sz - 44, sz - 44);
+          const vg = ctx.createRadialGradient(px + sz / 2, py + sz / 2, 6, px + sz / 2, py + sz / 2, sz * 0.34);
+          vg.addColorStop(0, '#fef08a');
+          vg.addColorStop(0.45, '#f97316');
+          vg.addColorStop(1, '#7c2d12');
+          ctx.fillStyle = vg;
+          ctx.fillRect(px + 26, py + 26, sz - 52, sz - 52);
+          // Steel grate bars over magma vent
+          ctx.fillStyle = '#292524';
+          for (let gy = py + 32; gy < py + sz - 28; gy += 14) {
+            ctx.fillRect(px + 22, gy, sz - 44, 5);
+          }
+          ctx.strokeStyle = '#1c1917';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(px + 22, py + 22, sz - 44, sz - 44);
+        }
       }
     }
 
-    // Crisp glowing molten lava fissures
+    drawMicroGrit(ctx, rng, 1000, 0.16, 0.08, 4.2);
+
+    // Crisp glowing molten lava fissures & heat glow cracks
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (let i = 0; i < 16; i++) {
-      const x0 = 90 + rng() * 820, y0 = 90 + rng() * 820;
+      const x0 = 95 + rng() * 830, y0 = 95 + rng() * 830;
       const x1 = x0 + (rng() - 0.5) * 180, y1 = y0 + (rng() - 0.5) * 180;
       const x2 = x1 + (rng() - 0.5) * 150, y2 = y1 + (rng() - 0.5) * 150;
 
-      ctx.strokeStyle = 'rgba(234, 88, 12, 0.55)';
-      ctx.lineWidth = 14;
+      ctx.strokeStyle = 'rgba(234, 88, 12, 0.62)';
+      ctx.lineWidth = 15;
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
 
       ctx.strokeStyle = '#fb923c';
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 6.5;
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
 
       ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.4;
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     }
     ctx.restore();
 
-    // Glowing Ember/Obsidian Cliff Warning Hazard Stripes
-    drawHazardBorder(ctx, 12, 40, '#1c1917', '#f97316', 34);
-    ctx.strokeStyle = '#ea580c';
+    // Industrial Yellow-Black Bunker Hazard Stripes along outer cliff edge (GetAmped X style!)
+    drawHazardBorder(ctx, 12, 42, '#18181b', '#facc15', 34);
+    ctx.strokeStyle = '#f97316';
     ctx.lineWidth = 10;
     ctx.strokeRect(10, 10, 1004, 1004);
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 5;
-    ctx.strokeRect(58, 58, 908, 908);
+    ctx.strokeStyle = '#ea580c';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(60, 60, 904, 904);
 
-    // Volcanic Sun-Crest Center Emblem
+    // Industrial Magma Reactor Center Emblem
     ctx.save();
     ctx.translate(512, 512);
+    const lavaGlow = ctx.createRadialGradient(0, 0, 20, 0, 0, 225);
+    lavaGlow.addColorStop(0, 'rgba(254, 240, 138, 0.28)');
+    lavaGlow.addColorStop(0.6, 'rgba(249, 115, 22, 0.22)');
+    lavaGlow.addColorStop(1, 'rgba(28, 25, 23, 0)');
+    ctx.fillStyle = lavaGlow;
+    ctx.beginPath(); ctx.arc(0, 0, 225, 0, Math.PI * 2); ctx.fill();
+
     ctx.strokeStyle = '#f97316';
-    ctx.lineWidth = 20;
+    ctx.lineWidth = 22;
     ctx.beginPath(); ctx.arc(0, 0, 205, 0, Math.PI * 2); ctx.stroke();
 
     ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 7;
     ctx.beginPath(); ctx.arc(0, 0, 172, 0, Math.PI * 2); ctx.stroke();
 
-    ctx.fillStyle = 'rgba(249, 115, 22, 0.24)';
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.28)';
     ctx.beginPath();
     for (let i = 0; i < 12; i++) {
       const r = i % 2 === 0 ? 156 : 78;
@@ -956,6 +1131,149 @@ export function getArenaFloorTexture(theme) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
+  cache.set(key, tex);
+  return tex;
+}
+
+// Sculpted Architectural Side-Wall Texture for 3D Stage Platform Slabs (all 6 themes!)
+export function getPlatformSideTexture(theme) {
+  const key = `side_v1_${theme}`;
+  if (cache.has(key)) return cache.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const rng = mulberry32(theme.charCodeAt(0) * 97 + 13);
+
+  if (theme === 'sky') {
+    // Carved Colosseum Ashlar Marble Blocks with Golden Relief Band
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(0, 0, 512, 128);
+    const cols = 8, bw = 512 / cols;
+    for (let r = 0; r < 2; r++) {
+      const y = r * 64;
+      const off = r === 1 ? bw * 0.5 : 0;
+      for (let i = -1; i <= cols; i++) {
+        const x = i * bw + off;
+        ctx.fillStyle = (i + r) % 2 === 0 ? '#e2d9c8' : '#d2c7b2';
+        ctx.fillRect(x + 2, y + 2, bw - 4, 60);
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.fillRect(x + 2, y + 2, bw - 4, 5);
+        ctx.fillStyle = 'rgba(51,41,28,0.35)';
+        ctx.fillRect(x + 2, y + 57, bw - 4, 5);
+      }
+    }
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(0, 56, 512, 16);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(0, 60, 512, 4);
+  } else if (theme === 'cyber') {
+    // Riveted Cyber Alloy Panels + Neon Conduit Strip
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 512, 128);
+    for (let x = 0; x < 512; x += 64) {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(x + 3, 6, 58, 116);
+      ctx.strokeStyle = 'rgba(148,163,184,0.25)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 6, 10, 52, 108);
+      ctx.fillStyle = '#06b6d4';
+      ctx.fillRect(x + 12, 58, 40, 10);
+    }
+  } else if (theme === 'lava') {
+    // Industrial Magma Bunker Steel Armor + Yellow-Black Hazard Band + Structural Ribs
+    ctx.fillStyle = '#292524';
+    ctx.fillRect(0, 0, 512, 128);
+    for (let x = 0; x < 512; x += 64) {
+      ctx.fillStyle = '#44403c';
+      ctx.fillRect(x + 4, 24, 56, 98);
+      ctx.fillStyle = '#1c1917';
+      ctx.fillRect(x, 24, 6, 104);
+      ctx.fillStyle = 'rgba(255,237,213,0.18)';
+      ctx.fillRect(x + 7, 26, 4, 94);
+    }
+    // Top industrial yellow-black warning fascia band
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, 512, 24);
+    ctx.clip();
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(0, 0, 512, 24);
+    ctx.fillStyle = '#facc15';
+    for (let i = -32; i < 560; i += 32) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0); ctx.lineTo(i + 16, 0); ctx.lineTo(i + 2, 24); ctx.lineTo(i - 14, 24);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  } else if (theme === 'dojo') {
+    // Traditional Cedar Timber Joinery Beams + Carved Stone Foundation
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = '#7c2d12';
+    ctx.fillRect(0, 0, 512, 54);
+    ctx.fillStyle = '#b91c1c';
+    ctx.fillRect(0, 12, 512, 10);
+    for (let x = 0; x < 512; x += 64) {
+      ctx.fillStyle = '#5c260d';
+      ctx.fillRect(x + 2, 0, 12, 128);
+      ctx.fillStyle = '#57534e';
+      ctx.fillRect(x + 16, 58, 46, 66);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fillRect(x + 16, 58, 46, 5);
+    }
+  } else if (theme === 'harbor') {
+    // Galleon Oak Hull Planks + Brass Straps + Cannon Port Silhouettes
+    ctx.fillStyle = '#431407';
+    ctx.fillRect(0, 0, 512, 128);
+    for (let y = 0; y < 128; y += 32) {
+      ctx.fillStyle = y % 64 === 0 ? '#7c2d12' : '#6b250e';
+      ctx.fillRect(0, y + 2, 512, 28);
+      ctx.fillStyle = 'rgba(254,243,199,0.12)';
+      ctx.fillRect(0, y + 2, 512, 4);
+    }
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(0, 8, 512, 8);
+    for (let x = 32; x < 512; x += 128) {
+      ctx.fillStyle = '#1c1917';
+      ctx.fillRect(x, 42, 44, 44);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x, 42, 44, 44);
+    }
+  } else {
+    // Orbital Station Titanium Bulkhead Ribs + Cyan Energy Vents
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 512, 128);
+    for (let x = 0; x < 512; x += 64) {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(x + 4, 8, 56, 112);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(x + 12, 20, 40, 88);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(x + 18, 54, 28, 12);
+    }
+  }
+
+  // Subtle grime & vertical AO darkening toward bottom edge
+  for (let i = 0; i < 160; i++) {
+    ctx.fillStyle = 'rgba(0,0,0,0.08)';
+    ctx.fillRect(rng() * 512, rng() * 128, 3, 3);
+  }
+  const vAO = ctx.createLinearGradient(0, 0, 0, 128);
+  vAO.addColorStop(0, 'rgba(0,0,0,0.22)');
+  vAO.addColorStop(0.25, 'rgba(0,0,0,0)');
+  vAO.addColorStop(1, 'rgba(0,0,0,0.42)');
+  ctx.fillStyle = vAO;
+  ctx.fillRect(0, 0, 512, 128);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(3, 1);
+  tex.anisotropy = 4;
   cache.set(key, tex);
   return tex;
 }

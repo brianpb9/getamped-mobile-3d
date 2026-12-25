@@ -438,7 +438,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   const ext = path.extname(filePath).toLowerCase();
-  const isAsset = urlPath.startsWith('/assets/');
+  const isAsset = urlPath.startsWith('/assets/') || urlPath.startsWith('/art/');
   res.writeHead(200, {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Cache-Control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
@@ -451,6 +451,23 @@ const server = http.createServer(async (req, res) => {
 // =========================================================================
 const VALID_STAGES = new Set(['colosseum', 'rooftop', 'magma', 'dojo', 'harbor', 'station']);
 const VALID_MODES = new Set(['ffa', '1v1', '2v2']);
+const VALID_BOT_DIFFS = new Set(['easy', 'normal', 'hard']);
+const VALID_STYLES = new Set(['fighter', 'spy', 'esper', 'armor']);
+const VALID_ACCESSORIES = new Set(['blaze', 'katana', 'cannon', 'wings', 'frost', 'giant', 'shadow', 'dragon']);
+const VALID_PALETTES = new Set([
+  'crimson', 'cobalt', 'emerald', 'amber',
+  'shinobi', 'pirate', 'saiyan', 'onepunch', 'reaper', 'slayer', 'sakura', 'goldking',
+]);
+const BOT_ROSTER = [
+  { name: 'BOT Kage', style: 'spy', accessory: 'katana', palette: 'shinobi' },
+  { name: 'BOT Ryo', style: 'fighter', accessory: 'blaze', palette: 'saiyan' },
+  { name: 'BOT Sora', style: 'esper', accessory: 'wings', palette: 'sakura' },
+  { name: 'BOT Kuro', style: 'spy', accessory: 'shadow', palette: 'reaper' },
+  { name: 'BOT Kai', style: 'fighter', accessory: 'dragon', palette: 'goldking' },
+  { name: 'BOT Jin', style: 'armor', accessory: 'giant', palette: 'pirate' },
+  { name: 'BOT Yuki', style: 'esper', accessory: 'frost', palette: 'slayer' },
+  { name: 'BOT Blitz', style: 'armor', accessory: 'cannon', palette: 'onepunch' },
+];
 const PRIORITY_COMBAT_EVENTS = new Set([
   'grab_suplex',
   'special_vfx',
@@ -518,8 +535,69 @@ function sanitizeMode(mode) {
   return VALID_MODES.has(mode) ? mode : 'ffa';
 }
 
+function sanitizeBotDifficulty(diff, fallback = 'normal') {
+  const clean = typeof diff === 'string' ? diff.trim().toLowerCase() : '';
+  return VALID_BOT_DIFFS.has(clean) ? clean : fallback;
+}
+
 function maxPlayersForMode(mode) {
   return mode === '1v1' ? 2 : 4;
+}
+
+function syncRoomSeats(room) {
+  room.players.forEach((p, idx) => {
+    p.spawnIndex = idx;
+    p.team = room.mode === '2v2' ? idx % 2 : idx;
+  });
+  const baseIdx = room.players.length;
+  room.bots.forEach((b, bIdx) => {
+    const seatIdx = baseIdx + bIdx;
+    b.spawnIndex = seatIdx;
+    b.team = room.mode === '2v2' ? seatIdx % 2 : seatIdx;
+  });
+}
+
+function createRoomBot(room, opts = {}) {
+  room.botSeq = (room.botSeq || 0) + 1;
+  const id = `bot_${room.botSeq}`;
+
+  const usedNames = new Set(room.bots.map((b) => b.name));
+  const usedPalettes = new Set([
+    ...room.bots.map((b) => b.palette),
+    ...room.players.map((p) => p.loadout?.palette).filter(Boolean),
+  ]);
+
+  let pool = BOT_ROSTER.filter((preset) => !usedNames.has(preset.name) && !usedPalettes.has(preset.palette));
+  if (pool.length === 0) {
+    pool = BOT_ROSTER.filter((preset) => !usedNames.has(preset.name));
+  }
+  if (pool.length === 0) {
+    pool = BOT_ROSTER;
+  }
+
+  const picked = pool[crypto.randomInt(pool.length)];
+  const rawStyle = typeof opts.style === 'string' ? opts.style.trim().toLowerCase() : '';
+  const rawAcc = typeof opts.accessory === 'string' ? opts.accessory.trim().toLowerCase() : '';
+  const rawPalette = typeof opts.palette === 'string' ? opts.palette.trim().toLowerCase() : '';
+
+  const style = VALID_STYLES.has(rawStyle) ? rawStyle : picked.style;
+  const accessory = VALID_ACCESSORIES.has(rawAcc) ? rawAcc : picked.accessory;
+  const palette = VALID_PALETTES.has(rawPalette) ? rawPalette : picked.palette;
+  const difficulty = sanitizeBotDifficulty(opts.difficulty, room.botDifficulty || 'normal');
+  const fallbackName = usedNames.has(picked.name) ? `${picked.name} #${room.botSeq}` : picked.name;
+  const name = opts.name !== undefined ? sanitizeName(opts.name, fallbackName) : fallbackName;
+
+  const seatIdx = room.players.length + room.bots.length;
+  return {
+    id,
+    name,
+    style,
+    accessory,
+    palette,
+    difficulty,
+    spawnIndex: seatIdx,
+    team: room.mode === '2v2' ? seatIdx % 2 : seatIdx,
+  };
 }
 
 function sendJson(ws, payload) {
@@ -542,6 +620,8 @@ function broadcastRoom(room, payload, excludePlayerId = null) {
 
 function serializeRoom(room) {
   const host = room.players.find((p) => p.id === room.hostId) || room.players[0];
+  const bots = Array.isArray(room.bots) ? room.bots : [];
+  const botDifficulty = sanitizeBotDifficulty(room.botDifficulty, 'normal');
   return {
     id: room.id,
     code: room.code,
@@ -553,6 +633,8 @@ function serializeRoom(room) {
     status: room.status,
     maxPlayers: room.maxPlayers,
     playersCount: room.players.length,
+    botsCount: bots.length,
+    botDifficulty,
     seed: room.seed,
     players: room.players.map((p, idx) => ({
       id: p.id,
@@ -563,11 +645,25 @@ function serializeRoom(room) {
       spawnIndex: p.spawnIndex !== undefined ? p.spawnIndex : idx,
       team: p.team !== undefined ? p.team : (room.mode === '2v2' ? idx % 2 : idx),
     })),
+    bots: bots.map((b, bIdx) => {
+      const seatIdx = room.players.length + bIdx;
+      return {
+        id: b.id,
+        name: b.name,
+        style: b.style,
+        accessory: b.accessory,
+        palette: b.palette,
+        difficulty: sanitizeBotDifficulty(b.difficulty, botDifficulty),
+        spawnIndex: b.spawnIndex !== undefined ? b.spawnIndex : seatIdx,
+        team: b.team !== undefined ? b.team : (room.mode === '2v2' ? seatIdx % 2 : seatIdx),
+      };
+    }),
   };
 }
 
 function serializeRoomSummary(room) {
   const host = room.players.find((p) => p.id === room.hostId) || room.players[0];
+  const botsCount = Array.isArray(room.bots) ? room.bots.length : 0;
   return {
     id: room.id,
     code: room.code,
@@ -575,6 +671,7 @@ function serializeRoomSummary(room) {
     stage: room.stage,
     mode: room.mode,
     playersCount: room.players.length,
+    botsCount,
     maxPlayers: room.maxPlayers,
     status: room.status,
   };
@@ -586,6 +683,7 @@ function createRoomForClient(client, opts = {}) {
   const mode = sanitizeMode(opts.mode);
   const stage = sanitizeStage(opts.stage);
   const isPublic = opts.isPublic !== undefined ? Boolean(opts.isPublic) : true;
+  const botDifficulty = sanitizeBotDifficulty(opts.botDifficulty, 'normal');
   const code = generateRoomCode();
   const id = generateRoomId();
 
@@ -606,11 +704,14 @@ function createRoomForClient(client, opts = {}) {
     stage,
     mode,
     isPublic,
+    botDifficulty,
     status: 'waiting',
     maxPlayers: maxPlayersForMode(mode),
     seed: 0,
     createdAt: Date.now(),
+    botSeq: 0,
     players: [player],
+    bots: [],
   };
 
   rooms.set(id, room);
@@ -653,6 +754,11 @@ function joinRoomForClient(client, room, opts = {}) {
 
   leaveCurrentRoom(client, false);
 
+  // If bots occupy remaining slots, displace the last bot so a joining human takes the seat
+  while (room.bots.length > 0 && room.players.length + room.bots.length >= room.maxPlayers) {
+    room.bots.pop();
+  }
+
   const idx = room.players.length;
   const player = {
     id: client.playerId,
@@ -665,6 +771,7 @@ function joinRoomForClient(client, room, opts = {}) {
   };
 
   room.players.push(player);
+  syncRoomSeats(room);
   client.roomId = room.id;
 
   const snap = serializeRoom(room);
@@ -701,10 +808,7 @@ function leaveCurrentRoom(client, notifySelf = true) {
   }
 
   if (room.status === 'waiting') {
-    room.players.forEach((p, i) => {
-      p.spawnIndex = i;
-      p.team = room.mode === '2v2' ? i % 2 : i;
-    });
+    syncRoomSeats(room);
   }
 
   const snap = serializeRoom(room);
@@ -778,7 +882,7 @@ function handleMessage(client, msg) {
 
       for (const room of rooms.values()) {
         if (!room.isPublic || room.status !== 'waiting') continue;
-        if (room.players.length >= room.maxPlayers) continue;
+        if (room.players.length + room.bots.length >= room.maxPlayers) continue;
         if (room.id === client.roomId) continue;
 
         if (!anyMatch) anyMatch = room;
@@ -856,9 +960,10 @@ function handleMessage(client, msg) {
         }
         room.mode = nextMode;
         room.maxPlayers = nextMax;
-        room.players.forEach((p, idx) => {
-          p.team = room.mode === '2v2' ? idx % 2 : idx;
-        });
+        if (room.players.length + room.bots.length > nextMax) {
+          room.bots.length = Math.max(0, nextMax - room.players.length);
+        }
+        syncRoomSeats(room);
       }
       if (msg.stage !== undefined) {
         room.stage = sanitizeStage(msg.stage);
@@ -866,6 +971,97 @@ function handleMessage(client, msg) {
       if (msg.isPublic !== undefined) {
         room.isPublic = Boolean(msg.isPublic);
       }
+      if (msg.botDifficulty !== undefined) {
+        const nextDiff = sanitizeBotDifficulty(msg.botDifficulty, room.botDifficulty);
+        room.botDifficulty = nextDiff;
+        room.bots.forEach((b) => {
+          b.difficulty = nextDiff;
+        });
+      }
+
+      broadcastRoom(room, { type: 'room_update', room: serializeRoom(room) });
+      return;
+    }
+
+    case 'add_bot': {
+      const { room } = getClientRoomAndPlayer(client);
+      if (!room) {
+        sendJson(client.ws, { type: 'error', message: 'Not in a room.' });
+        return;
+      }
+      if (room.hostId !== client.playerId) {
+        sendJson(client.ws, { type: 'error', message: 'Only the host can add bots.' });
+        return;
+      }
+      if (room.status !== 'waiting') {
+        sendJson(client.ws, { type: 'error', message: 'Cannot add bots during a match.' });
+        return;
+      }
+      if (room.players.length + room.bots.length >= room.maxPlayers) {
+        sendJson(client.ws, { type: 'error', message: 'Room is full.' });
+        return;
+      }
+
+      const bot = createRoomBot(room, msg);
+      room.bots.push(bot);
+      syncRoomSeats(room);
+      broadcastRoom(room, { type: 'room_update', room: serializeRoom(room) });
+      return;
+    }
+
+    case 'remove_bot': {
+      const { room } = getClientRoomAndPlayer(client);
+      if (!room) {
+        sendJson(client.ws, { type: 'error', message: 'Not in a room.' });
+        return;
+      }
+      if (room.hostId !== client.playerId) {
+        sendJson(client.ws, { type: 'error', message: 'Only the host can remove bots.' });
+        return;
+      }
+      if (room.status !== 'waiting') {
+        sendJson(client.ws, { type: 'error', message: 'Cannot remove bots during a match.' });
+        return;
+      }
+
+      if (room.bots.length > 0) {
+        const targetId = typeof msg.botId === 'string' && msg.botId.trim()
+          ? msg.botId.trim()
+          : (typeof msg.id === 'string' && msg.id.trim() ? msg.id.trim() : '');
+        if (targetId) {
+          const idx = room.bots.findIndex((b) => b.id === targetId);
+          if (idx !== -1) room.bots.splice(idx, 1);
+        } else {
+          room.bots.pop();
+        }
+        syncRoomSeats(room);
+      }
+
+      broadcastRoom(room, { type: 'room_update', room: serializeRoom(room) });
+      return;
+    }
+
+    case 'set_bot_diff': {
+      const { room } = getClientRoomAndPlayer(client);
+      if (!room) {
+        sendJson(client.ws, { type: 'error', message: 'Not in a room.' });
+        return;
+      }
+      if (room.hostId !== client.playerId) {
+        sendJson(client.ws, { type: 'error', message: 'Only the host can change bot difficulty.' });
+        return;
+      }
+      if (room.status !== 'waiting') {
+        sendJson(client.ws, { type: 'error', message: 'Cannot change bot difficulty during a match.' });
+        return;
+      }
+
+      const rawDiff = msg.difficulty !== undefined ? msg.difficulty : msg.botDifficulty;
+      const nextDiff = sanitizeBotDifficulty(rawDiff, room.botDifficulty);
+      room.botDifficulty = nextDiff;
+      room.bots.forEach((b) => {
+        b.difficulty = nextDiff;
+      });
 
       broadcastRoom(room, { type: 'room_update', room: serializeRoom(room) });
       return;
@@ -903,16 +1099,15 @@ function handleMessage(client, msg) {
 
       room.status = 'playing';
       room.seed = crypto.randomInt(1, 2_147_483_647);
-      room.players.forEach((p, idx) => {
-        p.spawnIndex = idx;
-        p.team = room.mode === '2v2' ? idx % 2 : idx;
-      });
+      syncRoomSeats(room);
 
       const fillBots = msg.fillBots !== undefined ? Boolean(msg.fillBots) : true;
       const snap = serializeRoom(room);
       broadcastRoom(room, {
         type: 'match_start',
         room: snap,
+        bots: snap.bots,
+        botDifficulty: room.botDifficulty,
         fillBots,
         seed: room.seed,
       });
@@ -929,11 +1124,10 @@ function handleMessage(client, msg) {
       if (!room) return;
       if (room.status !== 'waiting') {
         room.status = 'waiting';
-        room.players.forEach((p, idx) => {
+        room.players.forEach((p) => {
           p.ready = false;
-          p.spawnIndex = idx;
-          p.team = room.mode === '2v2' ? idx % 2 : idx;
         });
+        syncRoomSeats(room);
         broadcastRoom(room, { type: 'room_update', room: serializeRoom(room) });
       } else {
         sendJson(client.ws, { type: 'room_update', room: serializeRoom(room) });

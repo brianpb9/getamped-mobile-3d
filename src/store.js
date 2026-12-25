@@ -1457,7 +1457,9 @@ export function recordMatchResult({
 // =========================================================================
 // LIVE + OFFLINE FALLBACK GLOBAL LEADERBOARD
 // =========================================================================
-const LEADERBOARD_ENDPOINT = '/api/leaderboard';
+const LEADERBOARD_ENDPOINT = (typeof location !== 'undefined' && location.hostname && location.hostname.endsWith('.vercel.app'))
+  ? 'https://getamped-mobile-3d-816019241839.asia-southeast1.run.app/api/leaderboard'
+  : '/api/leaderboard';
 let cachedGlobalLeaderboard = null;
 
 const GLOBAL_LEADERBOARD_SEEDS = [

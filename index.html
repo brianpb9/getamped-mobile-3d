@@ -76,10 +76,10 @@
         </div>
       </div>
 
-      <!-- Transparent Hero Showcase (Sculpted 3D Fighter — Swipe 360° & Tap to Pose!) -->
+      <!-- Transparent Hero Showcase (AAA Logo + Sculpted 3D Fighter — Swipe 360° & Tap!) -->
       <div id="dashHeroZone" class="dash-hero">
         <div class="hero-brand">
-          <h1 class="brand-wordmark">Brawl <span class="wordmark-gold">Amped</span></h1>
+          <img src="/art/logo.webp" alt="Brawl Amped: 3D Arena" class="hero-logo-img" draggable="false" />
           <button id="heroCustomizeBtn" type="button" class="hero-sub-pill">
             <span id="heroFighterTag">Fighter • Blaze</span>
             <svg viewBox="0 0 24 24" class="ico-xs"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -88,9 +88,9 @@
         <div id="lobbyDragHint" class="lobby-drag-hint">Geser 360° • Tap Karakter</div>
       </div>
 
-      <!-- Action Stack -->
+      <!-- Action Stack (MahjongKuy-Grade Clean Hierarchy) -->
       <div class="dash-stack">
-        <!-- Primary Split CTA: Play Online -->
+        <!-- Primary Split CTA: Play Online / Match Flow -->
         <div class="primary-split-card">
           <button id="btnPlayOnline" type="button" class="split-main">
             <span class="split-icon-badge">
@@ -98,7 +98,7 @@
             </span>
             <span class="card-copy">
               <span class="split-title">Play Online</span>
-              <span class="split-sub">Auto-match • 3D Arena PvP</span>
+              <span class="split-sub">Pilih Karakter • Ruang Tunggu • Arena</span>
             </span>
           </button>
           <button id="btnMatchSettings" type="button" class="split-config">
@@ -286,33 +286,81 @@
     </div>
 
     <!-- ================================================================
-         MODALS: WAITING ROOM, OPEN ARENAS, FRIENDS, SETTINGS, SHOP, PROFILE, RANKS, DAILY, COMBO
+         5-STEP PRO PRE-MATCH FLOW (MAHJONGKUY-INSPIRED!)
+         Step 2: Character Select -> Step 3: Waiting Room (+Pasang Bot / Edit Profil)
+         -> Step 4: Visual 6-Arena Gallery -> Step 5: Cinematic VS Loading Screen
          ================================================================ -->
+
+    <!-- STEP 2: CHARACTER SELECT MODAL -->
+    <div id="charSelectModal" class="modal-backdrop hidden">
+      <div class="glass-card sheet-modal char-select-sheet">
+        <div class="sheet-hdr">
+          <div>
+            <div class="sheet-title" id="charSelectTitle">1. Pilih Karakter</div>
+            <div class="sheet-sub" id="charSelectSub">Pilih style, skin anime, &amp; jurus sebelum masuk ruang tunggu</div>
+          </div>
+          <button type="button" class="close-x" data-close="charSelectModal">✕</button>
+        </div>
+
+        <div class="char-select-tabs" id="charSelectTabs">
+          <button type="button" class="char-tab active" data-ctab="style">Style</button>
+          <button type="button" class="char-tab" data-ctab="skin">Skin Anime</button>
+          <button type="button" class="char-tab" data-ctab="acc">8 Jurus</button>
+        </div>
+
+        <div id="charStatWrap" class="stat-row" style="margin:6px 0 8px;">
+          <div><div class="stat-lbl">STR</div><div class="stat-track"><div id="csStatStr" class="stat-fill" style="background:#ef4444;width:84%"></div></div></div>
+          <div><div class="stat-lbl">TEC</div><div class="stat-track"><div id="csStatTec" class="stat-fill" style="background:#3b82f6;width:62%"></div></div></div>
+          <div><div class="stat-lbl">SPD</div><div class="stat-track"><div id="csStatSpd" class="stat-fill" style="background:#10b981;width:72%"></div></div></div>
+          <div><div class="stat-lbl">JMP</div><div class="stat-track"><div id="csStatJmp" class="stat-fill" style="background:#f59e0b;width:74%"></div></div></div>
+          <div><div class="stat-lbl">DEF</div><div class="stat-track"><div id="csStatDef" class="stat-fill" style="background:#6366f1;width:68%"></div></div></div>
+        </div>
+
+        <div id="charSelectGrid" class="studio-grid list-scroll" style="max-height:230px;"></div>
+
+        <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
+          <button id="btnCharNextRoom" type="button" class="play-cta char-select-cta">LANJUT KE RUANG TUNGGU →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP 3: MAHJONGKUY-STYLE WAITING ROOM (4 SEATS + EDIT PENCIL + PASANG BOT + NEXT ARENA) -->
     <div id="waitingModal" class="modal-backdrop hidden">
       <div class="glass-card sheet-modal">
         <div class="sheet-hdr">
           <div>
-            <div class="sheet-title" id="waitTitle">Ruang Tunggu</div>
-            <div class="sheet-sub" id="waitSub">Mencari pemain online • 0:00</div>
+            <div class="sheet-title" id="waitTitle">2. Ruang Tunggu</div>
+            <div class="sheet-sub" id="waitSub">1/4 pemain • Tunggu teman atau pasang Bot</div>
           </div>
           <div class="room-code-box">
-            <span id="waitCode" class="code-txt">------</span>
+            <span id="waitCode" class="code-txt">LOCAL</span>
             <button id="btnCopyRoom" type="button" class="mini-pill">Copy Link</button>
           </div>
         </div>
 
-        <div id="waitSeats" class="seats-grid"></div>
+        <!-- 4-Seat Visual Arena Box (Your slot has Edit Pencil; Empty slots have +Pasang Bot!) -->
+        <div class="wait-arena-box">
+          <div id="waitSeats" class="wait-seat-grid"></div>
+          <div class="wait-share-row" style="margin-top:8px;">
+            <span id="waitTimerPill" class="wait-timer-pill">Menunggu 0:00</span>
+            <button id="btnWaitFillBots" type="button" class="mini-pill" style="border-color:rgba(250,204,21,0.5);color:#fef08a;">+ Isi Semua Bot</button>
+            <button id="btnWaitEditChar" type="button" class="mini-pill">Ganti Karakter</button>
+          </div>
+        </div>
 
-        <div id="waitHostControls" class="host-bar">
-          <select id="waitStageSelect" class="mini-select">
-            <option value="colosseum">Stage: Sky Colosseum</option>
-            <option value="rooftop">Stage: Cyber Rooftop</option>
-            <option value="magma">Stage: Magma Bridge</option>
-          </select>
+        <div id="waitHostControls" class="host-bar" style="margin-top:8px;">
           <select id="waitModeSelect" class="mini-select">
             <option value="ffa">Mode: 4P FFA</option>
             <option value="1v1">Mode: 1 vs 1</option>
             <option value="2v2">Mode: 2 vs 2</option>
+          </select>
+          <select id="waitDiffSelect" class="mini-select">
+            <option value="easy">Bot: Easy</option>
+            <option value="normal" selected>Bot: Normal</option>
+            <option value="hard">Bot: Hard Pro</option>
+          </select>
+          <select id="waitStageSelect" class="mini-select hidden">
+            <option value="colosseum">Stage: Sky Colosseum</option>
           </select>
         </div>
 
@@ -321,7 +369,7 @@
           <div class="chat-quick-row">
             <button type="button" class="quick-chat-chip" data-msg="Gas tarung!">Gas!</button>
             <button type="button" class="quick-chat-chip" data-msg="Sudah siap!">Siap!</button>
-            <button type="button" class="quick-chat-chip" data-msg="Awas Ring-Out!">Awas RO!</button>
+            <button type="button" class="quick-chat-chip" data-msg="Pasang bot aja!">Pasang Bot!</button>
           </div>
           <div class="chat-input-row">
             <input id="waitChatInput" type="text" maxlength="60" class="text-input" placeholder="Chat di ruang tunggu..." />
@@ -330,10 +378,54 @@
         </div>
 
         <div class="wait-actions">
-          <button id="btnWaitStartBots" type="button" class="play-cta">MULAI TARUNG (+ BOT)</button>
+          <button id="btnWaitNextArena" type="button" class="play-cta">NEXT: PILIH ARENA →</button>
+          <button id="btnWaitStartBots" type="button" class="play-cta hidden">MULAI TARUNG (+ BOT)</button>
           <div class="choice-grid-2">
             <button id="btnWaitReady" type="button" class="sec-btn">Siap (Ready)</button>
             <button id="btnWaitLeave" type="button" class="sec-btn danger-btn">Keluar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP 4: VISUAL 6-ARENA ART GALLERY -->
+    <div id="arenaSelectModal" class="modal-backdrop hidden">
+      <div class="glass-card sheet-modal">
+        <div class="sheet-hdr">
+          <div>
+            <div class="sheet-title">3. Pilih Arena</div>
+            <div class="sheet-sub">Pilih lokasi pertarungan 3D sebelum masuk arena</div>
+          </div>
+          <button id="btnArenaBackRoom" type="button" class="mini-pill">← Ruang Tunggu</button>
+        </div>
+
+        <div id="arenaGalleryGrid" class="arena-gallery-grid list-scroll" style="max-height:360px;"></div>
+
+        <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
+          <button id="btnArenaPlayNow" type="button" class="play-cta">PLAY ARENA!</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP 5: CINEMATIC VS LOADING SCREEN -->
+    <div id="matchLoadingOverlay" class="match-loading-overlay hidden">
+      <img id="loadingBgArt" src="/art/arenas/colosseum.webp" alt="" class="loading-bg-art" />
+      <div class="loading-content">
+        <div class="loading-stage-hdr">
+          <span id="loadingModeBadge" class="loading-mode-badge">4P FREE FOR ALL</span>
+          <h2 id="loadingStageName" class="loading-stage-name">SKY COLOSSEUM</h2>
+        </div>
+
+        <div id="loadingVsGrid" class="loading-vs-grid"></div>
+
+        <div class="loading-footer">
+          <div id="loadingTip" class="loading-tip">Tips: Dekati musuh Guard lalu tekan SMASH untuk BANTING SUPLEX!</div>
+          <div class="loading-bar-track">
+            <div id="loadingBarFill" class="loading-bar-fill" style="width:0%"></div>
+          </div>
+          <div class="loading-meta-row">
+            <span id="loadingPctTxt">Memuat Arena 3D... 0%</span>
+            <button id="btnSkipLoading" type="button" class="loading-skip-btn">Skip →</button>
           </div>
         </div>
       </div>

@@ -5,6 +5,7 @@ import {
   getSettings, updateSettings, getAchievements, claimAchievement,
   hasClaimableRewards, fetchGlobalLeaderboard
 } from './store.js';
+import { getSkillIconUrl, getArenaArtUrl, UI_ICONS } from './icons.js';
 import { mp } from './multiplayer.js';
 
 export function initBrawlKuyUI(ctx) {
@@ -12,6 +13,7 @@ export function initBrawlKuyUI(ctx) {
 
   let activeShopCat = 'featured';
   let activeStudioTab = 'style';
+  let activeCharTab = 'style';
   let waitTimerSec = 0;
   let waitInterval = null;
   let toastTimer = null;
@@ -28,7 +30,7 @@ export function initBrawlKuyUI(ctx) {
   }
 
   function openModal(id) {
-    ['waitingModal', 'openRoomsModal', 'friendsModal', 'matchSettingsModal', 'shopModal', 'profileModal', 'ranksModal', 'dailyModal', 'comboModal', 'settingsModal'].forEach((m) => {
+    ['charSelectModal', 'waitingModal', 'arenaSelectModal', 'openRoomsModal', 'friendsModal', 'matchSettingsModal', 'shopModal', 'profileModal', 'ranksModal', 'dailyModal', 'comboModal', 'settingsModal'].forEach((m) => {
       if (m !== id) $(m)?.classList.add('hidden');
     });
     $(id)?.classList.remove('hidden');
@@ -45,7 +47,7 @@ export function initBrawlKuyUI(ctx) {
     document.body.classList.toggle('hud-lg', s.hudScale === 'lg');
     Config.camShake = s.camShake !== false;
     Config.gfxQuality = s.gfxQuality || 'high';
-    scene3d.setQuality?.(s.gfxQuality !== 'fast');
+    scene3d.setQuality?.(Config.gfxQuality);
   }
   applySettings();
 
@@ -150,16 +152,16 @@ export function initBrawlKuyUI(ctx) {
         const active = p.equipped.palette === pal.id;
         return `<button type="button" data-eq-kind="palette" data-eq-id="${pal.id}" data-locked="${!owned}" class="pill-choice ${active ? 'active' : ''} ${!owned ? 'locked' : ''}">
           <span><span class="swatch-inline" style="background:${pal.main};"></span>${pal.name}</span>
-          <span class="pill-sub">${active ? 'Dipakai ✓' : (owned ? 'Milikmu' : '🔒 Beli di Shop')}</span>
+          <span class="pill-sub">${active ? 'Dipakai ✓' : (owned ? 'Milikmu' : 'Beli di Shop')}</span>
         </button>`;
       }).join('');
     } else if (activeStudioTab === 'acc') {
       wrap.innerHTML = Object.values(ACCESSORIES).map((a) => {
         const owned = isOwned('accessory', a.id, p);
         const active = p.equipped.accessory === a.id;
-        return `<button type="button" data-eq-kind="accessory" data-eq-id="${a.id}" data-locked="${!owned}" class="pill-choice ${active ? 'active' : ''} ${!owned ? 'locked' : ''}">
-          <span><span class="swatch-inline" style="background:${a.color};"></span>${a.name}</span>
-          <span class="pill-sub">${active ? a.specialName + ' ✓' : (owned ? a.specialName : '🔒 Beli di Shop')}</span>
+        return `<button type="button" data-eq-kind="accessory" data-eq-id="${a.id}" data-locked="${!owned}" class="pill-choice acc-art-card ${active ? 'active' : ''} ${!owned ? 'locked' : ''}">
+          <span style="display:flex;align-items:center;gap:6px;"><img src="${getSkillIconUrl(a.id)}" class="acc-art-thumb" alt="" />${a.short}</span>
+          <span class="pill-sub">${active ? a.specialName + ' ✓' : (owned ? a.specialName : 'Beli di Shop')}</span>
         </button>`;
       }).join('');
     } else if (activeStudioTab === 'trail') {
@@ -168,7 +170,7 @@ export function initBrawlKuyUI(ctx) {
         const active = p.equipped.trail === tr.id;
         return `<button type="button" data-eq-kind="trail" data-eq-id="${tr.id}" data-locked="${!owned}" class="pill-choice ${active ? 'active' : ''} ${!owned ? 'locked' : ''}">
           <span><span class="swatch-inline" style="background:${tr.color};"></span>${tr.name}</span>
-          <span class="pill-sub">${active ? 'Aktif ✓' : (owned ? tr.rarity : '🔒 Beli di Shop')}</span>
+          <span class="pill-sub">${active ? 'Aktif ✓' : (owned ? tr.rarity : 'Beli di Shop')}</span>
         </button>`;
       }).join('');
     } else {
@@ -178,7 +180,7 @@ export function initBrawlKuyUI(ctx) {
         const active = p.equipped.title === t;
         return `<button type="button" data-eq-kind="title" data-eq-id="${t}" data-locked="${!owned}" class="pill-choice ${active ? 'active' : ''} ${!owned ? 'locked' : ''}">
           <span>${t}</span>
-          <span class="pill-sub">${active ? 'Dipakai ✓' : (owned ? 'Milikmu' : '🔒 Beli di Shop')}</span>
+          <span class="pill-sub">${active ? 'Dipakai ✓' : (owned ? 'Milikmu' : 'Beli di Shop')}</span>
         </button>`;
       }).join('');
     }
@@ -192,8 +194,10 @@ export function initBrawlKuyUI(ctx) {
         }
         const res = equipItem(btn.dataset.eqKind, btn.dataset.eqId);
         if (res.ok) {
+          AudioEngine.uiClick?.();
           refreshDashboard();
           renderStudioTab();
+          scene3d.triggerLobbyPose?.();
           if (mp.inRoom) mp.updateLoadout(Config.nickname, getLoadout());
         }
       };
@@ -201,7 +205,7 @@ export function initBrawlKuyUI(ctx) {
   }
 
   // =========================================================================
-  // SHOP MODAL
+  // SHOP MODAL (Painted Accessory Art + Anime Skins)
   // =========================================================================
   function openShop() {
     refreshDashboard();
@@ -215,10 +219,10 @@ export function initBrawlKuyUI(ctx) {
     $('shopGems').textContent = p.gems.toLocaleString('id-ID');
 
     $('shopCatTabs').innerHTML = SHOP_CATEGORIES.map((c) => `
-      <button type="button" data-scat="${c.id}" class="shop-cat-pill ${activeShopCat === c.id ? 'active' : ''}">${c.icon || ''} ${c.label}</button>
+      <button type="button" data-scat="${c.id}" class="shop-cat-pill ${activeShopCat === c.id ? 'active' : ''}">${c.label}</button>
     `).join('');
     $('shopCatTabs').querySelectorAll('button').forEach((b) => {
-      b.onclick = () => { activeShopCat = b.dataset.scat; renderShop(); };
+      b.onclick = () => { AudioEngine.uiClick?.(); activeShopCat = b.dataset.scat; renderShop(); };
     });
 
     const items = SHOP_CATALOG[activeShopCat] || SHOP_CATALOG.featured;
@@ -228,16 +232,20 @@ export function initBrawlKuyUI(ctx) {
       const equipped = owned && p.equipped[it.grantKind] === it.grantId;
       const rarCls = it.rarity === 'Legendary' ? 'rarity-legendary' : (it.rarity === 'Epic' ? 'rarity-epic' : '');
       const previewBg = it.previewColor || it.color || '#334155';
+      const isAccArt = it.grantKind === 'accessory' && it.grantId;
+      const orbInner = isAccArt
+        ? `<img src="${getSkillIconUrl(it.grantId)}" alt="" />`
+        : `<span style="font-size:13px;font-weight:900;color:#fff;">${(it.name || 'S').slice(0, 2).toUpperCase()}</span>`;
       const priceTxt = isIap
         ? (it.priceLabel || `Rp ${(it.price || 0).toLocaleString('id-ID')}`)
-        : (it.price === 0 ? 'GRATIS' : `${it.currency === 'gems' ? '💎' : '🪙'} ${it.price}`);
+        : (it.price === 0 ? 'GRATIS' : `${it.currency === 'gems' ? 'G' : 'C'} ${it.price}`);
       const btnCls = isIap ? 'iap' : (equipped ? 'equipped' : (owned ? 'owned' : ''));
       const btnLbl = isIap ? `${priceTxt} (Segera)` : (equipped ? 'Dipakai ✓' : (owned ? 'Pakai' : `Beli • ${priceTxt}`));
       return `
         <div class="shop-card">
           <div>
             <div class="shop-card-top">
-              <div class="shop-preview-orb" style="background:${previewBg};">${it.icon || '✨'}</div>
+              <div class="shop-preview-orb" style="background:${previewBg};">${orbInner}</div>
               <span class="rarity-tag ${rarCls}">${it.rarity || 'Rare'}</span>
             </div>
             <div class="shop-name" style="margin-top:6px;">${it.name}</div>
@@ -490,60 +498,400 @@ export function initBrawlKuyUI(ctx) {
   }
 
   // =========================================================================
-  // MULTIPLAYER WAITING ROOM & OPEN ARENAS (REAL WEBSOCKET!)
+  // 5-STEP PRO PRE-MATCH FLOW (MAHJONGKUY-INSPIRED!)
+  // Step 2: Character Select -> Step 3: Waiting Room (+Pasang Bot / Edit Profil)
+  // -> Step 4: Visual 6-Arena Art Gallery -> Step 5: Cinematic VS Loading Screen
   // =========================================================================
+  const LOCAL_BOT_PRESETS = [
+    { name: 'BOT Kage', style: 'spy', accessory: 'katana', palette: 'shinobi' },
+    { name: 'BOT Luffy', style: 'fighter', accessory: 'blaze', palette: 'pirate' },
+    { name: 'BOT Titan', style: 'armor', accessory: 'giant', palette: 'saiyan' },
+    { name: 'BOT Sora', style: 'esper', accessory: 'frost', palette: 'sakura' },
+    { name: 'BOT Vex', style: 'spy', accessory: 'shadow', palette: 'reaper' },
+    { name: 'BOT Nova', style: 'esper', accessory: 'dragon', palette: 'onepunch' }
+  ];
+
+  const Flow = {
+    entryIntent: 'online', // 'online' | 'practice' | 'friends'
+    editingFromRoom: false,
+    isLocalRoom: false,
+    localRoom: {
+      code: 'LOCAL',
+      mode: 'ffa',
+      stage: 'colosseum',
+      botDifficulty: 'normal',
+      ready: true,
+      bots: []
+    },
+    loadingTimer: null
+  };
+
+  function makeLocalBot(existingBots) {
+    const usedNames = new Set(existingBots.map((b) => b.name));
+    const pick = LOCAL_BOT_PRESETS.find((b) => !usedNames.has(b.name)) || LOCAL_BOT_PRESETS[existingBots.length % LOCAL_BOT_PRESETS.length];
+    return {
+      id: 'lbot_' + Math.random().toString(36).slice(2, 7),
+      ...pick,
+      difficulty: Flow.localRoom.botDifficulty || Config.difficulty || 'normal'
+    };
+  }
+
+  // --- STEP 2: CHARACTER SELECT ---
+  function renderCharSelect() {
+    const p = loadProfile();
+    const st = STYLES[p.equipped.style] || STYLES.fighter;
+    $('charStatWrap')?.classList.toggle('hidden', activeCharTab !== 'style');
+    if ($('csStatStr')) $('csStatStr').style.width = st.stats.str + '%';
+    if ($('csStatTec')) $('csStatTec').style.width = st.stats.tec + '%';
+    if ($('csStatSpd')) $('csStatSpd').style.width = st.stats.spd + '%';
+    if ($('csStatJmp')) $('csStatJmp').style.width = st.stats.jmp + '%';
+    if ($('csStatDef')) $('csStatDef').style.width = st.stats.def + '%';
+
+    document.querySelectorAll('#charSelectTabs .char-tab').forEach((t) => {
+      t.classList.toggle('active', t.dataset.ctab === activeCharTab);
+    });
+
+    const wrap = $('charSelectGrid');
+    if (!wrap) return;
+    if (activeCharTab === 'style') {
+      wrap.innerHTML = Object.values(STYLES).map((s) => `
+        <button type="button" data-eq-kind="style" data-eq-id="${s.id}" class="pill-choice ${p.equipped.style === s.id ? 'active' : ''}">
+          <span>${s.name}</span><span class="pill-sub">${s.tag}</span>
+        </button>`).join('');
+    } else if (activeCharTab === 'skin') {
+      wrap.innerHTML = PALETTES.map((pal) => {
+        const owned = isOwned('palette', pal.id, p);
+        const active = p.equipped.palette === pal.id;
+        return `<button type="button" data-eq-kind="palette" data-eq-id="${pal.id}" data-locked="${!owned}" class="pill-choice ${active ? 'active' : ''} ${!owned ? 'locked' : ''}">
+          <span><span class="swatch-inline" style="background:${pal.main};"></span>${pal.name}</span>
+          <span class="pill-sub">${active ? 'Dipakai ✓' : (owned ? 'Milikmu' : 'Beli di Shop')}</span>
+        </button>`;
+      }).join('');
+    } else {
+      wrap.innerHTML = Object.values(ACCESSORIES).map((a) => {
+        const owned = isOwned('accessory', a.id, p);
+        const active = p.equipped.accessory === a.id;
+        return `<button type="button" data-eq-kind="accessory" data-eq-id="${a.id}" data-locked="${!owned}" class="pill-choice acc-art-card ${active ? 'active' : ''} ${!owned ? 'locked' : ''}">
+          <span style="display:flex;align-items:center;gap:6px;"><img src="${getSkillIconUrl(a.id)}" class="acc-art-thumb" alt="" />${a.short}</span>
+          <span class="pill-sub">${active ? a.specialName + ' ✓' : (owned ? a.specialName : 'Beli di Shop')}</span>
+        </button>`;
+      }).join('');
+    }
+
+    wrap.querySelectorAll('button').forEach((btn) => {
+      btn.onclick = () => {
+        if (btn.dataset.locked === 'true') {
+          activeShopCat = activeCharTab === 'skin' ? 'skins' : 'accessories';
+          openShop();
+          return;
+        }
+        const res = equipItem(btn.dataset.eqKind, btn.dataset.eqId);
+        if (res.ok) {
+          AudioEngine.uiClick?.();
+          refreshDashboard();
+          renderCharSelect();
+          scene3d.triggerLobbyPose?.();
+          if (mp.inRoom) mp.updateLoadout(Config.nickname, getLoadout());
+        }
+      };
+    });
+  }
+
+  function openCharSelect(intent = 'online', fromRoom = false) {
+    Flow.entryIntent = intent;
+    Flow.editingFromRoom = fromRoom;
+    if ($('charSelectTitle')) $('charSelectTitle').textContent = fromRoom ? 'Ganti Karakter & Jurus' : '1. Pilih Karakter';
+    if ($('btnCharNextRoom')) $('btnCharNextRoom').textContent = fromRoom ? 'SIMPAN & KEMBALI KE RUANG TUNGGU' : 'LANJUT KE RUANG TUNGGU →';
+    renderCharSelect();
+    openModal('charSelectModal');
+  }
+
+  document.querySelectorAll('#charSelectTabs .char-tab').forEach((t) => {
+    t.onclick = () => { AudioEngine.uiClick?.(); activeCharTab = t.dataset.ctab; renderCharSelect(); };
+  });
+
+  // --- STEP 3: MAHJONGKUY-STYLE WAITING ROOM (ONLINE OR LOCAL!) ---
   function startWaitTimer() {
     clearInterval(waitInterval);
     waitTimerSec = 0;
+    const updateTxt = () => {
+      const m = Math.floor(waitTimerSec / 60), s = waitTimerSec % 60;
+      if ($('waitTimerPill')) $('waitTimerPill').textContent = `Menunggu ${m}:${s < 10 ? '0' : ''}${s}`;
+    };
+    updateTxt();
     waitInterval = setInterval(() => {
       waitTimerSec++;
-      const m = Math.floor(waitTimerSec / 60), s = waitTimerSec % 60;
-      const room = mp.room;
-      if (room && $('waitSub')) {
-        $('waitSub').textContent = `${room.players.length}/${room.maxPlayers} pemain • Menunggu ${m}:${s < 10 ? '0' : ''}${s}`;
-      }
+      updateTxt();
     }, 1000);
   }
 
   function stopWaitTimer() { clearInterval(waitInterval); waitInterval = null; }
 
-  function renderWaitingRoom(room) {
+  function openLocalWaitingRoom() {
+    Flow.isLocalRoom = true;
+    Flow.localRoom.mode = Config.mode || 'ffa';
+    Flow.localRoom.stage = Config.stage || 'colosseum';
+    Flow.localRoom.botDifficulty = Config.difficulty || 'normal';
+    Flow.localRoom.ready = true;
+    if (Flow.localRoom.bots.length === 0) {
+      Flow.localRoom.bots = [makeLocalBot([])];
+    }
+    $('waitChatLog').innerHTML = '';
+    appendChat('', 'Ruang Tunggu siap! Tap "+ Pasang Bot" untuk tambah lawan atau langsung klik NEXT: PILIH ARENA.', true);
+    renderWaitingRoom(null);
+    startWaitTimer();
+    openModal('waitingModal');
+  }
+
+  function getActiveRoomSnapshot() {
+    if (!Flow.isLocalRoom && mp.room) return mp.room;
+    const p = loadProfile();
+    const maxP = Flow.localRoom.mode === '1v1' ? 2 : 4;
+    return {
+      code: 'LOCAL',
+      isPublic: false,
+      isLocal: true,
+      hostId: 'local_me',
+      mode: Flow.localRoom.mode,
+      stage: Flow.localRoom.stage,
+      botDifficulty: Flow.localRoom.botDifficulty,
+      maxPlayers: maxP,
+      players: [{ id: 'local_me', name: p.nickname || 'Fighter', ready: Flow.localRoom.ready, loadout: getLoadout() }],
+      bots: Flow.localRoom.bots.slice(0, maxP - 1)
+    };
+  }
+
+  function renderWaitingRoom(onlineRoom) {
+    const room = onlineRoom || getActiveRoomSnapshot();
     if (!room) return;
-    $('waitTitle').textContent = room.isPublic ? 'Ruang Tunggu Online' : 'Room Bareng Teman';
-    $('waitCode').textContent = room.code;
-    $('waitSub').textContent = `${room.players.length}/${room.maxPlayers} pemain • ${STAGES[room.stage]?.name || room.stage}`;
-    $('waitStageSelect').value = room.stage || 'colosseum';
-    $('waitModeSelect').value = room.mode || 'ffa';
-    const isHost = mp.isHost;
-    $('waitHostControls').classList.toggle('hidden', !isHost);
-    $('btnWaitStartBots').classList.toggle('hidden', !isHost);
-    $('btnWaitStartBots').textContent = room.players.length > 1
-      ? `MULAI TARUNG (${room.players.length}P + BOT)`
-      : 'MULAI SEKARANG (+ BOT)';
+    const isLocal = !!room.isLocal || Flow.isLocalRoom;
+    const myId = isLocal ? 'local_me' : mp.playerId;
+    const isHost = isLocal ? true : mp.isHost;
+    const maxP = room.maxPlayers || (room.mode === '1v1' ? 2 : 4);
+    const bots = Array.isArray(room.bots) ? room.bots : [];
+    const totalSeated = room.players.length + bots.length;
+
+    $('waitTitle').textContent = isLocal ? '2. Ruang Tunggu (Practice)' : (room.isPublic ? '2. Ruang Tunggu Online' : '2. Room Bareng Teman');
+    $('waitCode').textContent = isLocal ? 'SOLO' : room.code;
+    $('btnCopyRoom')?.classList.toggle('hidden', isLocal);
+    $('waitSub').textContent = `${totalSeated}/${maxP} terisi (${room.players.length} Pemain • ${bots.length} Bot)`;
+    if ($('waitModeSelect')) $('waitModeSelect').value = room.mode || 'ffa';
+    if ($('waitDiffSelect')) $('waitDiffSelect').value = room.botDifficulty || Config.difficulty || 'normal';
+    if ($('waitStageSelect')) $('waitStageSelect').value = room.stage || Config.stage || 'colosseum';
+
+    $('waitHostControls')?.classList.toggle('hidden', !isHost);
+    $('btnWaitFillBots')?.classList.toggle('hidden', !isHost || totalSeated >= maxP);
+    if ($('btnWaitNextArena')) {
+      $('btnWaitNextArena').classList.toggle('hidden', !isHost);
+      $('btnWaitNextArena').textContent = totalSeated >= 2
+        ? `NEXT: PILIH ARENA (${totalSeated} PETARUNG) →`
+        : 'NEXT: PILIH ARENA (+ AUTO BOT) →';
+    }
 
     const seats = [];
-    for (let i = 0; i < (room.maxPlayers || 4); i++) {
+    // 1. Seated human players
+    for (let i = 0; i < room.players.length; i++) {
       const pl = room.players[i];
-      if (pl) {
-        const pal = PALETTES.find((x) => x.id === pl.loadout?.palette) || PALETTES[i % PALETTES.length];
-        const st = STYLES[pl.loadout?.style] || STYLES.fighter;
-        const ac = ACCESSORIES[pl.loadout?.accessory] || ACCESSORIES.blaze;
-        seats.push(`
-          <div class="seat-card ${pl.ready ? 'ready' : ''}">
-            <div class="seat-dot" style="background:${pal.main};"></div>
-            <div style="min-width:0;flex:1;">
-              <div class="seat-name">${pl.id === room.hostId ? '👑 ' : ''}${pl.name}${pl.id === mp.playerId ? ' (Kamu)' : ''}</div>
-              <div class="seat-meta">${st.name} • ${ac.short} ${pl.ready ? '• ✓ Siap' : ''}</div>
-            </div>
-          </div>`);
-      } else {
-        seats.push('<div class="seat-card empty">Slot Kosong (atau Bot)</div>');
-      }
+      const isMe = pl.id === myId;
+      const pal = PALETTES.find((x) => x.id === pl.loadout?.palette) || PALETTES[i % PALETTES.length];
+      const st = STYLES[pl.loadout?.style] || STYLES.fighter;
+      const ac = ACCESSORIES[pl.loadout?.accessory] || ACCESSORIES.blaze;
+      seats.push(`
+        <div class="seat-card ${pl.ready ? 'ready' : ''}">
+          <div class="seat-avatar" style="background:${pal.main};">
+            <img src="${getSkillIconUrl(ac.id)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:999px;" />
+            ${pl.id === room.hostId ? '<span class="seat-crown" title="Host">★</span>' : ''}
+            ${isMe ? `<button type="button" class="seat-edit-pencil" data-edit-char="1" title="Ganti Karakter">${UI_ICONS.pencil || '✎'}</button>` : ''}
+          </div>
+          <div style="min-width:0;flex:1;">
+            <div class="seat-name">${pl.name}${isMe ? ' (Kamu)' : ''}</div>
+            <div class="seat-meta">${st.name} • ${ac.short}${pl.ready ? ' • ✓ Siap' : ''}</div>
+          </div>
+        </div>`);
+    }
+    // 2. Seated Bots (with remove button for Host!)
+    for (let i = 0; i < bots.length && (room.players.length + i) < maxP; i++) {
+      const b = bots[i];
+      const pal = PALETTES.find((x) => x.id === b.palette) || PALETTES[(i + 2) % PALETTES.length];
+      const st = STYLES[b.style] || STYLES.fighter;
+      const ac = ACCESSORIES[b.accessory] || ACCESSORIES.blaze;
+      seats.push(`
+        <div class="seat-card ready">
+          <div class="seat-avatar" style="background:${pal.main};">
+            <img src="${getSkillIconUrl(ac.id)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:999px;" />
+            <span class="seat-bot-badge">BOT</span>
+          </div>
+          <div style="min-width:0;flex:1;">
+            <div class="seat-name">${b.name}</div>
+            <div class="seat-meta">${st.name} • ${ac.short}</div>
+          </div>
+          ${isHost ? `<button type="button" class="seat-remove-bot" data-rm-bot="${b.id}" title="Hapus Bot">✕</button>` : ''}
+        </div>`);
+    }
+    // 3. Empty Seats -> Clickable "+ Pasang Bot" (MahjongKuy style!)
+    for (let i = totalSeated; i < maxP; i++) {
+      seats.push(`
+        <button type="button" class="seat-add-bot" data-add-bot="1" ${!isHost ? 'disabled' : ''}>
+          <span class="seat-add-plus">+</span>
+          <span>${isHost ? 'Pasang Bot' : 'Slot Kosong'}</span>
+        </button>`);
     }
     $('waitSeats').innerHTML = seats.join('');
 
-    const me = mp.selfPlayer;
-    if (me) $('btnWaitReady').textContent = me.ready ? 'Batal Siap ✓' : 'Siap (Ready)';
+    // Wire per-seat interactions
+    $('waitSeats').querySelectorAll('[data-edit-char]').forEach((b) => {
+      b.onclick = () => { AudioEngine.uiClick?.(); openCharSelect(Flow.entryIntent, true); };
+    });
+    $('waitSeats').querySelectorAll('[data-add-bot]').forEach((b) => {
+      b.onclick = () => {
+        AudioEngine.uiClick?.();
+        if (Flow.isLocalRoom) {
+          const maxB = (Flow.localRoom.mode === '1v1' ? 2 : 4) - 1;
+          if (Flow.localRoom.bots.length < maxB) {
+            Flow.localRoom.bots.push(makeLocalBot(Flow.localRoom.bots));
+            renderWaitingRoom(null);
+          }
+        } else {
+          mp.addBot({ difficulty: $('waitDiffSelect')?.value || Config.difficulty });
+        }
+      };
+    });
+    $('waitSeats').querySelectorAll('[data-rm-bot]').forEach((b) => {
+      b.onclick = () => {
+        AudioEngine.uiClick?.();
+        if (Flow.isLocalRoom) {
+          Flow.localRoom.bots = Flow.localRoom.bots.filter((x) => x.id !== b.dataset.rmBot);
+          renderWaitingRoom(null);
+        } else {
+          mp.removeBot(b.dataset.rmBot);
+        }
+      };
+    });
+
+    const me = isLocal ? { ready: Flow.localRoom.ready } : mp.selfPlayer;
+    if (me && $('btnWaitReady')) $('btnWaitReady').textContent = me.ready ? 'Siap ✓' : 'Siap (Ready)';
+  }
+
+  // --- STEP 4: VISUAL 6-ARENA ART GALLERY ---
+  function renderArenaGallery() {
+    const grid = $('arenaGalleryGrid');
+    if (!grid) return;
+    grid.innerHTML = Object.values(STAGES).map((st) => {
+      const active = Config.stage === st.id;
+      return `
+        <button type="button" class="arena-art-card ${active ? 'active' : ''}" data-pick-arena="${st.id}">
+          <img src="${getArenaArtUrl(st.id)}" alt="${st.name}" class="arena-art-img" />
+          <div class="arena-art-overlay">
+            <span class="arena-art-badge">${st.badge || st.short}</span>
+            <div class="arena-art-name">${st.name}</div>
+            <div class="arena-art-sub">${st.short} • Ring-Out 3D</div>
+          </div>
+          ${active ? '<span class="arena-art-check">✓</span>' : ''}
+        </button>`;
+    }).join('');
+    grid.querySelectorAll('[data-pick-arena]').forEach((b) => {
+      b.onclick = () => {
+        AudioEngine.uiClick?.();
+        Config.stage = b.dataset.pickArena;
+        Flow.localRoom.stage = Config.stage;
+        if (!Flow.isLocalRoom && mp.inRoom && mp.isHost) mp.updateSettings({ stage: Config.stage });
+        renderArenaGallery();
+        refreshDashboard();
+      };
+    });
+  }
+
+  function openArenaSelect() {
+    renderArenaGallery();
+    openModal('arenaSelectModal');
+  }
+
+  // --- STEP 5: CINEMATIC VS LOADING SCREEN -> MATCH START ---
+  const LOADING_TIPS = [
+    'Tips: Dekati musuh Guard lalu tekan SMASH untuk BANTING SUPLEX!',
+    'Tips: Ambil Botol Darah dari jarak 1–2 kotak pakai PUNCH → Minum → Lempar!',
+    'Tips: Tekan PUNCH → PUNCH → SMASH untuk Uppercut Launcher + Air Juggle!',
+    'Tips: Tahan GRD tepat saat diserang untuk JUST GUARD & Counter Strike!',
+    'Tips: Dorong musuh ke pinggir arena merah untuk RING OUT instan!'
+  ];
+
+  function launchWithLoadingScreen(roomSnap, onLaunch) {
+    closeModal('arenaSelectModal');
+    closeModal('waitingModal');
+    closeModal('charSelectModal');
+    stopWaitTimer();
+
+    const overlay = $('matchLoadingOverlay');
+    if (!overlay) { onLaunch(); return; }
+
+    const stg = STAGES[roomSnap?.stage || Config.stage] || STAGES.colosseum;
+    if ($('loadingBgArt')) $('loadingBgArt').src = getArenaArtUrl(stg.id);
+    const modeMap = { ffa: '4P FREE FOR ALL', '1v1': '1 VS 1 DUEL', '2v2': '2 VS 2 TEAM BATTLE' };
+    if ($('loadingModeBadge')) $('loadingModeBadge').textContent = modeMap[roomSnap?.mode || Config.mode] || '4P FREE FOR ALL';
+    if ($('loadingStageName')) $('loadingStageName').textContent = stg.name.toUpperCase();
+    if ($('loadingTip')) $('loadingTip').textContent = LOADING_TIPS[Math.floor(Math.random() * LOADING_TIPS.length)];
+
+    // Build VS Fighter Cards
+    const maxP = (roomSnap?.mode || Config.mode) === '1v1' ? 2 : 4;
+    const entries = [];
+    (roomSnap?.players || []).forEach((pl) => {
+      entries.push({
+        name: pl.name || 'Fighter',
+        style: pl.loadout?.style || Config.style,
+        accessory: pl.loadout?.accessory || Config.accessory,
+        palette: pl.loadout?.palette || Config.palette,
+        isBot: false
+      });
+    });
+    (roomSnap?.bots || []).forEach((b) => {
+      entries.push({ name: b.name, style: b.style, accessory: b.accessory, palette: b.palette, isBot: true });
+    });
+    while (entries.length < maxP) {
+      const autoB = LOCAL_BOT_PRESETS[entries.length % LOCAL_BOT_PRESETS.length];
+      entries.push({ ...autoB, isBot: true });
+    }
+
+    if ($('loadingVsGrid')) {
+      $('loadingVsGrid').innerHTML = entries.slice(0, maxP).map((f) => {
+        const pal = PALETTES.find((x) => x.id === f.palette) || PALETTES[0];
+        const st = STYLES[f.style] || STYLES.fighter;
+        const ac = ACCESSORIES[f.accessory] || ACCESSORIES.blaze;
+        return `
+          <div class="loading-fighter-card" style="border-color:${pal.main};">
+            <img src="${getSkillIconUrl(ac.id)}" class="loading-acc-badge" alt="" />
+            <div style="min-width:0;flex:1;">
+              <div class="seat-name">${f.name}</div>
+              <div class="seat-meta">${st.name} • ${ac.short}</div>
+            </div>
+            <span class="loading-ready-tag">${f.isBot ? 'BOT' : 'SIAP'}</span>
+          </div>`;
+      }).join('');
+    }
+
+    overlay.classList.remove('hidden');
+    let pct = 0;
+    let launched = false;
+    const finish = () => {
+      if (launched) return;
+      launched = true;
+      clearInterval(Flow.loadingTimer);
+      overlay.classList.add('hidden');
+      onLaunch();
+    };
+    if ($('btnSkipLoading')) $('btnSkipLoading').onclick = () => { AudioEngine.uiClick?.(); finish(); };
+    if ($('loadingBarFill')) $('loadingBarFill').style.width = '12%';
+    if ($('loadingPctTxt')) $('loadingPctTxt').textContent = 'Memuat Arena 3D... 12%';
+
+    clearInterval(Flow.loadingTimer);
+    Flow.loadingTimer = setInterval(() => {
+      pct = Math.min(100, pct + 18);
+      if ($('loadingBarFill')) $('loadingBarFill').style.width = `${pct}%`;
+      if ($('loadingPctTxt')) $('loadingPctTxt').textContent = pct >= 100 ? 'SIAP BERTARUNG!' : `Memuat Arena 3D... ${pct}%`;
+      if (pct >= 100) {
+        clearInterval(Flow.loadingTimer);
+        setTimeout(finish, 220);
+      }
+    }, 180);
   }
 
   function appendChat(name, text, sys = false) {
@@ -575,6 +923,7 @@ export function initBrawlKuyUI(ctx) {
       </div>`).join('');
     list.querySelectorAll('[data-join-code]').forEach((b) => {
       b.onclick = () => {
+        Flow.isLocalRoom = false;
         mp.joinRoom(b.dataset.joinCode, Config.nickname, getLoadout());
       };
     });
@@ -583,67 +932,100 @@ export function initBrawlKuyUI(ctx) {
   // WebSocket event listeners
   mp.on('rooms_list', (msg) => renderOpenRooms(msg.rooms || []));
   mp.on('room_joined', (msg) => {
+    Flow.isLocalRoom = false;
     $('waitChatLog').innerHTML = '';
-    appendChat('', `Masuk room #${msg.room.code}. Bagikan link untuk ajak teman!`, true);
+    appendChat('', `Masuk room #${msg.room.code}. Bagikan link atau klik "+ Pasang Bot"!`, true);
     renderWaitingRoom(msg.room);
     startWaitTimer();
     openModal('waitingModal');
   });
   mp.on('room_update', (msg) => {
-    if (msg.room && !$('waitingModal').classList.contains('hidden')) renderWaitingRoom(msg.room);
+    if (msg.room && !Flow.isLocalRoom && !$('waitingModal').classList.contains('hidden')) {
+      renderWaitingRoom(msg.room);
+    }
   });
   mp.on('chat', (msg) => appendChat(msg.name, msg.text));
   mp.on('error', (msg) => showToast(msg.message || 'Gagal memproses room'));
-  mp.on('room_left', () => { stopWaitTimer(); closeModal('waitingModal'); });
+  mp.on('room_left', () => { stopWaitTimer(); closeModal('waitingModal'); closeModal('arenaSelectModal'); });
   mp.on('match_start', (msg) => {
-    stopWaitTimer();
-    closeModal('waitingModal');
-    startOnlineMatch(msg.room, msg.fillBots);
+    launchWithLoadingScreen(msg.room, () => startOnlineMatch(msg.room, msg.fillBots));
   });
 
   // =========================================================================
-  // BUTTON WIRING
+  // BUTTON WIRING (MAHJONGKUY 5-STEP FLOW)
   // =========================================================================
   document.querySelectorAll('[data-close]').forEach((b) => {
     b.onclick = () => closeModal(b.dataset.close);
   });
 
-  $('btnPlayOnline').onclick = async () => {
-    try {
-      await mp.connect();
-      mp.quickMatch({ name: Config.nickname, loadout: getLoadout(), stage: Config.stage, mode: Config.mode });
-    } catch (_) {
-      showToast('Server online offline — mulai Practice vs Bots!');
-      startMatch();
-    }
-  };
-  $('btnMatchSettings').onclick = () => { renderMatchSettings(); openModal('matchSettingsModal'); };
+  // Step 1 -> Step 2 (Character Select!)
+  $('btnPlayOnline').onclick = () => { AudioEngine.uiClick?.(); openCharSelect('online', false); };
+  $('btnPractice').onclick = () => { AudioEngine.uiClick?.(); openCharSelect('practice', false); };
+
+  // Step 2 -> Step 3 (Waiting Room!)
+  if ($('btnCharNextRoom')) {
+    $('btnCharNextRoom').onclick = async () => {
+      AudioEngine.uiClick?.();
+      if (Flow.editingFromRoom) {
+        Flow.editingFromRoom = false;
+        renderWaitingRoom(Flow.isLocalRoom ? null : mp.room);
+        openModal('waitingModal');
+        return;
+      }
+      if (Flow.entryIntent === 'practice') {
+        openLocalWaitingRoom();
+        return;
+      }
+      if (Flow.entryIntent === 'friends_create') {
+        try {
+          await mp.connect();
+          mp.createRoom({
+            name: Config.nickname, loadout: getLoadout(),
+            stage: $('createStageSel')?.value || Config.stage,
+            mode: $('createModeSel')?.value || Config.mode,
+            isPublic: $('createPublicChk')?.checked ?? true
+          });
+        } catch (_) {
+          showToast('Server sedang offline — masuk Ruang Tunggu Lokal!');
+          openLocalWaitingRoom();
+        }
+        return;
+      }
+      // Online Quick Match -> Waiting Room (with graceful fallback to Local Waiting Room if offline)
+      try {
+        await mp.connect();
+        mp.quickMatch({ name: Config.nickname, loadout: getLoadout(), stage: Config.stage, mode: Config.mode });
+      } catch (_) {
+        showToast('Mode Lokal aktif — kamu bisa pasang Bot di Ruang Tunggu!');
+        openLocalWaitingRoom();
+      }
+    };
+  }
+
+  $('btnMatchSettings').onclick = () => { AudioEngine.uiClick?.(); renderMatchSettings(); openModal('matchSettingsModal'); };
   $('btnOpenArenas').onclick = async () => {
+    AudioEngine.uiClick?.();
     openModal('openRoomsModal');
     try { await mp.connect(); mp.listRooms(); } catch (_) { renderOpenRooms([]); }
   };
   $('navRooms').onclick = $('btnOpenArenas').onclick;
   $('btnRefreshRooms').onclick = () => mp.listRooms();
   $('btnHostPublicRoom').onclick = async () => {
+    AudioEngine.uiClick?.();
     try {
       await mp.connect();
       mp.createRoom({ name: Config.nickname, loadout: getLoadout(), stage: Config.stage, mode: Config.mode, isPublic: true });
-    } catch (_) { showToast('Gagal terhubung ke server'); }
+    } catch (_) { openLocalWaitingRoom(); }
   };
   $('btnPlayFriends').onclick = () => {
-    $('createStageSel').value = Config.stage;
-    $('createModeSel').value = Config.mode;
+    AudioEngine.uiClick?.();
+    if ($('createStageSel')) $('createStageSel').value = Config.stage;
+    if ($('createModeSel')) $('createModeSel').value = Config.mode;
     openModal('friendsModal');
   };
-  $('btnCreateFriendRoom').onclick = async () => {
-    try {
-      await mp.connect();
-      mp.createRoom({
-        name: Config.nickname, loadout: getLoadout(),
-        stage: $('createStageSel').value, mode: $('createModeSel').value,
-        isPublic: $('createPublicChk').checked
-      });
-    } catch (_) { showToast('Gagal terhubung ke server'); }
+  $('btnCreateFriendRoom').onclick = () => {
+    AudioEngine.uiClick?.();
+    openCharSelect('friends_create', false);
   };
   $('btnJoinRoomCode').onclick = async () => {
     const code = ($('joinCodeInput').value || '').trim().toUpperCase();
@@ -651,30 +1033,100 @@ export function initBrawlKuyUI(ctx) {
     try { await mp.connect(); mp.joinRoom(code, Config.nickname, getLoadout()); } catch (_) { showToast('Gagal terhubung ke server'); }
   };
 
-  // Waiting room controls
+  // Waiting room controls (Step 3 -> Step 4 Arena Select!)
   $('btnCopyRoom').onclick = () => {
     const code = mp.room?.code || '';
     const link = `${location.origin}${location.pathname}?room=${code}`;
     navigator.clipboard?.writeText(link).catch(() => {});
     showToast(`Link room #${code} disalin!`);
   };
-  $('waitStageSelect').onchange = (e) => mp.updateSettings({ stage: e.target.value });
-  $('waitModeSelect').onchange = (e) => mp.updateSettings({ mode: e.target.value });
-  $('btnWaitReady').onclick = () => mp.toggleReady();
-  $('btnWaitStartBots').onclick = () => mp.startMatch(true);
-  $('btnWaitLeave').onclick = () => mp.leaveRoom();
+  if ($('btnWaitEditChar')) $('btnWaitEditChar').onclick = () => { AudioEngine.uiClick?.(); openCharSelect(Flow.entryIntent, true); };
+  if ($('btnWaitFillBots')) {
+    $('btnWaitFillBots').onclick = () => {
+      AudioEngine.uiClick?.();
+      if (Flow.isLocalRoom) {
+        const maxB = (Flow.localRoom.mode === '1v1' ? 2 : 4) - 1;
+        while (Flow.localRoom.bots.length < maxB) Flow.localRoom.bots.push(makeLocalBot(Flow.localRoom.bots));
+        renderWaitingRoom(null);
+      } else if (mp.room) {
+        const cur = mp.room.players.length + (mp.room.bots?.length || 0);
+        const rem = (mp.room.maxPlayers || 4) - cur;
+        for (let i = 0; i < rem; i++) mp.addBot({ difficulty: $('waitDiffSelect')?.value || Config.difficulty });
+      }
+    };
+  }
+  if ($('waitModeSelect')) {
+    $('waitModeSelect').onchange = (e) => {
+      Config.mode = e.target.value;
+      if (Flow.isLocalRoom) {
+        Flow.localRoom.mode = Config.mode;
+        const maxB = Config.mode === '1v1' ? 1 : 3;
+        Flow.localRoom.bots = Flow.localRoom.bots.slice(0, maxB);
+        renderWaitingRoom(null);
+      } else mp.updateSettings({ mode: Config.mode });
+    };
+  }
+  if ($('waitDiffSelect')) {
+    $('waitDiffSelect').onchange = (e) => {
+      Config.difficulty = e.target.value;
+      if (Flow.isLocalRoom) {
+        Flow.localRoom.botDifficulty = Config.difficulty;
+        renderWaitingRoom(null);
+      } else mp.setBotDiff(Config.difficulty);
+    };
+  }
+  if ($('waitStageSelect')) $('waitStageSelect').onchange = (e) => mp.updateSettings({ stage: e.target.value });
+  $('btnWaitReady').onclick = () => {
+    AudioEngine.uiClick?.();
+    if (Flow.isLocalRoom) { Flow.localRoom.ready = !Flow.localRoom.ready; renderWaitingRoom(null); }
+    else mp.toggleReady();
+  };
+  if ($('btnWaitNextArena')) $('btnWaitNextArena').onclick = () => { AudioEngine.uiClick?.(); openArenaSelect(); };
+  $('btnWaitStartBots').onclick = () => { AudioEngine.uiClick?.(); openArenaSelect(); };
+  $('btnWaitLeave').onclick = () => {
+    AudioEngine.uiClick?.();
+    stopWaitTimer();
+    if (Flow.isLocalRoom) closeModal('waitingModal');
+    else mp.leaveRoom();
+  };
   $('btnSendChat').onclick = () => {
     const inp = $('waitChatInput'), txt = (inp.value || '').trim();
     if (!txt) return;
-    mp.sendChat(txt); inp.value = '';
+    if (Flow.isLocalRoom) appendChat(Config.nickname, txt);
+    else mp.sendChat(txt);
+    inp.value = '';
   };
   $('waitChatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnSendChat').click(); });
   document.querySelectorAll('.quick-chat-chip').forEach((c) => {
-    c.onclick = () => mp.sendChat(c.dataset.msg);
+    c.onclick = () => {
+      if (Flow.isLocalRoom) appendChat(Config.nickname, c.dataset.msg);
+      else mp.sendChat(c.dataset.msg);
+    };
   });
 
+  // Step 4 (Arena Select) -> Step 5 (Cinematic VS Loading Screen) -> Battle!
+  if ($('btnArenaBackRoom')) {
+    $('btnArenaBackRoom').onclick = () => {
+      AudioEngine.uiClick?.();
+      renderWaitingRoom(Flow.isLocalRoom ? null : mp.room);
+      openModal('waitingModal');
+    };
+  }
+  if ($('btnArenaPlayNow')) {
+    $('btnArenaPlayNow').onclick = () => {
+      AudioEngine.uiClick?.();
+      if (Flow.isLocalRoom || !mp.inRoom) {
+        const snap = getActiveRoomSnapshot();
+        snap.stage = Config.stage;
+        launchWithLoadingScreen(snap, () => startMatch({ bots: snap.bots, botDifficulty: snap.botDifficulty }));
+      } else {
+        mp.updateSettings({ stage: Config.stage });
+        mp.startMatch(true);
+      }
+    };
+  }
+
   // Quick strip & bottom nav
-  $('btnPractice').onclick = () => startMatch();
   $('btnAvatarStudio').onclick = openAvatarStudio;
   $('heroCustomizeBtn').onclick = openAvatarStudio;
   $('btnStudioBack').onclick = closeAvatarStudio;

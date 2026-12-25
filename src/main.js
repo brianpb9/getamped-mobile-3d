@@ -167,17 +167,31 @@ bindBtn('actGuardRoll',
   () => { Input.grdRollDown = true; Input.grdRollTime = 0; Input.guardHeld = true; },
   () => {
     if (Input.grdRollDown) {
-      if (Input.grdRollTime < 0.21) Input.justPressed.roll = true;
+      if (Input.grdRollTime < 0.19) Input.justPressed.roll = true;
       Input.grdRollDown = false; Input.grdRollTime = 0; Input.guardHeld = false;
     }
   }
 );
 bindBtn('actSmash',
-  () => { Input.smashHeld = true; Input.smashHoldTime = 0; },
+  () => {
+    const p1 = Game.fighters[0];
+    // Zero-delay BANTING (Grab/Suplex) or Air Meteor or Combo Branch immediately on pointerdown!
+    if (p1 && p1.isPlayer && Game.phase === 'playing') {
+      const instantBranch = !p1.onGround || p1.dashing || p1.comboWindow > 0 || (!p1.weapon && findGrabbableTarget(p1, 76));
+      if (instantBranch) {
+        Input.justPressed.heavyTap = true;
+        Input.pushBuffer('heavyTap');
+        Input.smashHeld = false;
+        Input.smashHoldTime = 0;
+        return;
+      }
+    }
+    Input.smashHeld = true; Input.smashHoldTime = 0;
+  },
   () => {
     if (Input.smashHeld) {
       Input.smashHeld = false;
-      if (Input.smashHoldTime >= 0.28) Input.smashReleasedCharge = Math.min(1, Input.smashHoldTime / 0.70);
+      if (Input.smashHoldTime >= 0.20) Input.smashReleasedCharge = Math.min(1, Input.smashHoldTime / 0.58);
       else { Input.justPressed.heavyTap = true; Input.pushBuffer('heavyTap'); }
       Input.smashHoldTime = 0;
     }
@@ -642,8 +656,8 @@ function startAttack(f, kind, chargeRatio = 0) {
     // Full 4-Hit GetAmped Rush Combo: Jab -> Hook -> Spin Kick -> DRAGON FINISHER!
     f.comboStep = (f.comboWindow > 0) ? ((f.comboStep % 4) + 1) : 1;
     f.attackType = 'light' + f.comboStep;
-    f.attackDur = f.comboStep === 4 ? 0.36 : (f.comboStep === 3 ? 0.24 : 0.20);
-    f.comboWindow = 0.68;
+    f.attackDur = f.comboStep === 4 ? 0.30 : (f.comboStep === 3 ? 0.22 : (f.comboStep === 2 ? 0.18 : 0.16));
+    f.comboWindow = 0.72;
     const stepSpd = f.comboStep === 4 ? 230 : (f.comboStep === 3 ? 175 : 135);
     f.vx = fx * stepSpd * lungeBoost; f.vz = fz * stepSpd * lungeBoost;
     if (f.comboStep === 4) AudioEngine.shout?.('heavy', 0.72);
@@ -1046,26 +1060,28 @@ function updatePlayer(f, dt) {
     f.chargingSmash = 0; Input.consume('light'); Input.consume('heavyTap'); Input.consume('special'); Input.consume('jump'); Input.consume('roll'); Input.smashReleasedCharge = 0; return;
   }
 
-  if (f.state !== 'attack' && f.state !== 'special' && Input.buffer.action) {
+  const canCancelRecovery = (f.state === 'attack' && f.attackHitDone && f.attackType !== 'drink' && f.attackType !== 'suplex');
+  if ((f.state !== 'attack' && f.state !== 'special' || canCancelRecovery) && Input.buffer.action) {
     const ba = Input.buffer.action; Input.buffer.action = null; Input.buffer.timer = 0;
+    if (canCancelRecovery) { f.state = 'idle'; f.attackType = null; }
     Input.justPressed[ba] = true;
   }
 
   if (Input.smashHeld && f.onGround && f.state !== 'attack' && f.state !== 'special') {
     Input.smashHoldTime += dt;
-    if (Input.smashHoldTime >= 0.18) {
+    if (Input.smashHoldTime >= 0.15) {
       if (f.chargingSmash === 0) AudioEngine.charge();
-      f.chargingSmash = Math.min(1, (Input.smashHoldTime - 0.18) / 0.52);
+      f.chargingSmash = Math.min(1, (Input.smashHoldTime - 0.15) / 0.45);
       f.vx *= Math.pow(0.08, dt); f.vz *= Math.pow(0.08, dt); applyAutoAim(f, 220);
       if (Math.random() < 0.45) spawnParticles(f.x, f.y + 18, f.z, '#f97316', 1, 90, 6, 0.24, -60);
-      if (Input.smashHoldTime >= 0.90) { Input.smashHeld = false; Input.smashHoldTime = 0; f.chargingSmash = 0; startAttack(f, 'chargeSmash', 1.0); }
+      if (Input.smashHoldTime >= 0.78) { Input.smashHeld = false; Input.smashHoldTime = 0; f.chargingSmash = 0; startAttack(f, 'chargeSmash', 1.0); }
       return;
     }
   } else f.chargingSmash = 0;
 
   if (Input.smashReleasedCharge > 0) { const r = Input.smashReleasedCharge; Input.smashReleasedCharge = 0; f.chargingSmash = 0; startAttack(f, 'chargeSmash', r); return; }
 
-  if (Input.consume('roll')) { f.state = 'idle'; startDodgeRoll(f); return; }
+  if (Input.consume('roll') && (f.state !== 'special' || f.attackHitDone)) { f.state = 'idle'; f.attackType = null; startDodgeRoll(f); return; }
 
   if (Input.isGuard() && f.onGround && f.state !== 'attack' && f.state !== 'special') {
     if (f.state !== 'guard') f.guardTime = 0;
@@ -1074,34 +1090,39 @@ function updatePlayer(f, dt) {
     Input.consume('light'); Input.consume('heavyTap'); Input.consume('special'); return;
   } else if (f.state === 'guard') { f.state = 'idle'; f.guardTime = 0; }
 
-  if (Input.consume('special')) startAttack(f, 'special');
-  else if (Input.consume('heavyTap')) {
+  if (Input.consume('special')) {
+    if (canCancelRecovery) { f.state = 'idle'; f.attackType = null; }
+    startAttack(f, 'special');
+  } else if (Input.consume('heavyTap')) {
+    if (canCancelRecovery) { f.state = 'idle'; f.attackType = null; }
     if (!f.weapon && tryPickupOrThrow(f, true, false)) {}
     else startAttack(f, 'heavy');
   } else if (Input.consume('light')) {
+    if (canCancelRecovery) { f.state = 'idle'; f.attackType = null; }
     if (!f.weapon && tryPickupOrThrow(f, true, false)) {}
     else startAttack(f, 'light');
   }
 
-  if (Input.consume('jump') && f.jumpsLeft > 0 && f.state !== 'attack' && f.state !== 'special') {
-    f.vy = f.style.jmp * (f.jumpsLeft === 1 ? 0.94 : 1.02); f.onGround = false; f.jumpsLeft--; f.pose.sqY = 1.26;
+  if (Input.consume('jump') && f.jumpsLeft > 0 && (f.state !== 'special' && (f.state !== 'attack' || canCancelRecovery))) {
+    if (canCancelRecovery) { f.state = 'idle'; f.attackType = null; }
+    f.vy = f.style.jmp * (f.jumpsLeft === 1 ? 0.94 : 1.03); f.onGround = false; f.jumpsLeft--; f.pose.sqY = 1.26;
     AudioEngine.jump(); spawnParticles(f.x, f.y + 4, f.z, '#e2e8f0', 6, 95, 5, 0.25, 180);
   }
   if (f.state === 'attack' || f.state === 'special') return;
 
   const mv = Input.getMoveVec(), spdBoost = f.ampedTimer > 0 ? 1.24 : 1.0;
-  if (mv.mag > 0.08) {
-    const sprint = mv.mag >= 0.85 && f.onGround;
+  if (mv.mag > 0.06) {
+    const sprint = mv.mag >= 0.82 && f.onGround;
     if (sprint && !f.dashing) { AudioEngine.dash(); spawnParticles(f.x, f.y + 4, f.z, '#e2e8f0', 5, 80, 5, 0.22, 100); }
     if (sprint && Math.random() < 0.22) spawnParticles(f.x, f.y + 3, f.z, '#cbd5e1', 1, 45, 4, 0.22, 80);
     f.dashing = sprint;
-    const spd = f.style.spd * 1.12 * spdBoost * (sprint ? 1.50 : (0.58 + mv.mag * 0.52)), accel = f.onGround ? 15 : 7.2;
+    const spd = f.style.spd * 1.16 * spdBoost * (sprint ? 1.54 : (0.62 + mv.mag * 0.50)), accel = f.onGround ? 28 : 11.5;
     f.vx += (mv.x*spd - f.vx)*Math.min(1, dt*accel); f.vz += (mv.z*spd - f.vz)*Math.min(1, dt*accel);
     f.facing = Math.atan2(mv.x, mv.z); f.state = sprint ? 'dash' : 'move';
   } else {
-    f.dashing = false; const drag = f.onGround ? 13 : 2.5;
+    f.dashing = false; const drag = f.onGround ? 20 : 3.2;
     f.vx -= f.vx*Math.min(1, dt*drag); f.vz -= f.vz*Math.min(1, dt*drag);
-    if (Math.hypot(f.vx, f.vz) < 8) { f.vx = 0; f.vz = 0; }
+    if (Math.hypot(f.vx, f.vz) < 10) { f.vx = 0; f.vz = 0; }
     f.state = 'idle';
   }
 }
@@ -1109,9 +1130,9 @@ function updatePlayer(f, dt) {
 function lerp(a, b, t) { return a + (b - a) * Math.min(1, t); }
 // Snappy martial-arts anticipation -> whip strike -> crisp follow-through curve!
 function easeSnap(p) {
-  if (p < 0.22) return -(p / 0.22) * 0.28;
-  if (p < 0.52) return Math.sin(((p - 0.22) / 0.30) * (Math.PI * 0.5));
-  return Math.cos(((p - 0.52) / 0.48) * (Math.PI * 0.5));
+  if (p < 0.20) return -(p / 0.20) * 0.26;
+  if (p < 0.48) return Math.sin(((p - 0.20) / 0.28) * (Math.PI * 0.5));
+  return Math.cos(((p - 0.48) / 0.52) * (Math.PI * 0.5));
 }
 function updateFighterPose(f, dt) {
   const t = f.animTime;
@@ -1156,7 +1177,7 @@ function updateFighterPose(f, dt) {
   }
   if (!f.onGround && !['knocked','attack','special','roll'].includes(f.state)) { llp = -0.42; rlp = 0.48; lar = 0.48; rar = -0.48; }
 
-  const k = ['knocked','roll','special'].includes(f.state) ? 30 : 20, p = f.pose;
+  const k = ['knocked','roll','special'].includes(f.state) ? 30 : 22, p = f.pose;
   p.bob = lerp(p.bob, bob, dt*k);
   p.bp  = ['knocked','roll'].includes(f.state) ? bp : lerp(p.bp, bp, dt*k);
   p.br  = lerp(p.br, br, dt*k);
@@ -1221,7 +1242,7 @@ function updateFighters(dt) {
       if (f.stateTimer <= 0) f.state = 'idle';
     } else if (f.state === 'attack' || f.state === 'special') {
       f.stateTimer -= dt;
-      if (!f.attackHitDone && (1 - f.stateTimer/Math.max(0.01, f.attackDur)) >= 0.32) { f.attackHitDone = true; runAttackHitCheck3D(f); }
+      if (!f.attackHitDone && (1 - f.stateTimer/Math.max(0.01, f.attackDur)) >= 0.22) { f.attackHitDone = true; runAttackHitCheck3D(f); }
       if (f.state === 'special' && Math.random() < 0.55) spawnParticles(f.x + (Math.random()-0.5)*28, f.y + 22, f.z + (Math.random()-0.5)*28, f.accessory.color, 1, 90, 6, 0.25, 40);
       const drag = (f.attackType === 'special_katana' || f.attackType === 'dashHeavy' || f.attackType === 'dashLight') ? 3.2 : 8.5;
       f.vx -= f.vx*Math.min(1, dt*drag); f.vz -= f.vz*Math.min(1, dt*drag);
@@ -1582,22 +1603,31 @@ function enterBattleUI(player) {
   syncMobileButtons(player);
 }
 
-function startMatch() {
+function startMatch(opts = {}) {
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  if (opts && opts.botDifficulty) Config.difficulty = opts.botDifficulty;
   AudioEngine.beep(true); resetJoystickVisual();
   Input.guardHeld = false; Input.grdRollDown = false; Input.smashHeld = false; Input.smashHoldTime = 0; Input.smashReleasedCharge = 0; Input.buffer = { action: null, timer: 0 };
-  Game.phase = 'countdown'; Game.countdown = 2.4; Game.timer = 120; Game.hitstop = 0; Game.isOnline = false; Game.maxCombo = 0;
+  Game.phase = 'countdown'; Game.countdown = 2.4; Game.timer = 120; Game.hitstop = 0; Game.isOnline = false; Game.maxCombo = 0; Game.slowMoTimer = 0; Game.timeScale = 1; Game.climaxStarted = false; Game.bottlesShattered = 0;
   Game.items = []; Game.projectiles = []; Game.particles = []; Game.popups = []; Game.killFeed = [];
-  Game.itemSpawnTimer = 4.0; Game.comboDisplay = { count: 0, timer: 0, moveName: '' };
+  Game.itemSpawnTimer = 4.0; Game.comboDisplay = { count: 0, dmg: 0, timer: 0, moveName: '', rank: '' };
 
   const styleKeys = Object.keys(STYLES), accKeys = Object.keys(ACCESSORIES);
   const availPals = PALETTES.filter(p => p.id !== Config.palette);
   const botNames = ['Ryuji', 'Kage', 'Nova', 'Titan', 'Vex', 'Sora'].sort(() => Math.random() - 0.5);
-  const makeBot = (idx, team, x, z, facing, prefix) => createFighter({
-    id: 'bot' + idx, name: prefix + botNames[idx % botNames.length], isPlayer: false, team,
-    style: styleKeys[(idx + 1) % styleKeys.length], accessory: accKeys[(idx + 1) % accKeys.length],
-    palette: availPals[idx % availPals.length].id, x, z, facing
-  });
+  const customBots = Array.isArray(opts?.bots) ? opts.bots : null;
+  const makeBot = (idx, team, x, z, facing, prefix) => {
+    const cb = customBots && customBots[idx];
+    return createFighter({
+      id: cb?.id || ('bot' + idx),
+      name: cb?.name || (prefix + botNames[idx % botNames.length]),
+      isPlayer: false, team,
+      style: cb?.style || styleKeys[(idx + 1) % styleKeys.length],
+      accessory: cb?.accessory || accKeys[(idx + 1) % accKeys.length],
+      palette: cb?.palette || availPals[idx % availPals.length].id,
+      x, z, facing
+    });
+  };
   const player = createFighter({
     id: 'p1', name: Config.nickname || 'YOU', isPlayer: true, team: 0,
     style: Config.style, accessory: Config.accessory, palette: Config.palette, trail: Config.trail,
@@ -1610,7 +1640,17 @@ function startMatch() {
     Game.fighters = [player, makeBot(0, 0, -210, -110, Math.PI*0.5, 'ALLY '), makeBot(1, 1, 210, 125, -Math.PI*0.5, 'CPU '), makeBot(2, 1, 210, -110, -Math.PI*0.5, 'CPU ')];
   } else {
     player.x = -195; player.z = 135;
-    Game.fighters = [player, makeBot(0, 1, 195, 135, -Math.PI*0.5, 'BOT '), makeBot(1, 2, -195, -135, Math.PI*0.5, 'BOT '), makeBot(2, 3, 195, -135, -Math.PI*0.5, 'BOT ')];
+    const totalBots = customBots && customBots.length > 0 ? Math.min(3, customBots.length) : 3;
+    const botSpawns = [
+      { x: 195, z: 135, f: -Math.PI*0.5, team: 1 },
+      { x: -195, z: -135, f: Math.PI*0.5, team: 2 },
+      { x: 195, z: -135, f: -Math.PI*0.5, team: 3 }
+    ];
+    Game.fighters = [player];
+    for (let i = 0; i < totalBots; i++) {
+      const sp = botSpawns[i];
+      Game.fighters.push(makeBot(i, sp.team, sp.x, sp.z, sp.f, 'BOT '));
+    }
   }
   enterBattleUI(player);
 }
@@ -1619,11 +1659,12 @@ function startOnlineMatch(room, fillBots = true) {
   if (!room) { startMatch(); return; }
   Config.stage = room.stage || Config.stage;
   Config.mode = room.mode || Config.mode;
+  if (room.botDifficulty) Config.difficulty = room.botDifficulty;
   AudioEngine.beep(true); resetJoystickVisual();
   Input.guardHeld = false; Input.grdRollDown = false; Input.smashHeld = false; Input.smashHoldTime = 0; Input.smashReleasedCharge = 0; Input.buffer = { action: null, timer: 0 };
-  Game.phase = 'countdown'; Game.countdown = 2.4; Game.timer = 120; Game.hitstop = 0; Game.isOnline = true; Game.mpSyncAccum = 0; Game.maxCombo = 0;
+  Game.phase = 'countdown'; Game.countdown = 2.4; Game.timer = 120; Game.hitstop = 0; Game.isOnline = true; Game.mpSyncAccum = 0; Game.maxCombo = 0; Game.slowMoTimer = 0; Game.timeScale = 1; Game.climaxStarted = false; Game.bottlesShattered = 0;
   Game.items = []; Game.projectiles = []; Game.particles = []; Game.popups = []; Game.killFeed = [];
-  Game.itemSpawnTimer = 4.0; Game.comboDisplay = { count: 0, timer: 0, moveName: '' };
+  Game.itemSpawnTimer = 4.0; Game.comboDisplay = { count: 0, dmg: 0, timer: 0, moveName: '', rank: '' };
 
   const spawns = [
     { x: -195, z: 135, f: Math.PI*0.5 },
@@ -1647,6 +1688,20 @@ function startOnlineMatch(room, fillBots = true) {
     });
     if (isMe) localPlayer = f;
     list.push(f);
+  });
+
+  // Spawn any explicitly seated Bots from the Waiting Room first!
+  const seatedBots = Array.isArray(room.bots) ? room.bots : [];
+  seatedBots.forEach((b, idx) => {
+    const sp = spawns[b.spawnIndex ?? (list.length % spawns.length)] || spawns[list.length % spawns.length];
+    list.push(createFighter({
+      id: b.id || ('rbot_' + idx), name: b.name || ('BOT ' + (idx + 1)),
+      isPlayer: false, isRemote: false,
+      team: b.team ?? (Config.mode === '2v2' ? (list.length % 2) : list.length),
+      style: b.style || 'fighter', accessory: b.accessory || 'blaze',
+      palette: b.palette || PALETTES[(list.length + 2) % PALETTES.length].id,
+      x: sp.x, z: sp.z, facing: sp.f
+    }));
   });
 
   if (fillBots) {

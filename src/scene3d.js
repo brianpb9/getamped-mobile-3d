@@ -8,6 +8,7 @@ import {
   getFaceTexture,
   getTorsoTexture,
   getArenaFloorTexture,
+  getPlatformSideTexture,
   getBannerTexture,
   getBillboardTexture
 } from './textures.js';
@@ -18,7 +19,9 @@ import { buildArenaItemMesh, buildHeldItemMeshes, buildHeldHeadBomb, buildItemMo
 export class Scene3D {
   constructor(container) {
     this.container = container;
+    this.qualityMode = 'high';
     this.highQuality = true;
+    this.useComposer = false;
     this.width = Math.max(300, window.innerWidth);
     this.height = Math.max(300, window.innerHeight);
 
@@ -26,29 +29,30 @@ export class Scene3D {
     this.camera = new THREE.PerspectiveCamera(45, this.width / this.height, 10, 3400);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(this.width, this.height);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
 
-    // Post-processing with selective HDR UnrealBloom (threshold 1.05 keeps sky & floor razor-crisp!)
+    // Optional Post-processing with selective HDR UnrealBloom (ONLY active in 'ultra' mode! FAST & HIGH render directly for locked 60fps mobile perf!)
     this.composer = new EffectComposer(this.renderer);
     this.renderPass = new RenderPass(this.scene, this.camera);
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(this.width, this.height), 0.42, 0.40, 1.05);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(this.width, this.height), 0.38, 0.36, 1.08);
+    this.bloomPass.enabled = false;
     this.outputPass = new OutputPass();
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(this.outputPass);
 
     // Studio-quality 3-point Anime Lighting + Real-time Soft Shadows
-    this.hemiLight = new THREE.HemisphereLight(0xbbe6ff, 0x9a6b3c, 0.78);
+    this.hemiLight = new THREE.HemisphereLight(0xbbe6ff, 0x9a6b3c, 0.84);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff6e0, 1.42);
+    this.sunLight = new THREE.DirectionalLight(0xfff6e0, 1.48);
     this.sunLight.position.set(260, 520, 260);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
@@ -64,7 +68,7 @@ export class Scene3D {
     this.scene.add(this.sunLight.target);
 
     // Cool/Golden Rim Backlight for crisp anime cel-shaded silhouette pop
-    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.88);
+    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.96);
     this.rimLight.position.set(-220, 260, -280);
     this.scene.add(this.rimLight);
 
@@ -72,11 +76,18 @@ export class Scene3D {
     this.accentPoint.position.set(0, 65, 0);
     this.scene.add(this.accentPoint);
 
-    // Shared Cel-Shaded Anime Ink Outline Material (BackSide shell)
+    // Shared Cel-Shaded Anime Ink Outline Material (BackSide shell) & Pure White 2-Frame Hit-Flash Silhouette Material
     this.outlineMat = new THREE.MeshBasicMaterial({
       color: 0x0f172a,
       side: THREE.BackSide
     });
+    this._hitFlashMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff
+    });
+
+    // Texture Loader & Cache for Painted Panoramic Arena Horizon Backdrops
+    this._textureLoader = new THREE.TextureLoader();
+    this._backdropCache = new Map();
 
     this.stageGroup = new THREE.Group();
     this.envGroup = new THREE.Group();
@@ -92,6 +103,8 @@ export class Scene3D {
     this.torchFlames = [];
     this.clouds = [];
     this.animatedProps = [];
+    this.dangerStrips = [];
+    this.backdropMesh = null;
     this.currentStageId = null;
 
     // Reusable scratch objects & shared 3D VFX geometries for smooth 60fps mobile perf
@@ -102,10 +115,15 @@ export class Scene3D {
     this._lastGameTime = 0;
 
     this._vfxGeo = {
-      spike: new THREE.ConeGeometry(2.6, 20, 5),
-      core: new THREE.OctahedronGeometry(7.5, 0),
+      spike: new THREE.ConeGeometry(2.6, 22, 5),
+      needle: new THREE.ConeGeometry(1.55, 32, 4),
+      flareBlade: new THREE.OctahedronGeometry(1, 0),
+      core: new THREE.OctahedronGeometry(8.5, 0),
       dome: new THREE.SphereGeometry(1, 20, 14),
       eqRing: new THREE.TorusGeometry(1, 0.085, 8, 32),
+      dustRing: new THREE.RingGeometry(0.64, 1.0, 28),
+      dustPuff: new THREE.SphereGeometry(7.2, 8, 6),
+      trailStreak: new THREE.ConeGeometry(3.0, 26, 5),
       rock: new THREE.DodecahedronGeometry(6.5, 0),
       smoke: new THREE.SphereGeometry(11, 10, 8),
       iceSpike: new THREE.ConeGeometry(7.5, 42, 6),
@@ -113,9 +131,14 @@ export class Scene3D {
       beamOuter: new THREE.CylinderGeometry(16.5, 20.0, 1, 16, 1, true),
       beamRing: new THREE.TorusGeometry(22, 2.4, 8, 22),
       pickupOuter: new THREE.RingGeometry(118, 129, 48),
-      pickupInner: new THREE.RingGeometry(94, 99, 36)
+      pickupInner: new THREE.RingGeometry(94, 99, 36),
+      slashOuter: this._createCrescentSlashGeometry(28, 86, Math.PI * 1.48, 36, 9),
+      slashCore: this._createCrescentSlashGeometry(46, 74, Math.PI * 1.26, 32, 10),
+      slashWave: this._createCrescentSlashGeometry(72, 96, Math.PI * 1.14, 28, 6)
     };
     this._vfxGeo.eqRing.rotateX(Math.PI / 2);
+    this._vfxGeo.dustRing.rotateX(-Math.PI / 2);
+    this._vfxGeo.trailStreak.rotateX(Math.PI / 2);
     this._vfxGeo.beamCore.rotateX(Math.PI / 2);
     this._vfxGeo.beamOuter.rotateX(Math.PI / 2);
     this._vfxGeo.pickupOuter.rotateX(-Math.PI / 2);
@@ -150,6 +173,48 @@ export class Scene3D {
     this.lockRing.visible = false;
     this.chargeRing.visible = false;
     this.vfxGroup.add(this.playerRing, this.lockRing, this.chargeRing);
+  }
+
+  // Tapered 3D Curved Anime Crescent Slash Ribbon Geometry (2x wider, sweeping & razor-tipped!)
+  _createCrescentSlashGeometry(innerR, outerR, arcAngle = Math.PI * 1.45, segs = 36, bowY = 8) {
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    const midR = (innerR + outerR) * 0.5;
+    const halfW = (outerR - innerR) * 0.5;
+
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs; // 0 (trailing tail) -> 1 (leading tip)
+      const ang = -arcAngle * 0.5 + t * arcAngle;
+      // Asymmetric anime crescent taper: thin needle tail -> wide sweeping belly -> sharp leading tip!
+      const taper = Math.sin(Math.pow(t, 0.72) * Math.PI);
+      const rIn = midR - halfW * taper * 1.05;
+      const rOut = midR + halfW * (0.2 + taper * 0.95);
+      const liftY = Math.sin(t * Math.PI) * bowY;
+      const cosA = Math.cos(ang);
+      const sinA = Math.sin(ang);
+
+      positions.push(cosA * rIn, liftY * 0.45, sinA * rIn);
+      uvs.push(t, 0);
+
+      positions.push(cosA * rOut, liftY, sinA * rOut);
+      uvs.push(t, 1);
+
+      if (i < segs) {
+        const a = i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
   }
 
   // =========================================================================
@@ -311,11 +376,27 @@ export class Scene3D {
     return g;
   }
 
-  setQuality(hd) {
-    this.highQuality = hd;
-    this.renderer.setPixelRatio(hd ? Math.min(window.devicePixelRatio || 1, 2) : 1);
-    this.bloomPass.enabled = hd;
-    this.sunLight.castShadow = hd;
+  setQuality(val) {
+    let mode = 'high';
+    if (typeof val === 'string') {
+      const s = val.toLowerCase();
+      if (s === 'fast' || s === 'lite' || s === 'low') mode = 'fast';
+      else if (s === 'ultra') mode = 'ultra';
+      else mode = 'high';
+    } else {
+      mode = val ? 'high' : 'fast';
+    }
+
+    this.qualityMode = mode;
+    this.highQuality = mode !== 'fast';
+    this.useComposer = mode === 'ultra';
+
+    const dpr = window.devicePixelRatio || 1;
+    const cap = mode === 'ultra' ? 1.75 : (mode === 'high' ? 1.5 : 1.0);
+    this.renderer.setPixelRatio(Math.min(dpr, cap));
+    this.bloomPass.enabled = this.useComposer;
+    this.sunLight.castShadow = mode !== 'fast';
+    this.renderer.shadowMap.enabled = mode !== 'fast';
     this.resize(window.innerWidth, window.innerHeight);
   }
 
@@ -328,12 +409,27 @@ export class Scene3D {
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.width, this.height);
-    this.composer.setSize(this.width, this.height);
-    this.bloomPass.resolution.set(this.width, this.height);
+    if (this.useComposer) {
+      this.composer.setSize(this.width, this.height);
+      this.bloomPass.resolution.set(this.width, this.height);
+    }
   }
 
   _clearGroup(grp) {
     while (grp.children.length) grp.remove(grp.children[0]);
+  }
+
+  _getBackdropTexture(stageId) {
+    if (this._backdropCache.has(stageId)) return this._backdropCache.get(stageId);
+    const tex = this._textureLoader.load(`/art/arenas/${stageId}.webp`);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.MirroredRepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.repeat.set(3, 1);
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    this._backdropCache.set(stageId, tex);
+    return tex;
   }
 
   buildStage(stage) {
@@ -344,70 +440,116 @@ export class Scene3D {
     this.torchFlames = [];
     this.clouds = [];
     this.animatedProps = [];
+    this.dangerStrips = [];
+    this.backdropMesh = null;
 
-    // Sky Dome Gradient Shader for built-in sky/cyber/lava (dojo/harbor/space build their own custom domes in buildArenaDecor!)
-    const isExtraTheme = ['dojo', 'harbor', 'space'].includes(stage.theme);
-    if (!isExtraTheme) {
-      const skyCols = stage.theme === 'sky'
-        ? [0x0369a1, 0x0ea5e9, 0x38bdf8]
-        : stage.theme === 'cyber'
-          ? [0x020617, 0x1e1b4b, 0x3b0764]
-          : [0x1c0a0a, 0x7f1d1d, 0xc2410c];
+    const lt = ARENA_THEME_LIGHTING[stage.theme] || ARENA_THEME_LIGHTING.sky;
+    const skyCols = lt.skyCols || [0x1d4ed8, 0x38bdf8, 0xfde68a];
 
-      const skyMat = new THREE.ShaderMaterial({
-        side: THREE.BackSide,
-        depthWrite: false,
-        fog: false,
-        uniforms: {
-          cTop: { value: new THREE.Color(skyCols[0]) },
-          cMid: { value: new THREE.Color(skyCols[1]) },
-          cBot: { value: new THREE.Color(skyCols[2]) }
-        },
-        vertexShader: `varying vec3 vPos; void main() { vPos = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-        fragmentShader: `
-          uniform vec3 cTop; uniform vec3 cMid; uniform vec3 cBot; varying vec3 vPos;
-          void main() {
-            float h = clamp(vPos.y * 1.15 + 0.55, 0.0, 1.0);
-            vec3 col = h < 0.5 ? mix(cBot, cMid, h * 2.0) : mix(cMid, cTop, (h - 0.5) * 2.0);
-            gl_FragColor = vec4(col, 1.0);
-          }
-        `
-      });
-      this.envGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1900, 24, 16), skyMat));
-    }
+    // 1. RICH VERTICAL SKY DOME GRADIENT (unified across all 6 stages!)
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        cTop: { value: new THREE.Color(skyCols[0]) },
+        cMid: { value: new THREE.Color(skyCols[1]) },
+        cBot: { value: new THREE.Color(skyCols[2]) }
+      },
+      vertexShader: `
+        varying vec3 vPos;
+        void main() {
+          vPos = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 cTop;
+        uniform vec3 cMid;
+        uniform vec3 cBot;
+        varying vec3 vPos;
+        void main() {
+          float h = clamp(vPos.y * 1.25 + 0.48, 0.0, 1.0);
+          vec3 col = h < 0.5 ? mix(cBot, cMid, h * 2.0) : mix(cMid, cTop, (h - 0.5) * 2.0);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1900, 24, 16), skyMat);
+    skyDome.renderOrder = -3;
+    this.envGroup.add(skyDome);
 
-    // Lighting & Non-Colliding Architectural Landmarks per Stage Theme
-    if (isExtraTheme) {
-      const lt = ARENA_THEME_LIGHTING[stage.theme] || ARENA_THEME_LIGHTING.sky;
-      this.scene.fog = new THREE.Fog(lt.fogColor, lt.fogNear, lt.fogFar);
-      this.hemiLight.color.setHex(lt.hemiSky);
-      this.hemiLight.groundColor.setHex(lt.hemiGround);
-      this.sunLight.color.setHex(lt.sunColor);
-      this.sunLight.intensity = lt.sunIntensity;
-      this.rimLight.color.setHex(lt.rimColor);
-      this.accentPoint.color.setHex(lt.accentColor || 0xf97316);
-      this.accentPoint.intensity = lt.accentIntensity || 0;
+    // 2. PAINTED 360° ATMOSPHERIC HORIZON BACKDROP CYLINDER (/art/arenas/${stage.id}.webp)
+    const backdropTex = this._getBackdropTexture(stage.id);
+    const backdropMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      transparent: true,
+      fog: false,
+      uniforms: {
+        uMap: { value: backdropTex },
+        uTint: { value: new THREE.Color(lt.backdropTint ?? 0xffffff) },
+        uSkyMid: { value: new THREE.Color(skyCols[1]) },
+        uTintMix: { value: lt.backdropBlend ?? 0.16 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform vec3 uTint;
+        uniform vec3 uSkyMid;
+        uniform float uTintMix;
+        varying vec2 vUv;
+        void main() {
+          // Sample 3x mirrored panoramic horizon wrap seamlessly around the 360° cylinder
+          vec2 uv = vec2(vUv.x * 3.0, clamp(vUv.y * 0.88 + 0.10, 0.02, 0.98));
+          vec4 tex = texture2D(uMap, uv);
+          vec3 col = mix(tex.rgb * uTint, uSkyMid, uTintMix);
+          // Smooth atmospheric feather at top & bottom into the vertical Sky Dome gradient
+          float topFade = smoothstep(1.0, 0.72, vUv.y);
+          float botFade = smoothstep(0.0, 0.20, vUv.y);
+          float alpha = topFade * botFade * 0.92;
+          gl_FragColor = vec4(col, alpha);
+        }
+      `
+    });
+    const backdropCyl = new THREE.Mesh(new THREE.CylinderGeometry(1350, 1350, 720, 32, 1, true), backdropMat);
+    backdropCyl.position.y = 35;
+    backdropCyl.renderOrder = -2;
+    this.envGroup.add(backdropCyl);
+    this.backdropMesh = backdropCyl;
+
+    // 3. UNIFIED ATMOSPHERIC LIGHTING & FOG FROM ARENA PRESET
+    this.scene.fog = new THREE.Fog(lt.fogColor, lt.fogNear, lt.fogFar);
+    this.hemiLight.color.setHex(lt.hemiSky);
+    this.hemiLight.groundColor.setHex(lt.hemiGround);
+    this.sunLight.color.setHex(lt.sunColor);
+    this.sunLight.intensity = lt.sunIntensity;
+    this.rimLight.color.setHex(lt.rimColor);
+    this.accentPoint.color.setHex(lt.accentColor || 0xf97316);
+    this.accentPoint.intensity = lt.accentIntensity || 0;
+
+    // 4. NON-COLLIDING 3D ARCHITECTURAL LANDMARKS PER STAGE THEME
+    const isDecorModuleTheme = ['lava', 'dojo', 'harbor', 'space'].includes(stage.theme);
+    if (isDecorModuleTheme) {
       const extraAnims = buildArenaDecor(THREE, stage, this.envGroup, this.stageGroup);
       if (Array.isArray(extraAnims)) this.animatedProps.push(...extraAnims);
     } else if (stage.theme === 'sky') {
-      this.scene.fog = new THREE.Fog(0x38bdf8, 980, 2250);
-      this.hemiLight.color.setHex(0xdbeafe);
-      this.hemiLight.groundColor.setHex(0x92400e);
-      this.sunLight.color.setHex(0xfff7ed);
-      this.sunLight.intensity = 1.42;
-      this.rimLight.color.setHex(0x38bdf8);
-      this.accentPoint.intensity = 0;
-
       // Glowing 3D Sun Orb in sky
       const sunOrb = new THREE.Mesh(
         new THREE.SphereGeometry(58, 16, 16),
-        new THREE.MeshBasicMaterial({ color: new THREE.Color(1.38, 1.28, 0.65), fog: false })
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(1.48, 1.32, 0.68), fog: false })
       );
       sunOrb.position.set(340, 420, -680);
       this.envGroup.add(sunOrb);
 
       // Volumetric 3D Fluffy Anime Clouds
-      const cloudMat = new THREE.MeshToonMaterial({ color: 0xf0f9ff, gradientMap: getToonGradient(), transparent: true, opacity: 0.92 });
+      const cloudMat = new THREE.MeshToonMaterial({ color: 0xfffbeb, gradientMap: getToonGradient(), transparent: true, opacity: 0.90 });
       for (let i = 0; i < 10; i++) {
         const cg = new THREE.Group();
         for (let k = 0; k < 3; k++) {
@@ -424,7 +566,7 @@ export class Scene3D {
       // LANDMARK 1: Grand Golden Colosseum Archway + Fluttering Tournament Banners behind north edge (z = -385)
       const archGroup = new THREE.Group();
       archGroup.position.set(0, 0, -385);
-      const archMarble = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.12 });
+      const archMarble = new THREE.MeshStandardMaterial({ color: 0xf5efe2, roughness: 0.38, metalness: 0.12 });
       const archGold = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25, metalness: 0.68 });
       const archGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.85, 1.45, 0.4) });
 
@@ -495,15 +637,6 @@ export class Scene3D {
         this.animatedProps.push({ type: 'bob', mesh: ig, baseY: ic.y, amp: 8, speed: 1.1, phase: ic.x * 0.01 });
       }
     } else if (stage.theme === 'cyber') {
-      this.scene.fog = new THREE.Fog(0x0f172a, 920, 2150);
-      this.hemiLight.color.setHex(0x38bdf8);
-      this.hemiLight.groundColor.setHex(0x701a75);
-      this.sunLight.color.setHex(0xe0f2fe);
-      this.sunLight.intensity = 1.32;
-      this.rimLight.color.setHex(0xf472b6);
-      this.accentPoint.color.setHex(0x06b6d4);
-      this.accentPoint.intensity = 1.4;
-
       // 3D Neon City Towers in background
       const bMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.45 });
       const nCyan = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.28, 1.55, 1.85) });
@@ -544,7 +677,6 @@ export class Scene3D {
         });
         const screen = new THREE.Mesh(new THREE.PlaneGeometry(bc.w, bc.h), screenMat);
         screen.position.z = 5;
-        // Support holo-pylon below billboard
         const pylon = new THREE.Mesh(new THREE.CylinderGeometry(5, 8, 175, 10), bMat);
         pylon.position.y = -bc.h * 0.5 - 88;
         bg.add(frame, screen, pylon);
@@ -575,72 +707,99 @@ export class Scene3D {
         this.envGroup.add(ag);
         this.animatedProps.push({ type: 'pulse', mesh: beacon, phase: sx });
       }
-    } else {
-      this.scene.fog = new THREE.Fog(0x450a0a, 920, 2150);
-      this.hemiLight.color.setHex(0xfdba74);
-      this.hemiLight.groundColor.setHex(0xea580c);
-      this.sunLight.color.setHex(0xffedd5);
-      this.sunLight.intensity = 1.38;
-      this.rimLight.color.setHex(0xf97316);
-      this.accentPoint.color.setHex(0xf97316);
-      this.accentPoint.intensity = 2.2;
-
-      // Glowing Lava Sea far below
-      const lava = new THREE.Mesh(
-        new THREE.PlaneGeometry(2600, 2600),
-        new THREE.MeshBasicMaterial({ color: 0xc2410c })
-      );
-      lava.rotation.x = -Math.PI / 2;
-      lava.position.y = -210;
-      this.envGroup.add(lava);
-
-      // LANDMARK 1: Jagged Volcanic Obsidian Rock Spires + Glowing Magma Base Rings
-      const basaltMat = new THREE.MeshToonMaterial({ color: 0x1c1917, gradientMap: getToonGradient() });
-      const magmaGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.78, 0.14) });
-      const spireAngles = [-2.55, -2.1, -1.6, -1.05, -0.55, 0.52, 2.62];
-      for (let i = 0; i < spireAngles.length; i++) {
-        const a = spireAngles[i];
-        const r = 570 + (i % 3) * 85;
-        const sh = 240 + (i % 3) * 95;
-        const sg = new THREE.Group();
-        const spire = new THREE.Mesh(new THREE.ConeGeometry(46 + (i % 2) * 18, sh, 6), basaltMat);
-        spire.position.y = sh * 0.5 - 210;
-        spire.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.08;
-        const baseRing = new THREE.Mesh(new THREE.TorusGeometry(52 + (i % 2) * 16, 5.5, 8, 20), magmaGlow);
-        baseRing.rotation.x = Math.PI / 2;
-        baseRing.position.y = -202;
-        sg.add(spire, baseRing);
-        sg.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-        this.envGroup.add(sg);
-      }
-
-      // LANDMARK 2: Giant Rotating Glowing Magma Runic Rings beyond north bridge chasm
-      const ringGroup = new THREE.Group();
-      ringGroup.position.set(0, 125, -420);
-      const outerMagma = new THREE.Mesh(new THREE.TorusGeometry(125, 7, 10, 36), magmaGlow);
-      const innerMagma = new THREE.Mesh(
-        new THREE.TorusGeometry(88, 5, 10, 30),
-        new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.55, 0.25) })
-      );
-      innerMagma.rotation.y = 0.55;
-      ringGroup.add(outerMagma, innerMagma);
-      this.envGroup.add(ringGroup);
-      this.animatedProps.push({ type: 'spinZ', mesh: outerMagma, speed: 0.45 });
-      this.animatedProps.push({ type: 'spinY', mesh: innerMagma, speed: -0.75 });
     }
 
-    // Build Arena Platforms with HD 1024px Beveled Floor Textures & Real Shadows!
+    // 5. UPGRADED 3D STAGE SLABS: HD Sculpted Floors + Architectural Side Walls + Thick Beveled Rim Trim + Animated Ring-Out Danger Edge Strips!
     const floorTex = getArenaFloorTexture(stage.theme);
+    const sideTex = getPlatformSideTexture(stage.theme);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: stage.theme === 'sky' ? 0.42 : 0.48,
-      metalness: stage.theme === 'cyber' ? 0.34 : 0.08
+      roughness: stage.theme === 'sky' ? 0.38 : 0.44,
+      metalness: (stage.theme === 'cyber' || stage.theme === 'space') ? 0.32 : (stage.theme === 'lava' ? 0.24 : 0.08)
     });
-    const sideMat = new THREE.MeshStandardMaterial({ color: stage.side, roughness: 0.65, metalness: 0.22 });
-    const underMat = new THREE.MeshStandardMaterial({ color: stage.sideDark, roughness: 0.85 });
-    const trimMat = stage.theme === 'sky'
-      ? new THREE.MeshStandardMaterial({ color: stage.trim, roughness: 0.28, metalness: 0.62 })
-      : new THREE.MeshStandardMaterial({ color: stage.trim, emissive: stage.trim, emissiveIntensity: 1.25, roughness: 0.22 });
+    const sideMat = new THREE.MeshStandardMaterial({
+      map: sideTex,
+      color: 0xffffff,
+      roughness: 0.56,
+      metalness: (stage.theme === 'cyber' || stage.theme === 'lava' || stage.theme === 'space') ? 0.42 : 0.16
+    });
+    const underMat = new THREE.MeshStandardMaterial({ color: stage.sideDark, roughness: 0.85, metalness: 0.15 });
+    const trimMat = (stage.theme === 'sky' || stage.theme === 'harbor' || stage.theme === 'dojo')
+      ? new THREE.MeshStandardMaterial({ color: stage.trim, roughness: 0.28, metalness: 0.65 })
+      : new THREE.MeshStandardMaterial({ color: stage.trim, emissive: stage.trim, emissiveIntensity: 0.85, roughness: 0.24, metalness: 0.55 });
+    const cornerMetalMat = new THREE.MeshStandardMaterial({
+      color: (stage.theme === 'sky' || stage.theme === 'harbor') ? 0xd97706 : 0x1e293b,
+      roughness: 0.32,
+      metalness: 0.72
+    });
+
+    const dangerColA = new THREE.Color(lt.dangerColor ?? stage.trim);
+    const dangerColB = new THREE.Color(lt.dangerColor2 ?? 0xffffff);
+
+    // Helper: adds thick beveled perimeter rim frame + corner reinforcement caps + animated glowing Ring-Out danger strip
+    const addBeveledRimAndDangerStrip = (p, includeDanger = true) => {
+      const rimH = includeDanger ? 10 : 7;
+      const rimThick = includeDanger ? 12 : 8;
+      const rimY = p.y - rimH * 0.5 + 0.2;
+
+      // 4 Thick Beveled Metallic/Stone Perimeter Frame Rails
+      const railN = new THREE.Mesh(new THREE.BoxGeometry(p.w + rimThick * 2, rimH, rimThick), trimMat);
+      railN.position.set(p.x, rimY, p.z - p.d * 0.5 - rimThick * 0.35);
+      const railS = railN.clone();
+      railS.position.z = p.z + p.d * 0.5 + rimThick * 0.35;
+
+      const railW = new THREE.Mesh(new THREE.BoxGeometry(rimThick, rimH, p.d + rimThick * 0.8), trimMat);
+      railW.position.set(p.x - p.w * 0.5 - rimThick * 0.35, rimY, p.z);
+      const railE = railW.clone();
+      railE.position.x = p.x + p.w * 0.5 + rimThick * 0.35;
+
+      railN.receiveShadow = railS.receiveShadow = railW.receiveShadow = railE.receiveShadow = true;
+      this.stageGroup.add(railN, railS, railW, railE);
+
+      // 4 Heavy Chamfered Corner Bumper Caps
+      const capSz = includeDanger ? 22 : 14;
+      const capH = includeDanger ? 14 : 9;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const corner = new THREE.Mesh(new THREE.BoxGeometry(capSz, capH, capSz), cornerMetalMat);
+          corner.position.set(
+            p.x + sx * (p.w * 0.5 + rimThick * 0.2),
+            p.y - capH * 0.5 + 1.4,
+            p.z + sz * (p.d * 0.5 + rimThick * 0.2)
+          );
+          corner.castShadow = true;
+          corner.receiveShadow = true;
+          this.stageGroup.add(corner);
+        }
+      }
+
+      // Glowing Animated Ring-Out Danger Edge Strip (crisp additive energy ribbon framing the cliff!)
+      if (includeDanger) {
+        const stripMat = new THREE.MeshBasicMaterial({
+          color: dangerColA.clone(),
+          transparent: true,
+          opacity: 0.88,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const stripW = 5.5;
+        const stripY = p.y + 0.65;
+        const sN = new THREE.Mesh(new THREE.PlaneGeometry(p.w + 6, stripW), stripMat);
+        sN.rotation.x = -Math.PI / 2;
+        sN.position.set(p.x, stripY, p.z - p.d * 0.5 - 1.5);
+        const sS = sN.clone();
+        sS.position.z = p.z + p.d * 0.5 + 1.5;
+
+        const sW = new THREE.Mesh(new THREE.PlaneGeometry(stripW, p.d + 6), stripMat);
+        sW.rotation.x = -Math.PI / 2;
+        sW.position.set(p.x - p.w * 0.5 - 1.5, stripY, p.z);
+        const sE = sW.clone();
+        sE.position.x = p.x + p.w * 0.5 + 1.5;
+
+        this.stageGroup.add(sN, sS, sW, sE);
+        this.dangerStrips.push({ mat: stripMat, colA: dangerColA, colB: dangerColB, phase: (p.x + p.z) * 0.01 });
+      }
+    };
 
     for (const p of stage.platforms) {
       if (p.isMain) {
@@ -650,133 +809,316 @@ export class Scene3D {
         top.receiveShadow = true;
         this.stageGroup.add(top);
 
-        // Metallic/Neon Rim Bezel
-        const rim = new THREE.Mesh(new THREE.BoxGeometry(p.w + 8, 8, p.d + 8), trimMat);
-        rim.position.set(p.x, p.y - 8, p.z);
-        rim.receiveShadow = true;
-        this.stageGroup.add(rim);
+        // Thick Beveled Rim Frame + Corner Bumpers + Glowing Ring-Out Danger Edge Strip!
+        addBeveledRimAndDangerStrip(p, true);
 
-        // Main Platform Slab
-        const slab = new THREE.Mesh(new THREE.BoxGeometry(p.w - 4, p.h - 10, p.d - 4), sideMat);
-        slab.position.set(p.x, p.y - 10 - (p.h - 10) * 0.5, p.z);
+        // Main Sculpted Architectural Slab
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(p.w - 2, p.h - 8, p.d - 2), sideMat);
+        slab.position.set(p.x, p.y - 8 - (p.h - 8) * 0.5, p.z);
         slab.receiveShadow = true;
         this.stageGroup.add(slab);
 
-        // Tapered Floating Island Rocky Underside
-        const under = new THREE.Mesh(new THREE.CylinderGeometry(Math.min(p.w, p.d) * 0.46, Math.min(p.w, p.d) * 0.15, 76, 8), underMat);
-        under.position.set(p.x, p.y - p.h - 36, p.z);
-        under.scale.set(p.w / Math.min(p.w, p.d), 1, p.d / Math.min(p.w, p.d));
-        this.stageGroup.add(under);
-      } else if (p.isPillar) {
-        // Ornate Marble Pillar + Brazier + Glowing Bloom Torch
-        const marble = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35, metalness: 0.1 });
-        const base = new THREE.Mesh(new THREE.BoxGeometry(p.w, 12, p.d), marble);
-        base.position.set(p.x, p.y - p.h + 6, p.z); base.castShadow = true; base.receiveShadow = true;
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(p.w * 0.38, p.w * 0.42, p.h - 18, 16), marble);
-        shaft.position.set(p.x, p.y - p.h * 0.5, p.z); shaft.castShadow = true; shaft.receiveShadow = true;
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(p.w + 4, 10, p.d + 4), trimMat);
-        cap.position.set(p.x, p.y - 5, p.z); cap.castShadow = true; cap.receiveShadow = true;
-        const bowl = new THREE.Mesh(new THREE.CylinderGeometry(14, 9, 9, 12), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 }));
-        bowl.position.set(p.x, p.y + 4.5, p.z);
+        // Lower Dark Bevel Lip around bottom of slab
+        const botLip = new THREE.Mesh(new THREE.BoxGeometry(p.w + 6, 7, p.d + 6), underMat);
+        botLip.position.set(p.x, p.y - p.h + 1, p.z);
+        this.stageGroup.add(botLip);
 
-        // Bloom-triggering Torch Flame
-        const outerFlame = new THREE.Mesh(new THREE.ConeGeometry(10, 22, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.75, 0.12) }));
-        outerFlame.position.set(p.x, p.y + 17, p.z);
-        const innerFlame = new THREE.Mesh(new THREE.ConeGeometry(5.5, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.3, 0.8) }));
-        innerFlame.position.set(p.x, p.y + 14, p.z);
-        this.stageGroup.add(base, shaft, cap, bowl, outerFlame, innerFlame);
-        this.torchFlames.push({ outer: outerFlame, inner: innerFlame, baseY: p.y + 17, phase: p.x });
+        // Tapered Floating Island Underside (skipped on 'lava' which uses steel I-beam bunker columns!)
+        if (stage.theme !== 'lava') {
+          const under = new THREE.Mesh(new THREE.CylinderGeometry(Math.min(p.w, p.d) * 0.46, Math.min(p.w, p.d) * 0.15, 76, 8), underMat);
+          under.position.set(p.x, p.y - p.h - 36, p.z);
+          under.scale.set(p.w / Math.min(p.w, p.d), 1, p.d / Math.min(p.w, p.d));
+          this.stageGroup.add(under);
+        }
+      } else if (p.isPillar) {
+        // Theme-Matched Sculpted Wall-Bounce Pillars!
+        if (stage.theme === 'lava') {
+          // Industrial Magma Bunker Armored Steel Pillar + Yellow-Black Hazard Collar + Amber Warning Beacon
+          const steelMat = new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.45, metalness: 0.65 });
+          const darkSteel = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.5, metalness: 0.72 });
+          const amberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.35, 0.16) });
+          const base = new THREE.Mesh(new THREE.BoxGeometry(p.w, 12, p.d), darkSteel);
+          base.position.set(p.x, p.y - p.h + 6, p.z); base.castShadow = true; base.receiveShadow = true;
+          const shaft = new THREE.Mesh(new THREE.BoxGeometry(p.w * 0.84, p.h - 18, p.d * 0.84), steelMat);
+          shaft.position.set(p.x, p.y - p.h * 0.5, p.z); shaft.castShadow = true; shaft.receiveShadow = true;
+          const band = new THREE.Mesh(new THREE.BoxGeometry(p.w * 0.94, 12, p.d * 0.94), sideMat);
+          band.position.set(p.x, p.y - p.h * 0.35, p.z);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(p.w + 4, 10, p.d + 4), trimMat);
+          cap.position.set(p.x, p.y - 5, p.z); cap.castShadow = true; cap.receiveShadow = true;
+          const cage = new THREE.Mesh(new THREE.CylinderGeometry(12, 14, 10, 8), darkSteel);
+          cage.position.set(p.x, p.y + 5, p.z);
+          const beacon = new THREE.Mesh(new THREE.SphereGeometry(9, 12, 10), amberMat);
+          beacon.position.set(p.x, p.y + 15, p.z);
+          this.stageGroup.add(base, shaft, band, cap, cage, beacon);
+          this.animatedProps.push({ type: 'pulse', mesh: beacon, phase: p.x });
+        } else if (stage.theme === 'cyber' || stage.theme === 'space') {
+          // Sci-Fi Alloy Pylon + Glowing Neon Conduit Rings
+          const alloy = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.32, metalness: 0.76 });
+          const neonCol = stage.theme === 'cyber' ? new THREE.Color(0.25, 1.9, 2.2) : new THREE.Color(0.45, 1.65, 2.4);
+          const neonMat = new THREE.MeshBasicMaterial({ color: neonCol });
+          const base = new THREE.Mesh(new THREE.BoxGeometry(p.w, 12, p.d), alloy);
+          base.position.set(p.x, p.y - p.h + 6, p.z); base.castShadow = true; base.receiveShadow = true;
+          const shaft = new THREE.Mesh(new THREE.CylinderGeometry(p.w * 0.36, p.w * 0.42, p.h - 16, 8), alloy);
+          shaft.position.set(p.x, p.y - p.h * 0.5, p.z); shaft.castShadow = true; shaft.receiveShadow = true;
+          const ringA = new THREE.Mesh(new THREE.TorusGeometry(p.w * 0.42, 3.2, 8, 20), neonMat);
+          ringA.rotation.x = Math.PI / 2;
+          ringA.position.set(p.x, p.y - p.h * 0.32, p.z);
+          const ringB = ringA.clone();
+          ringB.position.y = p.y - p.h * 0.66;
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(p.w + 4, 9, p.d + 4), trimMat);
+          cap.position.set(p.x, p.y - 4.5, p.z); cap.castShadow = true;
+          this.stageGroup.add(base, shaft, ringA, ringB, cap);
+        } else if (stage.theme === 'harbor') {
+          // Sturdy Galleon Oak Ship Mast Base + Brass Ironbands
+          const oak = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.68, metalness: 0.1 });
+          const brass = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.76 });
+          const base = new THREE.Mesh(new THREE.BoxGeometry(p.w, 12, p.d), oak);
+          base.position.set(p.x, p.y - p.h + 6, p.z); base.castShadow = true; base.receiveShadow = true;
+          const shaft = new THREE.Mesh(new THREE.CylinderGeometry(p.w * 0.38, p.w * 0.44, p.h - 14, 14), oak);
+          shaft.position.set(p.x, p.y - p.h * 0.5, p.z); shaft.castShadow = true; shaft.receiveShadow = true;
+          const band1 = new THREE.Mesh(new THREE.TorusGeometry(p.w * 0.43, 3.2, 8, 18), brass);
+          band1.rotation.x = Math.PI / 2;
+          band1.position.set(p.x, p.y - p.h * 0.3, p.z);
+          const band2 = band1.clone();
+          band2.position.y = p.y - p.h * 0.7;
+          const cap = new THREE.Mesh(new THREE.CylinderGeometry(p.w * 0.46, p.w * 0.42, 8, 14), brass);
+          cap.position.set(p.x, p.y - 4, p.z);
+          this.stageGroup.add(base, shaft, band1, band2, cap);
+        } else {
+          // Ornate Marble / Shrine Pillar + Brazier + Flickering Anime Torch Flame (Sky Colosseum & Sakura Dojo!)
+          const pillarMat = stage.theme === 'dojo'
+            ? new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.14 })
+            : new THREE.MeshStandardMaterial({ color: 0xf5efe2, roughness: 0.35, metalness: 0.1 });
+          const base = new THREE.Mesh(new THREE.BoxGeometry(p.w, 12, p.d), pillarMat);
+          base.position.set(p.x, p.y - p.h + 6, p.z); base.castShadow = true; base.receiveShadow = true;
+          const shaft = new THREE.Mesh(new THREE.CylinderGeometry(p.w * 0.38, p.w * 0.42, p.h - 18, 16), pillarMat);
+          shaft.position.set(p.x, p.y - p.h * 0.5, p.z); shaft.castShadow = true; shaft.receiveShadow = true;
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(p.w + 4, 10, p.d + 4), trimMat);
+          cap.position.set(p.x, p.y - 5, p.z); cap.castShadow = true; cap.receiveShadow = true;
+          const bowl = new THREE.Mesh(new THREE.CylinderGeometry(14, 9, 9, 12), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 }));
+          bowl.position.set(p.x, p.y + 4.5, p.z);
+
+          const outerFlame = new THREE.Mesh(
+            new THREE.ConeGeometry(10.5, 23, 10),
+            new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.78, 0.12) })
+          );
+          outerFlame.position.set(p.x, p.y + 17, p.z);
+          const innerFlame = new THREE.Mesh(
+            new THREE.ConeGeometry(5.5, 14, 10),
+            new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.35, 0.85) })
+          );
+          innerFlame.position.set(p.x, p.y + 14, p.z);
+          this.stageGroup.add(base, shaft, cap, bowl, outerFlame, innerFlame);
+          this.torchFlames.push({ outer: outerFlame, inner: innerFlame, baseY: p.y + 17, phase: p.x });
+        }
       } else {
-        // Raised Platform Deck
+        // Raised Platform Deck with Beveled Rim Frame & Corner Caps
         const deck = new THREE.Mesh(new THREE.BoxGeometry(p.w, p.h, p.d), sideMat);
         deck.position.set(p.x, p.y - p.h * 0.5, p.z); deck.castShadow = true; deck.receiveShadow = true;
-        const rim = new THREE.Mesh(new THREE.BoxGeometry(p.w + 4, 6, p.d + 4), trimMat);
-        rim.position.set(p.x, p.y - 3, p.z);
-        const top = new THREE.Mesh(new THREE.BoxGeometry(p.w - 8, 2, p.d - 8), floorMat);
+        const top = new THREE.Mesh(new THREE.BoxGeometry(p.w - 4, 2.5, p.d - 4), floorMat);
         top.position.set(p.x, p.y + 0.5, p.z); top.receiveShadow = true;
-        this.stageGroup.add(deck, rim, top);
+        this.stageGroup.add(deck, top);
+        addBeveledRimAndDangerStrip(p, false);
       }
     }
   }
 
   // =========================================================================
-  // AAA 3D ANIME VFX SPAWNERS (Starbursts, Shockwave Domes, Signature Specials)
+  // NEXT-GEN 3D ANIME VFX SPAWNERS (Comic Hit-Spark Needles, Ground Dust Rings, Trails & Specials)
   // =========================================================================
   spawnImpactStarburst(x, y, z, color = '#fde047', scale = 1.0) {
-    if (this.dynamicVfx.length > 44) return;
+    if (this.dynamicVfx.length > 96) return;
     const g = new THREE.Group();
     g.position.set(x, y, z);
 
     const baseCol = new THREE.Color(color);
-    const hdrCol = baseCol.clone().multiplyScalar(2.1);
+    const hdrCol = baseCol.clone().multiplyScalar(1.85);
     const spikeMat = new THREE.MeshBasicMaterial({
       color: hdrCol,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
       depthWrite: false
     });
     const coreMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(2.6, 2.55, 2.2),
+      color: 0xffffff,
       transparent: true,
       opacity: 0.98,
+      blending: THREE.AdditiveBlending,
       depthWrite: false
     });
 
+    // Blazing white-hot starburst core + razor anime X-flare cross beams!
     const core = new THREE.Mesh(this._vfxGeo.core, coreMat);
     g.add(core);
 
-    // 8 crisp radial anime impact starburst spikes bursting in 3D!
+    const flareA = new THREE.Mesh(this._vfxGeo.flareBlade, coreMat);
+    flareA.scale.set(3.4, 34, 3.4);
+    const flareB = new THREE.Mesh(this._vfxGeo.flareBlade, spikeMat);
+    flareB.scale.set(3.4, 30, 3.4);
+    flareB.rotation.z = Math.PI / 2;
+    g.add(flareA, flareB);
+
+    // 12 crisp directional comic hit-spark needles bursting outward in 3D!
     const spikes = [];
     const dirs = [
-      [1, 0.35, 0], [-1, 0.35, 0], [0, 1, 0.25], [0, -0.85, 0.25],
-      [0.68, 0.65, 0.68], [-0.68, 0.65, -0.68], [0.68, -0.45, -0.68], [-0.68, -0.45, 0.68]
+      [1, 0.32, 0.15], [-1, 0.32, -0.15], [0.15, 1, 0.3], [-0.15, -0.88, 0.25],
+      [0.72, 0.65, 0.65], [-0.72, 0.65, -0.65], [0.72, -0.45, -0.65], [-0.72, -0.45, 0.65],
+      [0.35, 0.2, 0.92], [-0.35, 0.2, -0.92], [0.85, -0.15, 0.48], [-0.85, 0.45, -0.35]
     ];
     const up = this._tmpVec.set(0, 1, 0);
     for (let i = 0; i < dirs.length; i++) {
       const d = this._tmpVec2.set(dirs[i][0], dirs[i][1], dirs[i][2]).normalize();
-      const sp = new THREE.Mesh(this._vfxGeo.spike, spikeMat);
+      const isWhiteNeedle = i % 3 === 0;
+      const sp = new THREE.Mesh(this._vfxGeo.needle, isWhiteNeedle ? coreMat : spikeMat);
       sp.quaternion.setFromUnitVectors(up, d);
-      sp.scale.set(0.85, 0.75 + (i % 2) * 0.45, 0.85);
-      sp.position.copy(d).multiplyScalar(7);
+      const lenMul = 0.85 + (i % 3) * 0.42;
+      sp.scale.set(isWhiteNeedle ? 0.72 : 1.05, lenMul, isWhiteNeedle ? 0.72 : 1.05);
+      sp.position.copy(d).multiplyScalar(8);
       sp.userData.dir = d.clone();
+      sp.userData.spd = 36 + (i % 4) * 14;
+      sp.userData.lenMul = lenMul;
       g.add(sp);
       spikes.push(sp);
     }
 
     g.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
-    g.scale.setScalar(scale * 0.55);
+    g.scale.setScalar(scale * 0.65);
     this.vfxGroup.add(g);
     this.dynamicVfx.push({
       kind: 'starburst',
       group: g,
       spikes,
+      flareA,
+      flareB,
       mats: [spikeMat, coreMat],
       baseScale: scale,
-      life: 0.28,
-      maxLife: 0.28
+      life: 0.30,
+      maxLife: 0.30
+    });
+
+    // Pair every impact starburst with a crisp expanding translucent ground dust / shock ring!
+    this._spawnDustRing(x, Math.max(1.6, y - 20), z, 36 + scale * 26, color, 0.56, 0.30);
+  }
+
+  _spawnDustRing(x, y, z, maxRadius = 42, color = '#f8fafc', opacity = 0.52, duration = 0.34) {
+    if (this.dynamicVfx.length > 96) return;
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color),
+      transparent: true,
+      opacity,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const ring = new THREE.Mesh(this._vfxGeo.dustRing, mat);
+    ring.position.set(x, y, z);
+    ring.scale.setScalar(8);
+    this.vfxGroup.add(ring);
+    this.dynamicVfx.push({
+      kind: 'dustRing',
+      group: ring,
+      mats: [mat],
+      maxRadius,
+      baseOpacity: opacity,
+      life: duration,
+      maxLife: duration
+    });
+  }
+
+  _spawnDustPuff(x, y, z, vx = 0, vy = 26, vz = 0, scale = 1.0, color = '#f1f5f9', opacity = 0.56, duration = 0.38) {
+    if (this.dynamicVfx.length > 88) return;
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color),
+      transparent: true,
+      opacity,
+      depthWrite: false
+    });
+    const puff = new THREE.Mesh(this._vfxGeo.dustPuff, mat);
+    puff.position.set(x, y, z);
+    puff.scale.setScalar(scale * 0.65);
+    this.vfxGroup.add(puff);
+    this.dynamicVfx.push({
+      kind: 'dustPuff',
+      group: puff,
+      mats: [mat],
+      vx, vy, vz,
+      baseScale: scale,
+      baseOpacity: opacity,
+      life: duration,
+      maxLife: duration
+    });
+  }
+
+  _spawnKnockbackTrail(x, y, z, vx, vy, vz, isRingOutDanger = false) {
+    if (this.dynamicVfx.length > 92) return;
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+
+    // Billowing anime smoke cloud puff
+    const smokeMat = new THREE.MeshBasicMaterial({
+      color: isRingOutDanger ? 0xfed7aa : 0xe2e8f0,
+      transparent: true,
+      opacity: 0.64,
+      depthWrite: false
+    });
+    const smoke = new THREE.Mesh(this._vfxGeo.dustPuff, smokeMat);
+    smoke.scale.setScalar(1.35);
+    g.add(smoke);
+
+    // Blazing directional energy speed-streak aligned to knockback velocity
+    const energyMat = new THREE.MeshBasicMaterial({
+      color: isRingOutDanger ? 0xf97316 : 0x38bdf8,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const streak = new THREE.Mesh(this._vfxGeo.trailStreak, energyMat);
+    const spd = Math.hypot(vx, vy, vz);
+    if (spd > 5) {
+      const dir = this._tmpVec.set(vx, vy, vz).normalize();
+      streak.quaternion.setFromUnitVectors(this._tmpVec2.set(0, 0, 1), dir);
+    }
+    streak.scale.set(1.0, 1.0, 1.35);
+    g.add(streak);
+
+    this.vfxGroup.add(g);
+    this.dynamicVfx.push({
+      kind: 'kbTrail',
+      group: g,
+      smoke,
+      streak,
+      mats: [smokeMat, energyMat],
+      vx: -vx * 0.08 + (Math.random() - 0.5) * 28,
+      vy: 18 + Math.random() * 18,
+      vz: -vz * 0.08 + (Math.random() - 0.5) * 28,
+      life: 0.36,
+      maxLife: 0.36
     });
   }
 
   spawnShockwaveDome(x, y, z, color = '#f97316', maxRadius = 78) {
-    if (this.dynamicVfx.length > 44) return;
+    if (this.dynamicVfx.length > 96) return;
     const g = new THREE.Group();
     g.position.set(x, y, z);
 
-    const hdrCol = new THREE.Color(color).multiplyScalar(1.85);
+    const hdrCol = new THREE.Color(color).multiplyScalar(1.55);
     const domeMat = new THREE.MeshBasicMaterial({
       color: hdrCol,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.44,
       side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
       depthWrite: false
     });
     const dome = new THREE.Mesh(this._vfxGeo.dome, domeMat);
     g.add(dome);
 
     const ringMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(2.4, 2.3, 1.9),
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.90,
+      blending: THREE.AdditiveBlending,
       depthWrite: false
     });
     const eqRing = new THREE.Mesh(this._vfxGeo.eqRing, ringMat);
@@ -795,7 +1137,7 @@ export class Scene3D {
   }
 
   spawnSpecialVfx(kind, x, y, z, facing = 0, color = null) {
-    if (this.dynamicVfx.length > 48) return;
+    if (this.dynamicVfx.length > 96) return;
     const fx = Math.sin(facing);
     const fz = Math.cos(facing);
 
@@ -1044,20 +1386,50 @@ export class Scene3D {
       const fade = Math.max(0, 1 - p);
 
       if (fx.kind === 'starburst') {
-        const pop = Math.sin(Math.min(1, p * 2.2) * Math.PI * 0.5);
-        fx.group.scale.setScalar(fx.baseScale * (0.55 + pop * 1.15));
-        fx.group.rotation.z += dt * 7.5;
-        for (const sp of fx.spikes) {
-          sp.position.copy(sp.userData.dir).multiplyScalar(7 + p * 26);
-          sp.scale.y = Math.max(0.15, (1.15 - p * 0.7));
+        const pop = Math.sin(Math.min(1, p * 2.4) * Math.PI * 0.5);
+        fx.group.scale.setScalar(fx.baseScale * (0.65 + pop * 1.25));
+        fx.group.rotation.z += dt * 6.5;
+        if (fx.flareA && fx.flareB) {
+          const flareFade = Math.max(0, 1 - p * 2.1);
+          const fLen = 18 + pop * 34;
+          fx.flareA.scale.set(2.8 * flareFade + 0.3, fLen, 2.8 * flareFade + 0.3);
+          fx.flareB.scale.set(2.4 * flareFade + 0.3, fLen * 0.88, 2.4 * flareFade + 0.3);
         }
-        fx.mats[0].opacity = fade * 0.96;
-        fx.mats[1].opacity = Math.max(0, 1 - p * 1.5);
+        for (const sp of fx.spikes) {
+          const spd = sp.userData.spd || 38;
+          const lm = sp.userData.lenMul || 1.0;
+          sp.position.copy(sp.userData.dir).multiplyScalar(8 + p * spd);
+          sp.scale.y = Math.max(0.18, lm * (1.35 - p * 0.85));
+        }
+        fx.mats[0].opacity = fade * 0.98;
+        fx.mats[1].opacity = Math.max(0, 1 - p * 1.45);
+      } else if (fx.kind === 'dustRing') {
+        const ease = 1 - Math.pow(1 - p, 2.3);
+        const r = 8 + (fx.maxRadius - 8) * ease;
+        fx.group.scale.set(r, 1, r);
+        fx.mats[0].opacity = fade * fx.baseOpacity;
+      } else if (fx.kind === 'dustPuff') {
+        fx.group.position.x += fx.vx * dt;
+        fx.group.position.y += fx.vy * dt;
+        fx.group.position.z += fx.vz * dt;
+        fx.vx *= Math.pow(0.14, dt);
+        fx.vz *= Math.pow(0.14, dt);
+        fx.vy *= Math.pow(0.35, dt);
+        fx.group.scale.setScalar(fx.baseScale * (0.65 + p * 1.35));
+        fx.mats[0].opacity = fade * fx.baseOpacity;
+      } else if (fx.kind === 'kbTrail') {
+        fx.group.position.x += fx.vx * dt;
+        fx.group.position.y += fx.vy * dt;
+        fx.group.position.z += fx.vz * dt;
+        fx.smoke.scale.setScalar(1.35 + p * 1.65);
+        fx.streak.scale.z = Math.max(0.15, (1 - p) * 1.6);
+        fx.mats[0].opacity = fade * 0.58;
+        fx.mats[1].opacity = Math.max(0, 1 - p * 1.4) * 0.88;
       } else if (fx.kind === 'dome') {
         const ease = 1 - Math.pow(1 - p, 2.4);
         const r = 10 + (fx.maxRadius - 10) * ease;
         fx.group.scale.set(r, r * 0.85, r);
-        fx.mats[0].opacity = fade * 0.46;
+        fx.mats[0].opacity = fade * 0.44;
         fx.mats[1].opacity = fade * 0.88;
       } else if (fx.kind === 'frost') {
         const grow = Math.min(1, p * 4.5);
@@ -2181,27 +2553,44 @@ export class Scene3D {
     body.add(headGroup);
 
     // =========================================================================
-    // 5. DUAL-LAYER 3D ANIME ATTACK SLASH TRAIL (Crisp White Core + HDR Edge!)
+    // 5. DUAL-CONCENTRIC + OUTER WAVE 3D ADDITIVE ANIME CRESCENT SLASH ARCS!
     // =========================================================================
     const slashPivot = new THREE.Group();
-    slashPivot.position.set(0, 4, 10);
+    slashPivot.position.set(0, 5, 10);
 
-    const slashGeo = new THREE.RingGeometry(23, 50, 32, 1, 0, Math.PI * 1.2);
-    slashGeo.rotateX(-Math.PI / 2);
     const slashMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(2.2, 1.4, 0.3), transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false
+      color: new THREE.Color(1.6, 0.95, 0.25),
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
     });
-    const slashMesh = new THREE.Mesh(slashGeo, slashMat);
+    const slashMesh = new THREE.Mesh(this._vfxGeo.slashOuter, slashMat);
 
-    const slashCoreGeo = new THREE.RingGeometry(33, 44, 28, 1, 0.14, Math.PI * 0.92);
-    slashCoreGeo.rotateX(-Math.PI / 2);
     const slashCoreMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(2.6, 2.55, 2.35), transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
     });
-    const slashCoreMesh = new THREE.Mesh(slashCoreGeo, slashCoreMat);
-    slashCoreMesh.position.y = 0.6;
+    const slashCoreMesh = new THREE.Mesh(this._vfxGeo.slashCore, slashCoreMat);
+    slashCoreMesh.position.y = 0.8;
 
-    slashPivot.add(slashMesh, slashCoreMesh);
+    const slashWaveMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.2, 0.75, 0.2),
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const slashWaveMesh = new THREE.Mesh(this._vfxGeo.slashWave, slashWaveMat);
+    slashWaveMesh.position.y = -0.6;
+
+    slashPivot.add(slashMesh, slashCoreMesh, slashWaveMesh);
     body.add(slashPivot);
 
     // =========================================================================
@@ -2222,7 +2611,7 @@ export class Scene3D {
 
     this.entitiesGroup.add(root);
     return {
-      root, body, headGroup, faceMat,
+      root, body, headGroup, faceMat, faceDecal,
       lLeg, lKnee, lShin,
       rLeg, rKnee, rShin,
       lArm, lElbow, lForearm,
@@ -2231,9 +2620,12 @@ export class Scene3D {
       ribbon, ribbonSegments, cape: animeCape, aura: animeAura,
       wingsL, wingsR, shadowCloak, dragonSpirit, frostRings, accKatana, accKunai,
       heldBomb: headBomb2,
-      slashPivot, slashMesh, slashMat, slashCoreMesh, slashCoreMat,
+      slashPivot, slashMesh, slashMat, slashCoreMesh, slashCoreMat, slashWaveMesh, slashWaveMat,
       guardSphere, ampRing,
       flashMaterials: [mainMat, torsoMat, subMat, skinMat],
+      whiteFlashActive: false,
+      dustCooldown: 0,
+      trailCooldown: 0,
       // Per-rig martial-arts animation & VFX state
       anim: {
         bob: 0, bp: 0, br: 0, by: 0,
@@ -2969,70 +3361,169 @@ export class Scene3D {
     if (rig.accKatana) rig.accKatana.visible = !hasHandWeapon;
     if (rig.accKunai) rig.accKunai.visible = !hasHandWeapon;
 
-    // ── DUAL-LAYER 3D ANIME SLASH TRAIL (Tilted dynamically per move!) ───────
+    // ── DUAL-CONCENTRIC + OUTER WAVE 3D ANIME CRESCENT SLASH ARC (2x wider & whip-dynamic!) ──
     const showSlash = ((f.state === 'attack' || f.state === 'special') && !isDrinking && f.attackType !== 'grab' && f.attackType !== 'pistol')
                    || (isLobbyPosing && (this.lobbyPoseName === 'uppercut' || this.lobbyPoseName === 'roundhouse'));
     if (showSlash) {
       const prog = isLobbyPosing
         ? (1 - this.lobbyPoseTimer / Math.max(0.01, this.lobbyPoseDur))
         : (1 - f.stateTimer / Math.max(0.01, f.attackDur));
-      if (prog > 0.12 && prog < 0.88) {
-        const alpha = Math.sin(((prog - 0.12) / 0.76) * Math.PI);
+      if (prog > 0.08 && prog < 0.90) {
+        const normP = (prog - 0.08) / 0.82;
+        const alpha = Math.sin(Math.pow(normP, 0.65) * Math.PI);
         const isSp = f.state === 'special';
         const at = isLobbyPosing ? this.lobbyPoseName : f.attackType;
+        const isWeaponSwing = ['batLight', 'batHeavy', 'hammerLight', 'hammerHeavy', 'special_katana'].includes(at) || f.accessory?.id === 'katana';
         const isHv = ['heavy', 'batHeavy', 'hammerHeavy', 'light3', 'light4', 'sweep', 'dashHeavy', 'chargeSmash', 'counter', 'launcher', 'uppercut', 'roundhouse'].includes(at);
-        const scSlash = isSp ? 1.6 : (isHv ? 1.24 : 0.92);
+        const scSlash = (isSp ? 1.55 : (isHv ? 1.28 : (isWeaponSwing ? 1.18 : 1.02))) * (0.86 + Math.sin(normP * Math.PI) * 0.24);
 
-        // Dynamic slash plane tilt per martial-arts move!
-        let tiltX = 0, tiltZ = 0;
-        if (at === 'launcher' || at === 'light4' || at === 'uppercut' || at === 'hammerHeavy' || at === 'airHeavy') {
-          tiltZ = Math.PI * 0.44;
+        // Dynamic 3D slash plane tilt & direction per martial-arts move!
+        let tiltX = 0, tiltZ = 0, dirSign = 1, yOff = 5;
+        if (at === 'launcher' || at === 'light4' || at === 'uppercut' || at === 'hammerHeavy' || at === 'hammerLight' || at === 'airHeavy') {
+          tiltZ = Math.PI * 0.46;
+          tiltX = 0.16;
+          yOff = 10;
         } else if (at === 'light1') {
-          tiltZ = 0.28;
+          tiltZ = 0.34;
+          tiltX = -0.10;
         } else if (at === 'light2') {
-          tiltZ = -0.32;
-        } else if (at === 'sweep') {
+          tiltZ = -0.36;
+          tiltX = 0.08;
+          dirSign = -1;
+        } else if (at === 'light3' || at === 'roundhouse' || at === 'airLight2') {
+          tiltZ = 0.14;
+          tiltX = -0.14;
+          yOff = 8;
+        } else if (at === 'sweep' || at === 'dashHeavy') {
           tiltX = 0.12;
+          yOff = -10;
+        } else if (at === 'batLight' || at === 'batHeavy') {
+          tiltZ = 0.18;
+          yOff = 7;
+        } else if (at === 'special_katana') {
+          tiltZ = -0.26;
+          tiltX = 0.12;
+          yOff = 8;
         }
 
+        // Fast snappy anime whip rotation along the strike arc!
+        const whipEase = 1 - Math.pow(1 - normP, 2.2);
+        const spinAng = dirSign * (-1.35 + whipEase * (isSp ? 7.6 : (isHv ? 5.2 : 3.9)));
+
         rig.slashPivot.rotation.set(tiltX, 0, tiltZ);
-        rig.slashPivot.position.y = at === 'sweep' ? -8 : 5;
-        rig.slashMesh.scale.set(scSlash, 1, scSlash);
-        rig.slashCoreMesh.scale.set(scSlash, 1, scSlash);
-        const spinAng = prog * (isSp ? 8.5 : 4.6);
+        rig.slashPivot.position.y = yOff;
+        rig.slashMesh.scale.set(scSlash, 1.25, scSlash);
+        rig.slashCoreMesh.scale.set(scSlash * 0.98, 1.3, scSlash * 0.98);
+        rig.slashWaveMesh.scale.set(scSlash * (1.02 + normP * 0.22), 1.15, scSlash * (1.02 + normP * 0.22));
         rig.slashMesh.rotation.y = spinAng;
-        rig.slashCoreMesh.rotation.y = spinAng;
+        rig.slashCoreMesh.rotation.y = spinAng + dirSign * 0.08;
+        rig.slashWaveMesh.rotation.y = spinAng - dirSign * 0.12;
 
         rig.slashMat.opacity = alpha * 0.92;
-        rig.slashCoreMat.opacity = alpha * 0.95;
+        rig.slashCoreMat.opacity = alpha * 0.98;
+        rig.slashWaveMat.opacity = (isSp || isHv || isWeaponSwing) ? alpha * 0.64 : alpha * 0.34;
         const baseCol = isSp
           ? f.accessory.color
-          : (at === 'counter' ? '#fde047' : (f.trailColor || (isHv ? '#f97316' : '#fef08a')));
-        rig.slashMat.color.set(baseCol).multiplyScalar(1.9);
+          : (at === 'counter' ? '#fde047' : (f.accessory?.id === 'katana' && !hasHandWeapon ? '#38bdf8' : (f.trailColor || (isHv ? '#f97316' : '#fef08a'))));
+        rig.slashMat.color.set(baseCol).multiplyScalar(1.55);
+        rig.slashWaveMat.color.set(baseCol).multiplyScalar(1.25);
       } else {
         rig.slashMat.opacity = 0;
         rig.slashCoreMat.opacity = 0;
+        rig.slashWaveMat.opacity = 0;
       }
     } else {
       rig.slashMat.opacity = 0;
       rig.slashCoreMat.opacity = 0;
+      rig.slashWaveMat.opacity = 0;
     }
 
-    // ── AUTO-TRIGGERED 3D ANIME VFX ON COMBAT EVENTS ─────────────────────────
+    // ── AUTO-TRIGGERED 3D ANIME VFX ON COMBAT & MOVEMENT EVENTS ──────────────
     if (f.state !== rig.prevState || f.attackType !== rig.prevAttackType) {
       rig.specialVfxFired = false;
     }
 
-    // 1. Hit impact starburst + shockwave dome on newly received hits!
+    // 1. Hit impact comic starburst needles + ground dust ring + shockwave dome on newly received hits!
     if (f.flashTimer > 0.11 && rig.prevFlashTimer <= 0.11) {
       const hitCol = f.state === 'knocked' ? '#f97316' : '#fde047';
-      this.spawnImpactStarburst(f.x, f.y + 24, f.z, hitCol, f.state === 'knocked' ? 1.25 : 0.85);
+      this.spawnImpactStarburst(f.x, f.y + 24, f.z, hitCol, f.state === 'knocked' ? 1.32 : 0.92);
       if (f.state === 'knocked') {
-        this.spawnShockwaveDome(f.x, f.y + 22, f.z, '#f97316', 68);
+        this.spawnShockwaveDome(f.x, f.y + 22, f.z, '#f97316', 74);
       }
     }
 
-    // 2. Signature Special & Finisher 3D VFX at active strike frame!
+    // 2. Sprint, Dash, Jump Takeoff & Landing Dust Puffs + Translucent Ground Dust Rings!
+    if (game.phase !== 'lobby' && f.state !== 'dead') {
+      rig.dustCooldown = Math.max(0, (rig.dustCooldown || 0) - dt);
+      rig.trailCooldown = Math.max(0, (rig.trailCooldown || 0) - dt);
+
+      // Jump Takeoff Dust Ring & Puffs
+      if (rig.prevOnGround && !f.onGround && (f.vy || 0) > 65) {
+        this._spawnDustRing(f.x, f.y + 1.5, f.z, 34, '#f8fafc', 0.56, 0.28);
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2 + Math.random() * 0.4;
+          this._spawnDustPuff(
+            f.x + Math.cos(ang) * 9, f.y + 3, f.z + Math.sin(ang) * 9,
+            Math.cos(ang) * 58, 22 + Math.random() * 18, Math.sin(ang) * 58,
+            0.85, '#f1f5f9', 0.55, 0.32
+          );
+        }
+      }
+
+      // Landing Dust Ring & Radial Puffs (bigger on knocked bounce or air slam!)
+      if (!rig.prevOnGround && f.onGround) {
+        const heavyLand = rig.prevState === 'knocked' || f.attackType === 'airHeavy';
+        this._spawnDustRing(f.x, f.y + 1.5, f.z, heavyLand ? 58 : 38, heavyLand ? '#fde68a' : '#f1f5f9', heavyLand ? 0.68 : 0.52, heavyLand ? 0.36 : 0.28);
+        const nPuffs = heavyLand ? 6 : 3;
+        for (let i = 0; i < nPuffs; i++) {
+          const ang = (i / nPuffs) * Math.PI * 2 + Math.random() * 0.5;
+          this._spawnDustPuff(
+            f.x + Math.cos(ang) * 10, f.y + 3, f.z + Math.sin(ang) * 10,
+            Math.cos(ang) * (heavyLand ? 95 : 52), 20 + Math.random() * 24, Math.sin(ang) * (heavyLand ? 95 : 52),
+            heavyLand ? 1.15 : 0.78, '#e2e8f0', 0.54, 0.36
+          );
+        }
+      }
+
+      // Sprint & Dash Footstep Dust Puffs
+      const hSpd = Math.hypot(f.vx || 0, f.vz || 0);
+      if (f.onGround && (f.state === 'dash' || (f.state === 'move' && hSpd > 165)) && rig.dustCooldown <= 0) {
+        const isDash = f.state === 'dash';
+        rig.dustCooldown = isDash ? 0.075 : 0.16;
+        const bx = -Math.sin(f.facing);
+        const bz = -Math.cos(f.facing);
+        this._spawnDustPuff(
+          f.x + bx * 12 + (Math.random() - 0.5) * 10,
+          f.y + 3,
+          f.z + bz * 12 + (Math.random() - 0.5) * 10,
+          bx * (isDash ? 62 : 28) + (Math.random() - 0.5) * 24,
+          18 + Math.random() * 16,
+          bz * (isDash ? 62 : 28) + (Math.random() - 0.5) * 24,
+          isDash ? 0.95 : 0.68,
+          isDash ? '#fef3c7' : '#e2e8f0',
+          isDash ? 0.58 : 0.42,
+          isDash ? 0.32 : 0.28
+        );
+        if (isDash) {
+          this._spawnDustRing(f.x + bx * 8, f.y + 1.5, f.z + bz * 8, 26, '#fde68a', 0.38, 0.22);
+        }
+      }
+
+      // High-Velocity Knockback & Ring-Out Smoke + Energy Trail!
+      const totalSpd = Math.hypot(f.vx || 0, f.vy || 0, f.vz || 0);
+      const isHighKb = f.state === 'knocked' && totalSpd > 165;
+      const isRingOutFall = !f.onGround && f.y < -18;
+      if ((isHighKb || isRingOutFall) && rig.trailCooldown <= 0) {
+        rig.trailCooldown = 0.036;
+        this._spawnKnockbackTrail(
+          f.x, f.y + 20, f.z,
+          f.vx || 0, f.vy || 0, f.vz || 0,
+          isRingOutFall || totalSpd > 340
+        );
+      }
+    }
+
+    // 3. Signature Special & Finisher 3D VFX at active strike frame!
     if ((f.state === 'special' || f.state === 'attack') && !rig.specialVfxFired) {
       const prog = 1 - f.stateTimer / Math.max(0.01, f.attackDur);
       if (prog >= 0.28) {
@@ -3057,10 +3548,10 @@ export class Scene3D {
       }
     }
 
-    // 3. Dramatic KO Shockwave Dome + brief KO zoom-in on player's kill!
+    // 4. Dramatic KO Shockwave Dome + brief KO zoom-in on player's kill!
     if (f.state === 'dead' && rig.prevState !== 'dead' && game.phase === 'playing') {
       this.spawnShockwaveDome(f.x, Math.max(10, f.y + 22), f.z, '#ef4444', 112);
-      this.spawnImpactStarburst(f.x, Math.max(16, f.y + 26), f.z, '#fde047', 1.65);
+      this.spawnImpactStarburst(f.x, Math.max(16, f.y + 26), f.z, '#fde047', 1.75);
       if (f.lastHitBy && f.lastHitBy.isPlayer && !this.dramaZoom.active) {
         this.setDramaZoom(f.x, Math.max(10, f.y + 20), f.z, 0.48, 0.58);
       }
@@ -3070,6 +3561,26 @@ export class Scene3D {
     rig.prevAttackType = f.attackType;
     rig.prevOnGround = f.onGround;
     rig.prevFlashTimer = f.flashTimer;
+  }
+
+  // Pure Crisp White 2-Frame Silhouette Hit-Flash (classic GetAmped / Smash Bros impact clarity!)
+  _setFighterWhiteFlash(rig, active) {
+    if (rig.whiteFlashActive === active) return;
+    rig.whiteFlashActive = active;
+    if (rig.faceDecal) rig.faceDecal.visible = !active;
+    rig.body.traverse((obj) => {
+      if (!obj.isMesh) return;
+      if (obj === rig.faceDecal || obj === rig.slashMesh || obj === rig.slashCoreMesh || obj === rig.slashWaveMesh) return;
+      if (obj.material === this.outlineMat) return;
+      if (rig.aura && (obj === rig.aura || obj.parent === rig.aura)) return;
+      if (active) {
+        if (obj.userData._origMat === undefined) obj.userData._origMat = obj.material;
+        obj.material = this._hitFlashMat;
+      } else if (obj.userData._origMat !== undefined) {
+        obj.material = obj.userData._origMat;
+        delete obj.userData._origMat;
+      }
+    });
   }
 
   // =========================================================================
@@ -3167,6 +3678,16 @@ export class Scene3D {
     this.sunLight.target.position.set(tx, 0, tz);
     this.sunLight.target.updateMatrixWorld();
 
+    // Subtle living motion on Painted Panoramic Horizon Backdrop & Animated Ring-Out Danger Strips
+    if (this.backdropMesh) {
+      this.backdropMesh.rotation.y += dt * 0.006;
+    }
+    for (const ds of this.dangerStrips) {
+      const wave = 0.5 + 0.5 * Math.sin(game.time * 4.2 + ds.phase);
+      ds.mat.color.copy(ds.colA).lerp(ds.colB, wave);
+      ds.mat.opacity = 0.56 + wave * 0.36;
+    }
+
     // Animate Background Clouds, Torches & Architectural Landmarks
     for (const c of this.clouds) {
       c.mesh.position.x += c.speed * 0.016;
@@ -3189,6 +3710,9 @@ export class Scene3D {
       } else if (ap.type === 'pulse') {
         const s = 0.85 + Math.sin(game.time * 6 + ap.phase) * 0.25;
         ap.mesh.scale.setScalar(s);
+      } else if (ap.type === 'uvScroll' && ap.tex) {
+        ap.tex.offset.x = (ap.tex.offset.x + ap.sx * dt) % 1;
+        ap.tex.offset.y = (ap.tex.offset.y + ap.sy * dt) % 1;
       }
     }
 
@@ -3209,6 +3733,7 @@ export class Scene3D {
       const visible = (!f.eliminated || isCollapsedOnStage) && (f.state !== 'dead' || isCollapsedOnStage) && !blinkOut && !deadBlinkOut;
       rig.root.visible = visible;
       if (!visible) {
+        this._setFighterWhiteFlash(rig, false);
         rig.prevState = f.state;
         continue;
       }
@@ -3219,11 +3744,14 @@ export class Scene3D {
       // Full multi-joint articulated martial-arts animation + secondary physics + expressions + VFX!
       this._animateFighterRig(rig, f, game, dt);
 
-      // Flash white on hit / charging glow / AMPED golden sheen
+      // 2-Frame Pure Crisp White Silhouette Hit-Flash + Lingering Hit / Charge / AMPED Glow!
+      const isPureWhiteFrame = f.flashTimer > 0.105;
+      this._setFighterWhiteFlash(rig, isPureWhiteFrame);
+
       const emissiveHex = f.flashTimer > 0 ? 0xffffff : (f.chargingSmash > 0.1 ? 0xef4444 : (f.ampedTimer > 0 ? 0x92400e : 0x000000));
       for (const m of rig.flashMaterials) {
         m.emissive.setHex(emissiveHex);
-        m.emissiveIntensity = f.flashTimer > 0 ? 0.9 : (f.chargingSmash > 0.1 ? f.chargingSmash * 0.9 : (f.ampedTimer > 0 ? 0.35 : 0));
+        m.emissiveIntensity = f.flashTimer > 0 ? 0.65 : (f.chargingSmash > 0.1 ? f.chargingSmash * 0.9 : (f.ampedTimer > 0 ? 0.35 : 0));
       }
 
       // Guard Bubble & AMPED Ring
@@ -3425,8 +3953,8 @@ export class Scene3D {
     // Update all dynamic 3D anime VFX (Starbursts, Shockwave Domes, Frost Spikes, Dragon Beams, Shadow Smoke, Earthquake)
     this._updateDynamicVfx(dt);
 
-    // Render Scene (Composer with Selective HDR Bloom threshold 1.05 in HD mode, Direct Renderer in Lite mode)
-    if (this.highQuality) this.composer.render();
+    // Render Scene: Zero-Lag Direct Renderer in FAST & HIGH modes; multi-pass Composer + Bloom ONLY in ULTRA mode!
+    if (this.useComposer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
   }
 

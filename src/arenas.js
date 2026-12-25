@@ -62,13 +62,13 @@ export const STAGES = {
 
   magma: {
     id: 'magma',
-    name: 'Magma Bridge',
+    name: 'Magma Bunker',
     short: 'Magma',
     badge: 'RING-OUT',
-    desc: 'Tiga pulau vulkanik raksasa di atas lautan magma dengan altar obsidian & jurang samping mematikan.',
+    desc: 'Bunker industri vulkanik berlapis baja di atas sungai lava membara dengan pilar hazard, catwalk besi & jurang mematikan.',
     trim: '#f97316',
-    side: '#1c1917',
-    sideDark: '#0c0a09',
+    side: '#292524',
+    sideDark: '#141110',
     ringOutY: -185,
     theme: 'lava',
     previewColor: '#f97316',
@@ -161,48 +161,60 @@ export const STAGE_LIST = [
   STAGES.station
 ];
 
-// Recommended atmospheric lighting presets for all 6 themes (optional helper for Scene3D)
+// Atmospheric lighting, Sky Dome gradient & Horizon Backdrop presets for all 6 themes
 export const ARENA_THEME_LIGHTING = {
   sky: {
-    skyCols: [0x0369a1, 0x0ea5e9, 0x38bdf8],
-    fogColor: 0x38bdf8, fogNear: 920, fogFar: 2150,
-    hemiSky: 0xdbeafe, hemiGround: 0x92400e,
-    sunColor: 0xfff7ed, sunIntensity: 1.45,
-    rimColor: 0x38bdf8, accentColor: 0xf59e0b, accentIntensity: 0
+    skyCols: [0x1d4ed8, 0x38bdf8, 0xfde68a],
+    backdropTint: 0xfff7ed, backdropBlend: 0.16,
+    dangerColor: 0xfbbf24, dangerColor2: 0xf97316,
+    fogColor: 0x93c5fd, fogNear: 1050, fogFar: 2550,
+    hemiSky: 0xe0f2fe, hemiGround: 0xb45309,
+    sunColor: 0xfff7ed, sunIntensity: 1.48,
+    rimColor: 0xfde68a, accentColor: 0xf59e0b, accentIntensity: 0.25
   },
   cyber: {
-    skyCols: [0x020617, 0x1e1b4b, 0x3b0764],
-    fogColor: 0x0f172a, fogNear: 920, fogFar: 2150,
+    skyCols: [0x020617, 0x1e1b4b, 0x581c87],
+    backdropTint: 0xa5f3fc, backdropBlend: 0.14,
+    dangerColor: 0x22d3ee, dangerColor2: 0xf472b6,
+    fogColor: 0x1e1b4b, fogNear: 1000, fogFar: 2450,
     hemiSky: 0x38bdf8, hemiGround: 0x701a75,
-    sunColor: 0xe0f2fe, sunIntensity: 1.32,
-    rimColor: 0xf472b6, accentColor: 0x06b6d4, accentIntensity: 1.4
+    sunColor: 0xe0f2fe, sunIntensity: 1.35,
+    rimColor: 0xf472b6, accentColor: 0x06b6d4, accentIntensity: 1.45
   },
   lava: {
-    skyCols: [0x1c0a0a, 0x7f1d1d, 0xc2410c],
-    fogColor: 0x450a0a, fogNear: 920, fogFar: 2150,
+    skyCols: [0x180707, 0x7c1d12, 0xea580c],
+    backdropTint: 0xffedd5, backdropBlend: 0.18,
+    dangerColor: 0xfacc15, dangerColor2: 0xf97316,
+    fogColor: 0x450a0a, fogNear: 980, fogFar: 2350,
     hemiSky: 0xfdba74, hemiGround: 0xea580c,
-    sunColor: 0xffedd5, sunIntensity: 1.38,
-    rimColor: 0xf97316, accentColor: 0xf97316, accentIntensity: 2.2
+    sunColor: 0xffedd5, sunIntensity: 1.42,
+    rimColor: 0xf97316, accentColor: 0xf97316, accentIntensity: 2.25
   },
   dojo: {
-    skyCols: [0x311042, 0xc2410c, 0xfda4af],
-    fogColor: 0x9a3412, fogNear: 960, fogFar: 2200,
+    skyCols: [0x3b1249, 0xd97706, 0xfda4af],
+    backdropTint: 0xffe4e6, backdropBlend: 0.16,
+    dangerColor: 0xf43f5e, dangerColor2: 0xfbbf24,
+    fogColor: 0x9a3412, fogNear: 1020, fogFar: 2450,
     hemiSky: 0xffedd5, hemiGround: 0x7c2d12,
-    sunColor: 0xfde68a, sunIntensity: 1.48,
-    rimColor: 0xf472b6, accentColor: 0xfb7185, accentIntensity: 1.1
+    sunColor: 0xfde68a, sunIntensity: 1.50,
+    rimColor: 0xf9a8d4, accentColor: 0xfb7185, accentIntensity: 1.05
   },
   harbor: {
-    skyCols: [0x0284c7, 0x38bdf8, 0xbae6fd],
-    fogColor: 0x38bdf8, fogNear: 980, fogFar: 2250,
+    skyCols: [0x0369a1, 0x38bdf8, 0xe0f2fe],
+    backdropTint: 0xe0f2fe, backdropBlend: 0.14,
+    dangerColor: 0xf59e0b, dangerColor2: 0xfef08a,
+    fogColor: 0x38bdf8, fogNear: 1050, fogFar: 2500,
     hemiSky: 0xe0f2fe, hemiGround: 0x0e7490,
-    sunColor: 0xfffbeb, sunIntensity: 1.52,
-    rimColor: 0x67e8f9, accentColor: 0x0ea5e9, accentIntensity: 0.6
+    sunColor: 0xfffbeb, sunIntensity: 1.54,
+    rimColor: 0x67e8f9, accentColor: 0x0ea5e9, accentIntensity: 0.55
   },
   space: {
-    skyCols: [0x020617, 0x0f172a, 0x1e1b4b],
-    fogColor: 0x020617, fogNear: 1050, fogFar: 2450,
+    skyCols: [0x020617, 0x0f172a, 0x312e81],
+    backdropTint: 0xc7d2fe, backdropBlend: 0.14,
+    dangerColor: 0x38bdf8, dangerColor2: 0x818cf8,
+    fogColor: 0x090d1f, fogNear: 1120, fogFar: 2650,
     hemiSky: 0x818cf8, hemiGround: 0x1e1b4b,
-    sunColor: 0xe0e7ff, sunIntensity: 1.35,
+    sunColor: 0xe0e7ff, sunIntensity: 1.38,
     rimColor: 0x38bdf8, accentColor: 0x818cf8, accentIntensity: 1.75
   }
 };
@@ -627,12 +639,27 @@ export function drawArenaFloorExtra(ctx, theme, size = 1024) {
     ctx.restore();
   }
 
+  // Sculpted micro-grit & subtle outer AO depth vignette for dojo, harbor, and space floors
+  const gritRng = mulberry32(theme === 'dojo' ? 801 : theme === 'harbor' ? 802 : 803);
+  for (let i = 0; i < 650; i++) {
+    const gx = gritRng() * 1024;
+    const gy = gritRng() * 1024;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(15, 23, 42, 0.075)' : 'rgba(255, 255, 255, 0.065)';
+    ctx.fillRect(gx, gy, 1.5 + gritRng() * 3.0, 1.5 + gritRng() * 2.2);
+  }
+  const edgeAO = ctx.createRadialGradient(512, 512, 260, 512, 512, 700);
+  edgeAO.addColorStop(0, 'rgba(255, 255, 255, 0.05)');
+  edgeAO.addColorStop(0.72, 'rgba(15, 23, 42, 0.02)');
+  edgeAO.addColorStop(1, 'rgba(15, 23, 42, 0.30)');
+  ctx.fillStyle = edgeAO;
+  ctx.fillRect(0, 0, 1024, 1024);
+
   ctx.restore();
   return true;
 }
 
 // =========================================================================
-// PROCEDURAL DECOR TEXTURES (SAIL BANNER & RINGED PLANET BANDS)
+// PROCEDURAL DECOR TEXTURES (SAIL BANNER, PLANET, LAVA RIVER & HAZARD STRIPES)
 // =========================================================================
 function makePirateSailTexture(THREE) {
   if (typeof document === 'undefined') return null;
@@ -738,41 +765,103 @@ function makeGasPlanetTexture(THREE) {
   return tex;
 }
 
-function makeSkyDome(THREE, cTop, cMid, cBot, radius = 1760) {
-  const skyMat = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-    uniforms: {
-      cTop: { value: new THREE.Color(cTop) },
-      cMid: { value: new THREE.Color(cMid) },
-      cBot: { value: new THREE.Color(cBot) }
-    },
-    vertexShader: `
-      varying vec3 vPos;
-      void main() {
-        vPos = normalize(position);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 cTop;
-      uniform vec3 cMid;
-      uniform vec3 cBot;
-      varying vec3 vPos;
-      void main() {
-        float h = clamp(vPos.y * 1.15 + 0.55, 0.0, 1.0);
-        vec3 col = h < 0.5 ? mix(cBot, cMid, h * 2.0) : mix(cMid, cTop, (h - 0.5) * 2.0);
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `
-  });
-  return new THREE.Mesh(new THREE.SphereGeometry(radius, 24, 16), skyMat);
+function makeLavaRiverTexture(THREE) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  const rng = mulberry32(9911);
+
+  // Deep crimson-orange molten magma base
+  ctx.fillStyle = '#9a1c0a';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Flowing glowing molten orange & white-yellow magma rivers
+  for (let i = 0; i < 24; i++) {
+    const y0 = (i / 24) * 512;
+    const g = ctx.createLinearGradient(0, y0 - 24, 0, y0 + 24);
+    g.addColorStop(0, 'rgba(154, 28, 10, 0)');
+    g.addColorStop(0.5, i % 3 === 0 ? 'rgba(254, 240, 138, 0.78)' : 'rgba(249, 115, 22, 0.85)');
+    g.addColorStop(1, 'rgba(154, 28, 10, 0)');
+    ctx.strokeStyle = g;
+    ctx.lineWidth = 18 + (i % 3) * 10;
+    ctx.beginPath();
+    for (let x = 0; x <= 512; x += 32) {
+      const yy = y0 + Math.sin((x / 512) * Math.PI * 2 + i * 0.7) * 18;
+      if (x === 0) ctx.moveTo(x, yy);
+      else ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+  }
+
+  // Dark cooled volcanic crust rafts floating in magma
+  for (let i = 0; i < 42; i++) {
+    const rx = rng() * 512;
+    const ry = rng() * 512;
+    const rw = 18 + rng() * 44;
+    const rh = 10 + rng() * 24;
+    ctx.fillStyle = 'rgba(28, 18, 14, 0.78)';
+    ctx.beginPath();
+    ctx.ellipse(rx, ry, rw, rh, rng() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(253, 186, 116, 0.55)';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+
+  // Bright magma hot-spot bubbles
+  for (let i = 0; i < 28; i++) {
+    const bx = rng() * 512;
+    const by = rng() * 512;
+    const br = 8 + rng() * 22;
+    const bg = ctx.createRadialGradient(bx, by, 1, bx, by, br);
+    bg.addColorStop(0, '#fef9c3');
+    bg.addColorStop(0.45, '#fb923c');
+    bg.addColorStop(1, 'rgba(234, 88, 12, 0)');
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 5);
+  return tex;
+}
+
+function makeHazardStripeTexture(THREE) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#18181b';
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.fillStyle = '#facc15';
+  for (let i = -64; i < 320; i += 44) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + 22, 0);
+    ctx.lineTo(i - 6, 64);
+    ctx.lineTo(i - 28, 64);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  return tex;
 }
 
 // =========================================================================
 // 3D NON-COLLIDING ATMOSPHERIC ARENA DECOR BUILDER
-// Adds rich landmarks for 'dojo', 'harbor', and 'space' themes.
+// Adds rich landmarks for 'lava' (Magma Bunker), 'dojo', 'harbor', and 'space' themes.
 // Returns an array of optional animation descriptors compatible with Scene3D.
 // =========================================================================
 export function buildArenaDecor(THREE, stage, envGroup, stageGroup) {
@@ -782,13 +871,244 @@ export function buildArenaDecor(THREE, stage, envGroup, stageGroup) {
   const theme = stage.theme;
 
   // -----------------------------------------------------------------------
+  // 0. MAGMA BUNKER — Armored Industrial Bunker, Steel Catwalks, Hazard Pillars & Molten Lava River
+  // -----------------------------------------------------------------------
+  if (theme === 'lava') {
+    const steelDark = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.48, metalness: 0.68 });
+    const steelMid = new THREE.MeshStandardMaterial({ color: 0x52525b, roughness: 0.42, metalness: 0.58 });
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x44403c, roughness: 0.78, metalness: 0.18 });
+    const rustIron = new THREE.MeshStandardMaterial({ color: 0x3f2e28, roughness: 0.65, metalness: 0.55 });
+    const basaltMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.92, flatShading: true });
+    const hazardTex = makeHazardStripeTexture(THREE);
+    const hazardMat = new THREE.MeshStandardMaterial({
+      map: hazardTex || null,
+      color: hazardTex ? 0xffffff : 0xfacc15,
+      roughness: 0.45,
+      metalness: 0.25
+    });
+    const magmaGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.78, 0.14) });
+    const amberBeaconMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.45, 0.18) });
+    const steamMat = new THREE.MeshBasicMaterial({
+      color: 0xfef3c7,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false
+    });
+
+    // 1. GLOWING FLOWING MOLTEN LAVA RIVER BENEATH THE BUNKER
+    const lavaTex = makeLavaRiverTexture(THREE);
+    const lavaMat = new THREE.MeshBasicMaterial({
+      map: lavaTex || null,
+      color: lavaTex ? 0xffffff : 0xea580c
+    });
+    const lavaPlane = new THREE.Mesh(new THREE.PlaneGeometry(2800, 2800), lavaMat);
+    lavaPlane.rotation.x = -Math.PI / 2;
+    lavaPlane.position.y = -205;
+    envGroup.add(lavaPlane);
+    if (lavaTex) {
+      animated.push({ type: 'uvScroll', tex: lavaTex, sx: 0.045, sy: 0.022 });
+    }
+
+    // Glowing magma river surface light-glow channels beneath the two side chasms!
+    const chasmGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xfb923c,
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    for (const cx of [-250, 250]) {
+      const riverGlow = new THREE.Mesh(new THREE.PlaneGeometry(115, 760), chasmGlowMat);
+      riverGlow.rotation.x = -Math.PI / 2;
+      riverGlow.position.set(cx, -198, 0);
+      envGroup.add(riverGlow);
+      animated.push({ type: 'pulse', mesh: riverGlow, phase: cx * 0.01 });
+    }
+
+    // 2. INDUSTRIAL STEEL I-BEAM SUPPORT TRUSSES DESCENDING INTO THE LAVA
+    const supportCoords = [
+      [-210, -210], [210, -210], [-210, 210], [210, 210],
+      [-460, -135], [-290, -135], [-460, 135], [-290, 135],
+      [290, -135], [460, -135], [290, 135], [460, 135]
+    ];
+    for (const [sx, sz] of supportCoords) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(20, 175, 20), steelDark);
+      leg.position.set(sx, -128, sz);
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(26, 16, 26), hazardMat);
+      collar.position.set(sx, -56, sz);
+      const magmaRing = new THREE.Mesh(new THREE.TorusGeometry(18, 3.2, 6, 16), magmaGlow);
+      magmaRing.rotation.x = Math.PI / 2;
+      magmaRing.position.set(sx, -198, sz);
+      targetStageGroup.add(leg, collar, magmaRing);
+    }
+
+    // Heavy horizontal steel under-truss girders visually linking the islands BELOW deck (y = -34, zero collision change!)
+    for (const gx of [-250, 250]) {
+      for (const gz of [-95, 95]) {
+        const girder = new THREE.Mesh(new THREE.BoxGeometry(118, 12, 16), rustIron);
+        girder.position.set(gx, -36, gz);
+        targetStageGroup.add(girder);
+      }
+      // Industrial steam pipe spanning under the chasm
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 120, 10), steelMid);
+      pipe.rotation.z = Math.PI / 2;
+      pipe.position.set(gx, -46, 0);
+      targetStageGroup.add(pipe);
+    }
+
+    // 3. ARMORED INDUSTRIAL BUNKER COMMAND FORTRESS BEHIND NORTH DECK (z = -286, outside playable slab!)
+    const bunker = new THREE.Group();
+    bunker.position.set(0, 0, -286);
+
+    const bBase = new THREE.Mesh(new THREE.BoxGeometry(270, 96, 98), concreteMat);
+    bBase.position.set(0, 48, 0);
+    const bTop = new THREE.Mesh(new THREE.BoxGeometry(210, 68, 86), steelMid);
+    bTop.position.set(0, 124, -4);
+    const bRoofTrim = new THREE.Mesh(new THREE.BoxGeometry(224, 12, 96), steelDark);
+    bRoofTrim.position.set(0, 160, -4);
+    const bHazardBand = new THREE.Mesh(new THREE.BoxGeometry(274, 14, 102), hazardMat);
+    bHazardBand.position.set(0, 92, 0);
+
+    // Armored Blast Door facing arena
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(74, 62, 12), steelDark);
+    doorFrame.position.set(0, 38, 48);
+    const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(58, 50, 14), steelMid);
+    doorLeaf.position.set(0, 38, 49);
+    const doorLight = new THREE.Mesh(new THREE.BoxGeometry(44, 6, 16), amberBeaconMat);
+    doorLight.position.set(0, 74, 49);
+
+    // Upper Bunker Blast Windows (glowing amber control room slits!)
+    for (const wx of [-48, 0, 48]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(30, 14, 10), amberBeaconMat);
+      win.position.set(wx, 128, 38);
+      bunker.add(win);
+    }
+
+    // Twin Industrial Roof Exhaust Vents + Pulsing Amber Warning Beacons + Radar Dish
+    for (const sx of [-88, 88]) {
+      const vent = new THREE.Mesh(new THREE.CylinderGeometry(16, 18, 22, 12), steelDark);
+      vent.rotation.z = Math.PI / 2;
+      vent.position.set(sx * 1.28, 124, 4);
+      const beaconBase = new THREE.Mesh(new THREE.CylinderGeometry(8, 11, 10, 10), steelDark);
+      beaconBase.position.set(sx, 170, 26);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(9, 10, 8), amberBeaconMat);
+      beacon.position.set(sx, 180, 26);
+      bunker.add(vent, beaconBase, beacon);
+      animated.push({ type: 'pulse', mesh: beacon, phase: sx });
+
+      // Animated rising bunker exhaust steam puff
+      const steam = new THREE.Mesh(new THREE.SphereGeometry(18, 10, 8), steamMat);
+      steam.position.set(sx * 1.55, 134, 4);
+      bunker.add(steam);
+      animated.push({ type: 'bob', mesh: steam, baseY: 134, amp: 14, speed: 2.2, phase: sx });
+    }
+
+    // Spinning Bunker Roof Radar Dish
+    const dishGroup = new THREE.Group();
+    dishGroup.position.set(0, 178, -6);
+    const dishStem = new THREE.Mesh(new THREE.CylinderGeometry(4, 6, 24, 8), steelDark);
+    const dishBowl = new THREE.Mesh(new THREE.ConeGeometry(24, 12, 12, 1, true), steelMid);
+    dishBowl.rotation.x = Math.PI * 0.72;
+    dishBowl.position.set(0, 16, 6);
+    dishGroup.add(dishStem, dishBowl);
+    bunker.add(dishGroup);
+    animated.push({ type: 'spinY', mesh: dishGroup, speed: 0.9 });
+
+    bunker.add(bBase, bTop, bRoofTrim, bHazardBand, doorFrame, doorLeaf, doorLight);
+    targetStageGroup.add(bunker);
+
+    // 4. INDUSTRIAL STEEL CATWALK SAFETY RAILS ALONG BACK EDGES OF SIDE ISLANDS (non-colliding!)
+    for (const side of [-1, 1]) {
+      const rx = side * 375;
+      const rz = -181;
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(246, 5, 5), steelMid);
+      topBar.position.set(rx, 24, rz);
+      const midBar = new THREE.Mesh(new THREE.BoxGeometry(246, 4, 4), hazardMat);
+      midBar.position.set(rx, 13, rz);
+      targetStageGroup.add(topBar, midBar);
+      for (let px = rx - 115; px <= rx + 115; px += 57.5) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(6, 26, 6), steelDark);
+        post.position.set(px, 13, rz);
+        targetStageGroup.add(post);
+      }
+      // Corner industrial heat radiator lamps on outer flanks
+      const lampPost = new THREE.Mesh(new THREE.BoxGeometry(14, 46, 14), steelDark);
+      lampPost.position.set(side * 498, 22, -162);
+      const lampCore = new THREE.Mesh(new THREE.BoxGeometry(10, 14, 16), amberBeaconMat);
+      lampCore.position.set(side * 498, 38, -162);
+      targetStageGroup.add(lampPost, lampCore);
+      animated.push({ type: 'pulse', mesh: lampCore, phase: side * 2.1 });
+    }
+
+    // 5. OVERHEAD INDUSTRIAL GANTRY CRANE BEAMS & GIANT HANGING CHAINS + VOLCANIC LAVA WATERFALLS
+    const gantryBeam = new THREE.Mesh(new THREE.BoxGeometry(1180, 22, 24), rustIron);
+    gantryBeam.position.set(0, 310, -450);
+    const gantryHazard = new THREE.Mesh(new THREE.BoxGeometry(1180, 10, 26), hazardMat);
+    gantryHazard.position.set(0, 296, -450);
+    envGroup.add(gantryBeam, gantryHazard);
+
+    for (const gx of [-520, 520]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(34, 540, 34), rustIron);
+      col.position.set(gx, 55, -450);
+      envGroup.add(col);
+    }
+
+    // Giant hanging industrial iron chains flanking background
+    for (const [cx, cz] of [[-380, -445], [380, -445], [-610, -180], [610, -180]]) {
+      const chainGrp = new THREE.Group();
+      chainGrp.position.set(cx, 295, cz);
+      for (let k = 0; k < 9; k++) {
+        const link = new THREE.Mesh(new THREE.TorusGeometry(10, 3.0, 6, 12), steelDark);
+        link.position.y = -k * 18;
+        link.rotation.y = (k % 2) * (Math.PI / 2);
+        chainGrp.add(link);
+      }
+      envGroup.add(chainGrp);
+      animated.push({ type: 'banner', mesh: chainGrp, phase: cx * 0.01 });
+    }
+
+    // Jagged Volcanic Basalt Spires & Twin Molten Lava Waterfalls in distant cavern
+    const spireAngles = [-2.55, -2.15, -1.6, -1.05, -0.58, 0.52, 2.62];
+    for (let i = 0; i < spireAngles.length; i++) {
+      const a = spireAngles[i];
+      const r = 640 + (i % 3) * 95;
+      const sh = 260 + (i % 3) * 105;
+      const sg = new THREE.Group();
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(52 + (i % 2) * 20, sh, 6), basaltMat);
+      spire.position.y = sh * 0.5 - 205;
+      spire.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.08;
+      const baseRing = new THREE.Mesh(new THREE.TorusGeometry(58 + (i % 2) * 18, 6.0, 8, 20), magmaGlow);
+      baseRing.rotation.x = Math.PI / 2;
+      baseRing.position.y = -197;
+      sg.add(spire, baseRing);
+      sg.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      envGroup.add(sg);
+    }
+
+    // Twin Molten Lava Waterfalls pouring into the lava river from high cliffs
+    const wfMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(2.1, 0.88, 0.18),
+      transparent: true,
+      opacity: 0.86,
+      side: THREE.DoubleSide
+    });
+    for (const wx of [-460, 460]) {
+      const wf = new THREE.Mesh(new THREE.PlaneGeometry(58, 340), wfMat);
+      wf.position.set(wx, -35, -720);
+      wf.rotation.y = wx < 0 ? 0.25 : -0.25;
+      const splash = new THREE.Mesh(new THREE.TorusGeometry(42, 8, 8, 20), magmaGlow);
+      splash.rotation.x = Math.PI / 2;
+      splash.position.set(wx, -198, -715);
+      envGroup.add(wf, splash);
+      animated.push({ type: 'pulse', mesh: splash, phase: wx * 0.01 });
+    }
+  }
+
+  // -----------------------------------------------------------------------
   // 1. SAKURA DOJO — Sunset Mountain Sky, Torii Arch, Sakura Trees & Petals
   // -----------------------------------------------------------------------
-  if (theme === 'dojo') {
+  else if (theme === 'dojo') {
     const rng = mulberry32(1404);
-
-    // Rich Sunset Mountain Sky Dome (slightly inside default 1800 sphere so it cleanly overrides)
-    envGroup.add(makeSkyDome(THREE, 0x311042, 0xc2410c, 0xfda4af, 1760));
 
     // Huge Glowing Crimson-Gold Setting Sun behind North Horizon
     const sunsetSun = new THREE.Mesh(
@@ -973,9 +1293,6 @@ export function buildArenaDecor(THREE, stage, envGroup, stageGroup) {
   // -----------------------------------------------------------------------
   else if (theme === 'harbor') {
     const rng = mulberry32(1505);
-
-    // Bright Tropical Caribbean Sky Dome
-    envGroup.add(makeSkyDome(THREE, 0x0284c7, 0x38bdf8, 0xbae6fd, 1760));
 
     // Bright Tropical Sun Orb
     const tropSun = new THREE.Mesh(
@@ -1214,9 +1531,6 @@ export function buildArenaDecor(THREE, stage, envGroup, stageGroup) {
   // -----------------------------------------------------------------------
   else if (theme === 'space') {
     const rng = mulberry32(1606);
-
-    // Deep Cosmic Nebula Sky Dome
-    envGroup.add(makeSkyDome(THREE, 0x020617, 0x0f172a, 0x1e1b4b, 1760));
 
     // LANDMARK 1: 3D Multi-Color Starfield (540 stars across deep space dome)
     const starCount = 540;
