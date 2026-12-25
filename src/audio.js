@@ -2756,6 +2756,8 @@ const createAudioEngine = () => {
       if (id === 'rocket')     { this.playRocketLaunch(); return; }
       if (id === 'shield')     { this.playShieldClang(); return; }
       if (id === 'thunder' || id === 'thunderbolt') { this.playThunderBolt(); return; }
+      if (id === 'scythe')     { this.playScytheHook(); return; }
+      if (id === 'boots')      { this.playBootsFlurry(); return; }
 
       // Default arcade special surge (Super Smash / dash special / fallback)
       play808Thump(c, t, { f1: 150, f2: 40, dur: 0.28, vol: 0.34, drive: true });
@@ -3532,6 +3534,308 @@ const createAudioEngine = () => {
         filterType: 'lowpass', cutoff: 480, cutoffEnd: 78, vol: 0.24
       });
       hapticsEngine.hitHeavy();
+    },
+
+    // =====================================================================
+    // BRAWLHALLA-INSPIRED COMBAT & LEGEND SFX (CLEAN, WARM, ZERO-HARSHNESS!)
+    // =====================================================================
+    playChaseDodge() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.03);
+
+      // 1) Ultra-crisp airy speed-phase *FWOOSH* (velvety rising bandpass, zero harsh hiss)
+      if (whooshBuf) {
+        playSampleBuf(c, whooshBuf, {
+          start: t, vol: 0.56, rate: 1.28, rateJitter: 0.04, dur: 0.13
+        });
+      }
+      playNoise({
+        ctx: c, start: t, dur: 0.16, attack: 0.004, warm: true,
+        filterType: 'bandpass', cutoff: 540 * j, cutoffEnd: 2550 * j, q: 2.1, vol: 0.18
+      });
+
+      // 2) Snappy phase-slip body pop + silky Doppler zip
+      playTone({
+        ctx: c, start: t, dur: 0.075, attack: 0.003,
+        type: 'sine', f1: 165 * j, f2: 68, vol: 0.18
+      });
+      playTone({
+        ctx: c, start: t + 0.006, dur: 0.13, attack: 0.004,
+        type: 'triangle', f1: 280 * j, f2: 880 * j,
+        filterType: 'lowpass', cutoff: 2400, cutoffEnd: 1400, vol: 0.12
+      });
+
+      // 3) Subtle dopamine shimmering chime (C6 -> G6 -> B6 -> D7, strictly <2.6kHz)
+      const chimes = [
+        { dt: 0.012, f: 1046.5, d: 0.16, v: 0.085, type: 'sine' },
+        { dt: 0.032, f: 1568.0, d: 0.18, v: 0.080, type: 'triangle' },
+        { dt: 0.054, f: 1975.5, d: 0.20, v: 0.072, type: 'sine' },
+        { dt: 0.076, f: 2349.3, d: 0.22, v: 0.055, type: 'sine' }
+      ];
+      for (let i = 0; i < chimes.length; i++) {
+        const ch = chimes[i];
+        playTone({
+          ctx: c, start: t + ch.dt, dur: ch.d, attack: 0.004,
+          type: ch.type, f1: ch.f * j, f2: ch.f * 1.015 * j, vol: ch.v
+        });
+      }
+      vibrate([10, 14, 16]);
+    },
+
+    playGravityCancel() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.025);
+
+      // 1) Crisp mid-air gravity anchor pulse
+      play808Thump(c, t, { f1: 185 * j, f2: 64, dur: 0.14, vol: 0.24, drive: false });
+
+      // 2) Sleek metallic crystal *SHING-PULSE* resonance (warm harmonic stack, strictly <=3.1kHz)
+      if (blockClangBuf) {
+        playSampleBuf(c, blockClangBuf, {
+          start: t, vol: 0.44, rate: 1.18, rateJitter: 0.03,
+          filterType: 'bandpass', cutoff: 1850, cutoffEnd: 2650, q: 1.4, dur: 0.16
+        });
+      }
+      playMetallicRing(c, t, [
+        { f1: 784.0 * j,  f2: 816.0 * j,  d: 0.30, v: 0.145, type: 'sine' },
+        { f1: 1174.7 * j, f2: 1218.0 * j, d: 0.28, v: 0.125, type: 'triangle', detune: 4 },
+        { f1: 1568.0 * j, f2: 1630.0 * j, d: 0.26, v: 0.110, type: 'sine', detune: -5 },
+        { f1: 2349.3 * j, f2: 2430.0 * j, d: 0.22, v: 0.075, type: 'sine' },
+        { f1: 2960.0 * j, f2: 3040.0 * j, d: 0.18, v: 0.048, type: 'triangle' }
+      ]);
+
+      // 3) Iconic hovering crystal shimmer pulse sweep
+      playTone({
+        ctx: c, start: t + 0.015, dur: 0.22, attack: 0.006, hold: 0.08,
+        type: 'triangle', f1: 620 * j, f2: 1480 * j,
+        filterType: 'lowpass', cutoff: 2600, cutoffEnd: 1500, vol: 0.12
+      });
+      playNoise({
+        ctx: c, start: t + 0.01, dur: 0.20, attack: 0.012, warm: true,
+        filterType: 'bandpass', cutoff: 1250, cutoffEnd: 2350, q: 2.5, vol: 0.11
+      });
+      vibrate([14, 16, 22]);
+    },
+
+    playGroundPound() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.035);
+      duckBgm(0.50, 0.24, 0.34);
+
+      // 1) Diving pressurized wind drop (t -> t + 0.13s)
+      playNoise({
+        ctx: c, start: t, dur: 0.17, attack: 0.008, warm: true,
+        filterType: 'bandpass', cutoff: 2150 * j, cutoffEnd: 320, q: 1.9, vol: 0.24
+      });
+      playTone({
+        ctx: c, start: t, dur: 0.15, attack: 0.005,
+        type: 'triangle', f1: 520 * j, f2: 128,
+        filterType: 'lowpass', cutoff: 1450, cutoffEnd: 340, vol: 0.18
+      });
+      playTone({
+        ctx: c, start: t, dur: 0.14, attack: 0.005,
+        type: 'sine', f1: 340 * j, f2: 88, vol: 0.15
+      });
+
+      // 2) Deep clean seismic impact thump (t + 0.125s)
+      const slam = t + 0.125;
+      if (heavyHitBuf) {
+        playSampleBuf(c, heavyHitBuf, { start: slam, vol: 0.92, rate: 0.82, rateJitter: 0.05 });
+      }
+      play808Thump(c, slam, { f1: 152 * j, f2: 28, dur: 0.48, vol: 0.46, drive: false });
+      playNoise({
+        ctx: c, start: slam, dur: 0.44, attack: 0.004, warm: true,
+        filterType: 'lowpass', cutoff: 980, cutoffEnd: 95, vol: 0.34
+      });
+      playMetallicRing(c, slam, [
+        { f1: 215 * j, f2: 185 * j, d: 0.28, v: 0.13, type: 'triangle' },
+        { f1: 370 * j, f2: 320 * j, d: 0.22, v: 0.085, type: 'sine' }
+      ]);
+      vibrate([16, 95, 52, 20, 32]);
+    },
+
+    playRecovery() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.03);
+
+      // 1) Rising spiral wind whoosh
+      if (whooshBuf) {
+        playSampleBuf(c, whooshBuf, { start: t, vol: 0.54, rate: 1.08, rateJitter: 0.05 });
+      }
+      playNoise({
+        ctx: c, start: t, dur: 0.34, attack: 0.014, warm: true,
+        filterType: 'bandpass', cutoff: 380 * j, cutoffEnd: 2350 * j, q: 2.3, vol: 0.22
+      });
+      playNoise({
+        ctx: c, start: t + 0.05, dur: 0.28, attack: 0.016, warm: true,
+        filterType: 'bandpass', cutoff: 640 * j, cutoffEnd: 2700 * j, q: 2.0, vol: 0.14
+      });
+      playTone({
+        ctx: c, start: t, dur: 0.26, attack: 0.008,
+        type: 'sine', f1: 235 * j, f2: 940 * j, vol: 0.14
+      });
+
+      // 2) Uplifting warm major-9th chord sweep (D5 -> F#5 -> A5 -> C#6 -> E6)
+      const liftChord = [587.3, 740.0, 880.0, 1108.7, 1318.5];
+      for (let i = 0; i < liftChord.length; i++) {
+        const nt = t + 0.02 + i * 0.024;
+        const f = liftChord[i] * j;
+        playTone({
+          ctx: c, start: nt, dur: 0.30, attack: 0.006, hold: 0.08,
+          type: 'triangle', f1: f, f2: f * 1.04,
+          filterType: 'lowpass', cutoff: 2650, cutoffEnd: 1350, vol: 0.105
+        });
+        playTone({
+          ctx: c, start: nt, dur: 0.24, attack: 0.005,
+          type: 'sine', f1: Math.min(2850, f * 2), f2: Math.min(2950, f * 2.04), vol: 0.048
+        });
+      }
+      vibrate([12, 18, 22]);
+    },
+
+    playScytheHook() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.035);
+
+      // 1) Clean crescent blade slice
+      if (whooshBuf) {
+        playSampleBuf(c, whooshBuf, { start: t, vol: 0.60, rate: 1.18, rateJitter: 0.05 });
+      }
+      playMetallicRing(c, t, [
+        { f1: 1480 * j, f2: 1960 * j, d: 0.20, v: 0.13, type: 'sine' },
+        { f1: 2217 * j, f2: 2680 * j, d: 0.16, v: 0.09, type: 'triangle' },
+        { f1: 2840 * j, f2: 2120 * j, d: 0.14, v: 0.06, type: 'sine' }
+      ]);
+
+      // 2) Ghostly spectral swoosh (haunting warm detuned minor-fifth glide + velvety breath)
+      playTone({
+        ctx: c, start: t + 0.02, dur: 0.24, attack: 0.012,
+        type: 'triangle', f1: 466.2 * j, f2: 293.7 * j, detune: -7,
+        filterType: 'lowpass', cutoff: 1850, cutoffEnd: 560, vol: 0.14
+      });
+      playTone({
+        ctx: c, start: t + 0.025, dur: 0.22, attack: 0.012,
+        type: 'sine', f1: 698.5 * j, f2: 440.0 * j, detune: 8, vol: 0.10
+      });
+      playNoise({
+        ctx: c, start: t + 0.02, dur: 0.22, attack: 0.010, warm: true,
+        filterType: 'bandpass', cutoff: 1680 * j, cutoffEnd: 480, q: 2.5, vol: 0.19
+      });
+
+      // 3) Crisp scythe hook *SNAP!* latch & yank (t + 0.14s)
+      const hook = t + 0.14;
+      if (blockClangBuf) {
+        playSampleBuf(c, blockClangBuf, {
+          start: hook, vol: 0.64, rate: 1.14, rateJitter: 0.04,
+          filterType: 'lowpass', cutoff: 2600, cutoffEnd: 1050, q: 1.1, dur: 0.13
+        });
+      }
+      play808Thump(c, hook, { f1: 192 * j, f2: 60, dur: 0.14, vol: 0.30, drive: false });
+      playTone({
+        ctx: c, start: hook, dur: 0.14, attack: 0.003,
+        type: 'sine', f1: 1760 * j, f2: 2349 * j, vol: 0.10
+      });
+      vibrate([14, 95, 28, 16, 20]);
+    },
+
+    playBootsFlurry() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.03);
+
+      // 1) Snappy 4-tap rhythmic ascending martial kick flurry
+      const taps = [
+        { dt: 0.000, rate: 0.98, f1: 162, f2: 78,  snap: 440 },
+        { dt: 0.068, rate: 1.06, f1: 180, f2: 84,  snap: 520 },
+        { dt: 0.136, rate: 1.15, f1: 202, f2: 90,  snap: 610 },
+        { dt: 0.204, rate: 1.24, f1: 224, f2: 98,  snap: 710 }
+      ];
+      for (let i = 0; i < taps.length; i++) {
+        const tp = taps[i];
+        const st = t + tp.dt;
+        if (lightHitBuf) {
+          playSampleBuf(c, lightHitBuf, { start: st, vol: 0.64, rate: tp.rate, rateJitter: 0.03 });
+        }
+        if (whooshBuf) {
+          playSampleBuf(c, whooshBuf, {
+            start: st, vol: 0.30, rate: 1.12 + i * 0.08, rateJitter: 0.03, dur: 0.062
+          });
+        }
+        playTone({
+          ctx: c, start: st, dur: 0.058, attack: 0.003,
+          type: 'sine', f1: tp.f1 * j, f2: tp.f2, vol: 0.16
+        });
+        playTone({
+          ctx: c, start: st, dur: 0.048, attack: 0.003,
+          type: 'triangle', f1: tp.snap * j, f2: tp.snap * 0.56,
+          filterType: 'lowpass', cutoff: 2100, vol: 0.095
+        });
+      }
+
+      // 2) Bright finisher kick pop (t + 0.285s)
+      const fin = t + 0.285;
+      if (heavyHitBuf) {
+        playSampleBuf(c, heavyHitBuf, { start: fin, vol: 0.80, rate: 1.08, rateJitter: 0.04 });
+      }
+      play808Thump(c, fin, { f1: 188 * j, f2: 46, dur: 0.24, vol: 0.36, drive: false });
+      const popChord = [784.0, 987.8, 1174.7, 1568.0, 1975.5];
+      for (let i = 0; i < popChord.length; i++) {
+        playTone({
+          ctx: c, start: fin + i * 0.012, dur: 0.22, attack: 0.003,
+          type: i % 2 === 0 ? 'sine' : 'triangle',
+          f1: popChord[i] * j, f2: popChord[i] * 1.03 * j,
+          vol: 0.085 - i * 0.008
+        });
+      }
+      vibrate([12, 32, 12, 32, 12, 32, 14, 36, 36]);
+    },
+
+    playKoBlast() {
+      const c = sfxReady(); if (!c) return;
+      const t = c.currentTime, j = jitter(0.025);
+      duckBgm(0.24, 0.72, 0.55);
+
+      // 1) Iconic Brawlhalla K.O. Blast Beam flare + seismic sub-boom
+      if (koBoomBuf) {
+        playSampleBuf(c, koBoomBuf, { start: t, vol: 0.94, rate: 0.96, rateJitter: 0.03 });
+      }
+      play808Thump(c, t, { f1: 164 * j, f2: 30, dur: 0.64, vol: 0.48, drive: false });
+      playMetallicRing(c, t, [
+        { f1: 1318.5 * j, f2: 1760.0 * j, d: 0.28, v: 0.12, type: 'sine' },
+        { f1: 1975.5 * j, f2: 2637.0 * j, d: 0.24, v: 0.085, type: 'triangle' },
+        { f1: 2637.0 * j, f2: 2093.0 * j, d: 0.20, v: 0.055, type: 'sine' }
+      ]);
+
+      // 2) Deep clean stadium K.O. horn blast (warm triangle + sine power chord, ZERO buzz!)
+      const hornNotes = [
+        { f: 110.0, v: 0.20, type: 'sine',     det: -3 },
+        { f: 164.8, v: 0.16, type: 'triangle', det: 4 },
+        { f: 220.0, v: 0.17, type: 'triangle', det: -5 },
+        { f: 277.2, v: 0.13, type: 'triangle', det: 5 },
+        { f: 329.6, v: 0.12, type: 'sine',     det: -4 }
+      ];
+      for (let i = 0; i < hornNotes.length; i++) {
+        const hn = hornNotes[i];
+        playTone({
+          ctx: c, start: t + 0.02, dur: 0.74, attack: 0.014, hold: 0.34,
+          type: hn.type, f1: hn.f * j, f2: hn.f * 0.985 * j, detune: hn.det,
+          filterType: 'lowpass', cutoff: 1850, cutoffEnd: 720, q: 0.9, vol: hn.v
+        });
+      }
+
+      // 3) Rising blast-pillar energy whoosh + celebratory stadium crowd shimmer!
+      playNoise({
+        ctx: c, start: t, dur: 0.56, attack: 0.010, hold: 0.16, warm: true,
+        filterType: 'bandpass', cutoff: 440, cutoffEnd: 2250, q: 1.2, vol: 0.26
+      });
+      playCrowdCheer(c, t + 0.14, 1.15, 0.24);
+      const shimmer = [1318.5, 1760.0, 1975.5, 2217.5, 2637.0];
+      for (let i = 0; i < shimmer.length; i++) {
+        playTone({
+          ctx: c, start: t + 0.16 + i * 0.042, dur: 0.38, attack: 0.008,
+          type: 'sine', f1: shimmer[i] * j, vol: 0.058
+        });
+      }
+      vibrate([50, 28, 78, 25, 42]);
     }
   };
 

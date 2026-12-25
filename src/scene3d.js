@@ -136,7 +136,15 @@ export class Scene3D {
       pickupInner: new THREE.RingGeometry(94, 99, 36),
       slashOuter: this._createCrescentSlashGeometry(28, 86, Math.PI * 1.48, 36, 9),
       slashCore: this._createCrescentSlashGeometry(46, 74, Math.PI * 1.26, 32, 10),
-      slashWave: this._createCrescentSlashGeometry(72, 96, Math.PI * 1.14, 28, 6)
+      slashWave: this._createCrescentSlashGeometry(72, 96, Math.PI * 1.14, 28, 6),
+      // Brawlhalla Afterimage Ghost, Gravity Cancel Hex Platform & K.O. Blast Beam shared geometries
+      ghostTorso: new THREE.CapsuleGeometry(6.8, 9.2, 4, 8),
+      ghostHead: new THREE.SphereGeometry(9.6, 10, 8),
+      ghostLimb: new THREE.CapsuleGeometry(2.6, 9.5, 4, 6),
+      gcHex: new THREE.CylinderGeometry(24, 24, 2.2, 6),
+      gcHexRim: new THREE.TorusGeometry(24.8, 1.35, 6, 6),
+      koCone: new THREE.CylinderGeometry(96, 16, 460, 18, 1, true),
+      koCore: new THREE.CylinderGeometry(36, 8, 460, 14, 1, true)
     };
     this._vfxGeo.eqRing.rotateX(Math.PI / 2);
     this._vfxGeo.dustRing.rotateX(-Math.PI / 2);
@@ -145,6 +153,11 @@ export class Scene3D {
     this._vfxGeo.beamOuter.rotateX(Math.PI / 2);
     this._vfxGeo.pickupOuter.rotateX(-Math.PI / 2);
     this._vfxGeo.pickupInner.rotateX(-Math.PI / 2);
+    this._vfxGeo.gcHexRim.rotateX(Math.PI / 2);
+    this._vfxGeo.koCone.rotateX(Math.PI / 2);
+    this._vfxGeo.koCone.translate(0, 0, 230);
+    this._vfxGeo.koCore.rotateX(Math.PI / 2);
+    this._vfxGeo.koCore.translate(0, 0, 230);
 
     // Lobby 360° Turntable Rotation & Showcase Pose State
     this.lobbyYaw = 0;
@@ -1598,6 +1611,123 @@ export class Scene3D {
         maxLife: 0.62
       });
       this.spawnImpactStarburst(x + fx * 18, y + 38, z + fz * 18, '#f43f5e', 1.15);
+    } else if (kind === 'scythe') {
+      // SOUL SCYTHE: Wide curved spectral-cyan crescent wave + swirling soul wisps!
+      const g = new THREE.Group();
+      g.position.set(x + fx * 28, y + 26, z + fz * 28);
+      g.rotation.y = facing;
+
+      const waveMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.22, 2.25, 2.55),
+        transparent: true,
+        opacity: 0.94,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.98,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const outerArc = new THREE.Mesh(this._vfxGeo.slashOuter, waveMat);
+      outerArc.scale.set(2.15, 1.45, 2.15);
+      const coreArc = new THREE.Mesh(this._vfxGeo.slashCore, coreMat);
+      coreArc.scale.set(2.05, 1.35, 2.05);
+      coreArc.position.y = 1.2;
+      g.add(outerArc, coreArc);
+
+      this.vfxGroup.add(g);
+      this.dynamicVfx.push({
+        kind: 'scytheVfx',
+        group: g,
+        outerArc,
+        coreArc,
+        mats: [waveMat, coreMat],
+        life: 0.42,
+        maxLife: 0.42
+      });
+      this.spawnImpactStarburst(x + fx * 54, y + 26, z + fz * 54, '#22d3ee', 1.38);
+    } else if (kind === 'boots') {
+      // BATTLE BOOTS: Rapid golden-cyan twin cyclone kick rings!
+      const g = new THREE.Group();
+      g.position.set(x + fx * 24, y + 20, z + fz * 24);
+      g.rotation.y = facing;
+      const goldMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.45, 1.55, 0.22),
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const cyanMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.32, 2.05, 2.75),
+        transparent: true,
+        opacity: 0.90,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const rings = [];
+      for (let i = 0; i < 3; i++) {
+        const rm = new THREE.Mesh(this._vfxGeo.eqRing, i % 2 === 0 ? goldMat : cyanMat);
+        rm.position.set(0, (i - 1) * 9, i * 18);
+        rm.rotation.x = 0.25 * (i - 1);
+        rm.scale.setScalar(26 + i * 10);
+        g.add(rm);
+        rings.push(rm);
+      }
+      this.vfxGroup.add(g);
+      this.dynamicVfx.push({
+        kind: 'bootsVfx',
+        group: g,
+        rings,
+        vx: fx * 420,
+        vz: fz * 420,
+        mats: [goldMat, cyanMat],
+        life: 0.44,
+        maxLife: 0.44
+      });
+      this.spawnImpactStarburst(x + fx * 30, y + 22, z + fz * 30, '#f59e0b', 1.22);
+    } else if (kind === 'recovery') {
+      // AERIAL RECOVERY: Cyan-gold rising helical spiral vortex!
+      const g = new THREE.Group();
+      g.position.set(x, y + 12, z);
+      const cyanMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.32, 2.15, 2.75),
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const goldMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.45, 2.05, 0.35),
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const rings = [];
+      for (let i = 0; i < 4; i++) {
+        const rm = new THREE.Mesh(this._vfxGeo.eqRing, i % 2 === 0 ? cyanMat : goldMat);
+        rm.position.y = i * 16;
+        rm.rotation.z = i * 0.4;
+        rm.scale.setScalar(20 + i * 7);
+        g.add(rm);
+        rings.push(rm);
+      }
+      this.vfxGroup.add(g);
+      this.dynamicVfx.push({
+        kind: 'recoveryVfx',
+        group: g,
+        rings,
+        mats: [cyanMat, goldMat],
+        life: 0.46,
+        maxLife: 0.46
+      });
+      this.spawnImpactStarburst(x, y + 24, z, '#38bdf8', 1.15);
     } else {
       // Fallback shockwave dome + starburst for blaze/katana/wings specials
       this.spawnShockwaveDome(x, y + 20, z, color || '#fde047', 92);
@@ -1914,6 +2044,176 @@ export class Scene3D {
     this.spawnShockwaveDome(x, y + 10, z, color, radius);
   }
 
+  // Brawlhalla Afterimage Ghost Silhouette (Chase Dodge / Dash / Signature speed trails — capped for 60fps mobile!)
+  spawnAfterimage(fighter, color = '#38bdf8') {
+    if (!fighter) return;
+    let activeGhosts = 0;
+    for (let i = 0; i < this.dynamicVfx.length; i++) {
+      if (this.dynamicVfx[i].kind === 'afterimage') activeGhosts++;
+    }
+    if (activeGhosts >= 14 || this.dynamicVfx.length > 118) return;
+
+    const g = new THREE.Group();
+    g.position.set(fighter.x || 0, fighter.y || 0, fighter.z || 0);
+
+    const bodyGrp = new THREE.Group();
+    bodyGrp.position.y = 20 + (fighter.pose?.bob || 0);
+    bodyGrp.rotation.set(fighter.pose?.bp || 0.25, fighter.facing || 0, fighter.pose?.br || 0, 'YXZ');
+
+    const ghostMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(1.65),
+      transparent: true,
+      opacity: 0.56,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const torso = new THREE.Mesh(this._vfxGeo.ghostTorso, ghostMat);
+    torso.position.y = 2;
+    const head = new THREE.Mesh(this._vfxGeo.ghostHead, ghostMat);
+    head.position.y = 18.8;
+    const lArm = new THREE.Mesh(this._vfxGeo.ghostLimb, ghostMat);
+    lArm.position.set(-10.2, 2.5, 0);
+    lArm.rotation.x = fighter.pose?.lap || -0.4;
+    const rArm = new THREE.Mesh(this._vfxGeo.ghostLimb, ghostMat);
+    rArm.position.set(10.2, 2.5, 0);
+    rArm.rotation.x = fighter.pose?.rap || -0.4;
+    const lLeg = new THREE.Mesh(this._vfxGeo.ghostLimb, ghostMat);
+    lLeg.position.set(-4.5, -10.5, 0);
+    lLeg.rotation.x = fighter.pose?.llp || -0.35;
+    const rLeg = new THREE.Mesh(this._vfxGeo.ghostLimb, ghostMat);
+    rLeg.position.set(4.5, -10.5, 0);
+    rLeg.rotation.x = fighter.pose?.rlp || 0.35;
+
+    bodyGrp.add(torso, head, lArm, rArm, lLeg, rLeg);
+    g.add(bodyGrp);
+    this.vfxGroup.add(g);
+    this.dynamicVfx.push({
+      kind: 'afterimage',
+      group: g,
+      mats: [ghostMat],
+      life: 0.24,
+      maxLife: 0.24
+    });
+  }
+
+  // Brawlhalla Gravity Cancel Glowing Holographic Hex Platform beneath fighter in mid-air!
+  spawnGcPlatform(x, y, z) {
+    if (this.dynamicVfx.length > 118) return;
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+
+    const fillMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.22, 1.85, 2.45),
+      transparent: true,
+      opacity: 0.52,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const rimMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.85, 2.45, 2.95),
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.35, 2.15, 2.85),
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const hexPad = new THREE.Mesh(this._vfxGeo.gcHex, fillMat);
+    const hexRim = new THREE.Mesh(this._vfxGeo.gcHexRim, rimMat);
+    hexRim.position.y = 0.6;
+    const expRing = new THREE.Mesh(this._vfxGeo.eqRing, ringMat);
+    expRing.scale.setScalar(22);
+
+    g.add(hexPad, hexRim, expRing);
+    this.vfxGroup.add(g);
+    this.dynamicVfx.push({
+      kind: 'gcPlatform',
+      group: g,
+      hexPad,
+      hexRim,
+      expRing,
+      mats: [fillMat, rimMat, ringMat],
+      life: 0.45,
+      maxLife: 0.45
+    });
+  }
+
+  // Brawlhalla Iconic Stadium K.O. Diagonal Blast Beam + 2 Expanding Shockwave Rings!
+  spawnKoBlast(x, y, z, color = '#ef4444') {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    // Point diagonally inward toward arena center & slightly upward so it blasts dramatically across the camera!
+    const aimX = Math.abs(x) < 25 && Math.abs(z) < 25 ? 0 : 0;
+    const aimY = Math.max(85, y + 140);
+    const aimZ = Math.abs(x) < 25 && Math.abs(z) < 25 ? 20 : 0;
+    g.lookAt(aimX, aimY, aimZ);
+
+    const col = new THREE.Color(color);
+    const coneMat = new THREE.MeshBasicMaterial({
+      color: col.clone().multiplyScalar(2.15),
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(2.5, 2.5, 2.5),
+      transparent: true,
+      opacity: 0.96,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: col.clone().lerp(new THREE.Color(0xffffff), 0.38).multiplyScalar(2.1),
+      transparent: true,
+      opacity: 0.94,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const coneMesh = new THREE.Mesh(this._vfxGeo.koCone, coneMat);
+    const coreMesh = new THREE.Mesh(this._vfxGeo.koCore, coreMat);
+
+    const ringA = new THREE.Mesh(this._vfxGeo.eqRing, ringMat);
+    ringA.rotation.x = Math.PI / 2;
+    ringA.position.z = 22;
+    ringA.scale.setScalar(26);
+
+    const ringB = new THREE.Mesh(this._vfxGeo.eqRing, ringMat);
+    ringB.rotation.x = Math.PI / 2;
+    ringB.position.z = 78;
+    ringB.scale.setScalar(38);
+
+    const flashOrb = new THREE.Mesh(this._vfxGeo.dome, coreMat);
+    flashOrb.scale.setScalar(34);
+
+    g.add(coneMesh, coreMesh, ringA, ringB, flashOrb);
+    this.vfxGroup.add(g);
+    this.dynamicVfx.push({
+      kind: 'koBlast',
+      group: g,
+      coneMesh,
+      coreMesh,
+      ringA,
+      ringB,
+      flashOrb,
+      mats: [coneMat, coreMat, ringMat],
+      life: 0.65,
+      maxLife: 0.65
+    });
+    this.spawnImpactStarburst(x, y + 12, z, color, 1.85);
+  }
+
   _updateDynamicVfx(dt) {
     for (let i = this.dynamicVfx.length - 1; i >= 0; i--) {
       const fx = this.dynamicVfx[i];
@@ -2108,6 +2408,63 @@ export class Scene3D {
         fx.mats[0].opacity = Math.min(1, fade * 2.2) * 0.98;
         fx.mats[1].opacity = Math.min(1, fade * 1.9) * 0.68;
         fx.mats[2].opacity = fade * 0.94;
+      } else if (fx.kind === 'afterimage') {
+        fx.mats[0].opacity = Math.pow(fade, 1.35) * 0.56;
+        fx.group.scale.setScalar(1.0 + p * 0.10);
+      } else if (fx.kind === 'gcPlatform') {
+        const shimmer = 0.88 + Math.sin(p * 34) * 0.14;
+        const pop = p < 0.16 ? (0.4 + (p / 0.16) * 0.65) : 1.05;
+        fx.hexPad.scale.set(pop, 1, pop);
+        fx.hexRim.scale.set(pop, pop, 1);
+        fx.hexRim.rotation.y += dt * 3.8;
+        fx.expRing.scale.setScalar(22 + p * 54);
+        fx.mats[0].opacity = fade * 0.52 * shimmer;
+        fx.mats[1].opacity = fade * 0.96 * shimmer;
+        fx.mats[2].opacity = Math.max(0, 1 - p * 1.4) * 0.88;
+      } else if (fx.kind === 'koBlast') {
+        const snap = p < 0.14 ? (0.35 + (p / 0.14) * 0.95) : (1.3 - (p - 0.14) * 0.92);
+        const w = Math.max(0.06, snap);
+        fx.coneMesh.scale.set(w, w, 0.45 + Math.min(1, p * 4.5) * 0.85);
+        fx.coreMesh.scale.set(w * 0.95, w * 0.95, 0.55 + Math.min(1, p * 5.2) * 0.85);
+        const ease = 1 - Math.pow(1 - p, 2.3);
+        fx.ringA.scale.setScalar(26 + ease * 135);
+        fx.ringA.position.z = 22 + ease * 120;
+        fx.ringB.scale.setScalar(38 + ease * 175);
+        fx.ringB.position.z = 78 + ease * 195;
+        fx.flashOrb.scale.setScalar(34 * Math.max(0.1, 1 - p * 1.3));
+        fx.mats[0].opacity = Math.min(1, fade * 1.9) * 0.72;
+        fx.mats[1].opacity = Math.min(1, fade * 2.2) * 0.96;
+        fx.mats[2].opacity = fade * 0.94;
+      } else if (fx.kind === 'scytheVfx') {
+        const ease = 1 - Math.pow(1 - p, 2.4);
+        fx.outerArc.rotation.y = -1.6 + ease * 4.2;
+        fx.coreArc.rotation.y = -1.5 + ease * 4.2;
+        const sc = 1.95 + ease * 0.62;
+        fx.outerArc.scale.set(sc, 1.45, sc);
+        fx.coreArc.scale.set(sc * 0.96, 1.35, sc * 0.96);
+        fx.mats[0].opacity = Math.sin(p * Math.PI) * 0.94;
+        fx.mats[1].opacity = Math.sin(p * Math.PI) * 0.98;
+      } else if (fx.kind === 'bootsVfx') {
+        fx.group.position.x += fx.vx * dt;
+        fx.group.position.z += fx.vz * dt;
+        fx.vx *= Math.pow(0.18, dt);
+        fx.vz *= Math.pow(0.18, dt);
+        for (let ri = 0; ri < fx.rings.length; ri++) {
+          const rm = fx.rings[ri];
+          rm.rotation.y += dt * (16 + ri * 4);
+          rm.scale.setScalar((26 + ri * 10) * (1 + p * 0.85));
+        }
+        fx.mats[0].opacity = fade * 0.92;
+        fx.mats[1].opacity = fade * 0.90;
+      } else if (fx.kind === 'recoveryVfx') {
+        fx.group.position.y += dt * 210;
+        for (let ri = 0; ri < fx.rings.length; ri++) {
+          const rm = fx.rings[ri];
+          rm.rotation.y += dt * (14 + ri * 3);
+          rm.scale.setScalar((20 + ri * 7) * (1 + p * 0.72));
+        }
+        fx.mats[0].opacity = fade * 0.92;
+        fx.mats[1].opacity = fade * 0.92;
       }
     }
   }
@@ -2535,6 +2892,7 @@ export class Scene3D {
     // =========================================================================
     // 2. MULTI-JOINT ARTICULATED LEGS (lLeg -> lKnee -> lShin + Chunky Sneaker)
     // =========================================================================
+    const bootsJets = [];
     const makeLeg = (sx) => {
       const hip = new THREE.Group();
       hip.position.set(sx, -5.0, 0);
@@ -2593,6 +2951,46 @@ export class Scene3D {
       tongue.rotation.x = 0.35;
 
       shin.add(cuff, bootBody, sole, toeCap, tongue);
+
+      // BRAWLHALLA LEGENDARY ACCESSORY: BATTLE BOOTS (Armored Golden-Amber & Electric-Cyan Jet Boots!)
+      if (f.accessory.id === 'boots') {
+        const goldArmorMat = glossy(0xf59e0b, 0.82, 0.20);
+        const darkTrimMat = glossy(0x1e293b, 0.72, 0.28);
+        const cyanJetMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.32, 2.15, 2.85) });
+
+        // Armored golden shin greave + knee guard
+        const greave = new THREE.Mesh(new THREE.CylinderGeometry(4.1 * sc.w, 4.4 * sc.w, 6.2, 10), goldArmorMat);
+        greave.position.set(0, -3.4, 0.6);
+        greave.castShadow = true;
+        this._addOutline(greave, 1.07);
+
+        const kneePlate = new THREE.Mesh(new THREE.BoxGeometry(5.6 * sc.w, 3.4, 3.8), goldArmorMat);
+        kneePlate.position.set(0, -0.4, 2.6);
+        kneePlate.rotation.x = -0.25;
+        this._addOutline(kneePlate, 1.08);
+
+        // Reinforced metallic toe ram + glowing energy ankle bands
+        const toeRam = new THREE.Mesh(new THREE.BoxGeometry(6.8 * sc.w, 3.6, 5.4 * sc.d), goldArmorMat);
+        toeRam.position.set(0, -6.6, 3.4 * sc.d);
+        this._addOutline(toeRam, 1.07);
+
+        const jetBand = new THREE.Mesh(new THREE.TorusGeometry(4.5 * sc.w, 0.78, 8, 16), cyanJetMat);
+        jetBand.rotation.x = Math.PI / 2;
+        jetBand.position.set(0, -5.2, 0.8);
+
+        // Rear heel jet nozzle + flickering electric-cyan exhaust flame!
+        const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.6, 3.2, 10), darkTrimMat);
+        nozzle.rotation.x = Math.PI / 2 + 0.25;
+        nozzle.position.set(0, -6.4, -3.6);
+
+        const flame = new THREE.Mesh(new THREE.ConeGeometry(2.0, 8.5, 8), cyanJetMat);
+        flame.rotation.x = -Math.PI / 2 + 0.25;
+        flame.position.set(0, -6.8, -7.8);
+        bootsJets.push(flame);
+
+        shin.add(greave, kneePlate, toeRam, jetBand, nozzle, flame);
+      }
+
       hip.add(knee);
       body.add(hip);
       return { hip, knee, shin };
@@ -2610,6 +3008,7 @@ export class Scene3D {
     const frostRings = [];
     let accKatana = null;
     let accKunai = null;
+    let accScythe = null;
     let chidoriOrb = null;
     let rasenganPalm = null;
 
@@ -2964,6 +3363,70 @@ export class Scene3D {
         rsGroup.userData = { ring1, ring2 };
         forearm.add(rsGroup);
         rasenganPalm = rsGroup;
+      }
+
+      // BRAWLHALLA LEGENDARY ACCESSORY: SOUL SCYTHE (Curved Midnight-Obsidian & Spectral-Cyan Crescent Scythe!)
+      if (side > 0 && f.accessory.id === 'scythe') {
+        const scGroup = new THREE.Group();
+        scGroup.position.set(0.8, -6.4, 3.6);
+        const obsMat = glossy(0x0f172a, 0.82, 0.22);
+        const trimCyanMat = glossy(0x0e7490, 0.72, 0.24);
+        const spectralGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.22, 2.25, 2.55) });
+        const spectralEdge = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(0.45, 2.45, 2.85),
+          transparent: true,
+          opacity: 0.92,
+          side: THREE.DoubleSide
+        });
+
+        // Long midnight-obsidian polearm shaft with glowing cyan grip wraps & spiked pommel
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, 34, 10), obsMat);
+        shaft.rotation.x = Math.PI / 2;
+        shaft.position.z = 8.5;
+        shaft.castShadow = true;
+        this._addOutline(shaft, 1.08);
+
+        const pommel = new THREE.Mesh(new THREE.ConeGeometry(2.0, 5.2, 6), trimCyanMat);
+        pommel.rotation.x = -Math.PI / 2;
+        pommel.position.z = -10.8;
+
+        for (const gz of [-3.5, 1.2, 16.5]) {
+          const wrap = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.38, 6, 12), spectralGlow);
+          wrap.position.z = gz;
+          scGroup.add(wrap);
+        }
+
+        // Ornate scythe neck collar + floating cyan soul gem
+        const neck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 4.2, 4.8), obsMat);
+        neck.position.set(0, 0.8, 25.2);
+        this._addOutline(neck, 1.08);
+
+        const soulGem = new THREE.Mesh(new THREE.OctahedronGeometry(2.2, 0), spectralGlow);
+        soulGem.position.set(0, 1.6, 26.2);
+
+        // Sweeping curved crescent scythe blade (obsidian outer spine + HDR cyan spectral inner crescent edge!)
+        const bladeGrp = new THREE.Group();
+        bladeGrp.position.set(0, 1.2, 25.5);
+
+        const spineArc = new THREE.Mesh(new THREE.TorusGeometry(13.5, 1.45, 6, 18, Math.PI * 0.78), obsMat);
+        spineArc.rotation.set(Math.PI / 2, 0, -Math.PI * 0.16);
+        spineArc.position.set(11.5, 0, -4.5);
+        this._addOutline(spineArc, 1.07);
+
+        const glowEdge = new THREE.Mesh(new THREE.RingGeometry(9.6, 13.8, 20, 1, -Math.PI * 0.16, Math.PI * 0.80), spectralEdge);
+        glowEdge.rotation.x = Math.PI / 2;
+        glowEdge.position.set(11.5, 0, -4.5);
+
+        const tipFang = new THREE.Mesh(new THREE.ConeGeometry(2.2, 7.6, 4), spectralGlow);
+        tipFang.rotation.z = -Math.PI * 0.56;
+        tipFang.rotation.x = 0.25;
+        tipFang.position.set(21.5, 0, -14.2);
+
+        bladeGrp.add(spineArc, glowEdge, tipFang);
+        scGroup.add(shaft, pommel, neck, soulGem, bladeGrp);
+        scGroup.userData = { soulGem };
+        forearm.add(scGroup);
+        accScythe = scGroup;
       }
 
       // Held Pickup Weapon & Bottle Slots mounted on Right Forearm (swings naturally with elbow!)
@@ -3389,7 +3852,7 @@ export class Scene3D {
     headBomb2.position.set(0, 34 * sc.h, 2);
     body.add(headBomb2);
 
-    // Anime & Pop-Culture Skin Headgear / Flowing Hero Cape / Energy Aura / Eye Glow (all 20 skins!)
+    // Anime, Pop-Culture & Valhalla Skin Headgear / Flowing Hero Cape / Energy Aura / Eye Glow (all 24 skins!)
     let animeCape = null, animeAura = null;
     const gearOverride = pal.headGearOverride || pal.attachment || null;
     if (gearOverride || pal.capeColor || pal.auraColor) {
@@ -3399,12 +3862,12 @@ export class Scene3D {
           headGroup.remove(headGroup.children[ci]);
         }
         ribbonSegments = [];
-        // Hide chibi ears on full-helmet / full-cowl skins and faceDecal on full-mask skins for zero Z-fighting
-        if (gearOverride === 'reactor' || gearOverride === 'weblens' || gearOverride === 'batcowl') {
+        // Hide chibi ears on full-helmet / full-cowl / hood skins and faceDecal on full-mask skins for zero Z-fighting
+        if (['reactor', 'weblens', 'batcowl', 'reaperhood', 'valkyriehelm', 'vikinghorns'].includes(gearOverride)) {
           if (headGroup.children[1]) headGroup.children[1].visible = false;
           if (headGroup.children[2]) headGroup.children[2].visible = false;
         }
-        if (gearOverride === 'reactor' || gearOverride === 'weblens') {
+        if (['reactor', 'weblens', 'reaperhood'].includes(gearOverride)) {
           faceDecal.visible = false;
         }
       }
@@ -3434,8 +3897,8 @@ export class Scene3D {
       }
     }
 
-    // Apply skin eyeGlow for anime/hero skins whose headgear leaves face visible (e.g. Storm Prodigy, Solar Paragon)
-    if (pal.eyeGlow && !['reactor', 'weblens', 'batcowl', 'blindfold', 'cybervisor', 'solarcrest'].includes(gearOverride)) {
+    // Apply skin eyeGlow for anime/hero skins whose headgear leaves face visible (e.g. Storm Prodigy, Sky Valkyrie, Kitsune Ronin)
+    if (pal.eyeGlow && !['reactor', 'weblens', 'batcowl', 'blindfold', 'cybervisor', 'solarcrest', 'reaperhood'].includes(gearOverride)) {
       const eyeCol = new THREE.Color(pal.eyeGlow).multiplyScalar(1.85);
       const eyeMat = new THREE.MeshBasicMaterial({ color: eyeCol });
       for (const s of [-1, 1]) {
@@ -3510,7 +3973,7 @@ export class Scene3D {
     body.add(slashPivot);
 
     // =========================================================================
-    // 6. ENERGY GUARD SPHERE & AMPED GOLDEN AURA RING
+    // 6. ENERGY GUARD SPHERE, AMPED RING & LIVE BRAWLHALLA DAMAGE-COLOR GROUND RING
     // =========================================================================
     const guardSphere = new THREE.Mesh(
       new THREE.SphereGeometry(28, 20, 16),
@@ -3524,6 +3987,14 @@ export class Scene3D {
     ampRing.position.y = 6;
     ampRing.visible = false;
     root.add(ampRing);
+
+    let groundRing = null;
+    if (!isClone) {
+      groundRing = this._makeGlowRing(18.5, 23.5, 0xf8fafc, 0.86);
+      groundRing.position.y = 1.6;
+      groundRing.visible = false;
+      root.add(groundRing);
+    }
 
     // Semi-translucent amber/golden-rimmed visual treatment for Shadow Clone 3D rigs!
     const _disposables = [];
@@ -3569,17 +4040,18 @@ export class Scene3D {
       rArm, rElbow, rForearm,
       faces: { normal: faceNormal, blink: faceBlink, shout: faceShout, hurt: faceHurt, victory: faceVictory },
       ribbon, ribbonSegments, cape: animeCape, aura: animeAura,
-      wingsL, wingsR, shadowCloak, dragonSpirit, frostRings, accKatana, accKunai,
+      wingsL, wingsR, shadowCloak, dragonSpirit, frostRings, accKatana, accKunai, accScythe, bootsJets,
       bunshinAura, chidoriOrb, rasenganPalm, heatvisionEyes,
       isClone, _disposables,
       heldBomb: headBomb2,
       slashPivot, slashMesh, slashMat, slashCoreMesh, slashCoreMat, slashWaveMesh, slashWaveMat,
-      guardSphere, ampRing,
+      guardSphere, ampRing, groundRing,
       flashMaterials: [mainMat, torsoMat, subMat, skinMat],
       whiteFlashActive: false,
       dustCooldown: 0,
       trailCooldown: 0,
-      // Per-rig martial-arts animation & VFX state
+      // Per-rig martial-arts animation, squash-and-stretch & VFX state
+      sq: { y: 1.0, xz: 1.0 },
       anim: {
         bob: 0, bp: 0, br: 0, by: 0,
         hp: 0, hy: 0,
@@ -3595,6 +4067,7 @@ export class Scene3D {
       prevState: f.state,
       prevAttackType: f.attackType,
       prevOnGround: f.onGround,
+      prevJumpsLeft: f.jumpsLeft ?? 3,
       prevFlashTimer: 0,
       specialVfxFired: false
     };
@@ -3612,18 +4085,41 @@ export class Scene3D {
     const isHeadCarry = !!(f.weapon && (f.weapon.type === 'bomb' || f.weapon.type === 'iceOrb'));
     const isDrinking = f.attackType === 'drink' || f.state === 'drink';
 
-    // Snappy martial-arts anticipation -> whip impact -> recovery curve
+    // Brawlhalla Snappy 3-Phase Attack Curve:
+    // Anticipation wind-up squash (0-20%) -> Explosive snappy extension + overshoot (20-46%) -> Crisp follow-through settle (46-100%)
     const easeSnap = (p) => {
-      if (p < 0.20) return -(p / 0.20) * 0.32;
-      if (p < 0.48) return Math.sin(((p - 0.20) / 0.28) * (Math.PI * 0.5));
-      return Math.cos(((p - 0.48) / 0.52) * (Math.PI * 0.5));
+      if (p < 0.20) return -(p / 0.20) * 0.34;
+      if (p < 0.46) {
+        const u = (p - 0.20) / 0.26;
+        return 1.12 * (1 - Math.pow(1 - u, 3));
+      }
+      const u = (p - 0.46) / 0.54;
+      return 1.12 * Math.cos(u * Math.PI * 0.5);
     };
 
-    // Detect landing from air / knocked -> juicy squash-and-stretch impulse!
+    // Responsive Brawlhalla Squash & Stretch impulses on rig.sq (applied smoothly to root.scale!)
+    if (!rig.sq) rig.sq = { y: 1.0, xz: 1.0 };
+    const jumpedNow = (!f.onGround && rig.prevOnGround && (f.vy || 0) > 40)
+      || (!f.onGround && typeof f.jumpsLeft === 'number' && f.jumpsLeft < (rig.prevJumpsLeft ?? 3));
     if (!rig.prevOnGround && f.onGround) {
-      a.landSq = (rig.prevState === 'knocked' || f.attackType === 'airHeavy') ? 0.68 : 0.84;
+      // Landing squash (0.78 Y / 1.18 XZ; harder 0.68 Y / 1.24 XZ on ground-pound or heavy fall)
+      const heavyLand = rig.prevState === 'knocked' || f.attackType === 'airHeavy' || f.attackType === 'airGroundPound';
+      rig.sq.y = heavyLand ? 0.68 : 0.78;
+      rig.sq.xz = heavyLand ? 1.24 : 1.18;
+      a.landSq = heavyLand ? 0.84 : 0.92;
+    } else if (jumpedNow) {
+      // Jump & Triple-Jump takeoff stretch (1.24 Y / 0.84 XZ)
+      rig.sq.y = 1.24;
+      rig.sq.xz = 0.84;
+    } else if (f.flashTimer > 0.11 && rig.prevFlashTimer <= 0.11) {
+      // Hit-recoil impact squash impulse
+      rig.sq.y = 0.80;
+      rig.sq.xz = 1.17;
     }
-    a.landSq += (1.0 - a.landSq) * Math.min(1, dt * 11);
+    const sqDamp = Math.min(1, dt * 13);
+    rig.sq.y += (1.0 - rig.sq.y) * sqDamp;
+    rig.sq.xz += (1.0 - rig.sq.xz) * sqDamp;
+    a.landSq += (1.0 - a.landSq) * Math.min(1, dt * 12);
 
     // Default: Springy Fighting-Game Idle Bounce & Boxing Guard Sway!
     const idlePulse = Math.sin(t * 5.6);
@@ -3751,19 +4247,44 @@ export class Scene3D {
       rlp = 0.32; rkp = 0.65;
       lerpRate = 24;
     }
-    // ── PRIORITY 5: DODGE ROLL (FULL 360° FORWARD SOMERSAULT!) ──────────────
+    // ── PRIORITY 5: DODGE ROLL / CHASE DODGE / AIR SPOT-DODGE ───────────────
     else if (f.state === 'roll') {
-      const p = 1 - f.stateTimer / 0.30;
-      bob = -4.5 + Math.sin(p * Math.PI) * 5.0;
-      bp = p * Math.PI * 2;
-      immediatePitch = true;
-      by = 0; br = 0;
-      lap = -1.25; lar = 0.12; lep = -1.55;
-      rap = -1.25; rar = -0.12; rep = -1.55;
-      llp = -1.35; lkp = 1.85;
-      rlp = -1.35; rkp = 1.85;
-      hp = 0.52;
-      lerpRate = 32;
+      if (f.rollVariant === 'chase') {
+        // Ultra-fast streamlined Mach-speed Chase Dodge streak!
+        bob = -2.0;
+        bp = 0.78;
+        immediatePitch = true;
+        by = 0; br = 0;
+        lap = 0.95; lar = 0.32; lep = -0.35;
+        rap = 0.95; rar = -0.32; rep = -0.35;
+        llp = -0.52; lkp = 0.72;
+        rlp = 0.86; rkp = 0.35;
+        hp = -0.45;
+        lerpRate = 34;
+      } else if (f.rollVariant === 'spot') {
+        // Crisp mid-air Gravity Cancel Spot-Dodge hover flash!
+        bob = 0;
+        bp = 0.14;
+        by = Math.sin(t * 24) * 0.12;
+        lap = -1.28; lar = -0.58; lep = -1.42;
+        rap = -1.28; rar = 0.58; rep = -1.42;
+        llp = -0.68; lkp = 1.25;
+        rlp = -0.58; rkp = 1.25;
+        hp = 0.08;
+        lerpRate = 30;
+      } else {
+        const p = 1 - f.stateTimer / Math.max(0.05, f.rollDur || 0.30);
+        bob = -4.5 + Math.sin(p * Math.PI) * 5.0;
+        bp = p * Math.PI * 2;
+        immediatePitch = true;
+        by = 0; br = 0;
+        lap = -1.25; lar = 0.12; lep = -1.55;
+        rap = -1.25; rar = -0.12; rep = -1.55;
+        llp = -1.35; lkp = 1.85;
+        rlp = -1.35; rkp = 1.85;
+        hp = 0.52;
+        lerpRate = 32;
+      }
     }
     // ── PRIORITY 6: KNOCKED (SPINNING AIRBORNE TUMBLE!) ─────────────────────
     else if (f.state === 'knocked') {
@@ -4184,6 +4705,97 @@ export class Scene3D {
         rap = 0.45; rar = -0.58; rep = -0.52;
         llp = 0.25; lkp = 0.32;
         rlp = 0.35; rkp = 0.48;
+      } else if (at === 'dlight') {
+        // Snappy Brawlhalla DLight Low Sweep Launcher!
+        const peak = Math.sin(p * Math.PI);
+        bob = -8.5 * peak;
+        bp = 0.38 * peak;
+        by = p * Math.PI * 1.85;
+        immediateYaw = true;
+        rlp = -1.78 * peak; rlr = -0.52 * peak; rkp = 0.08;
+        llp = -0.82 * peak; lkp = 1.55 * peak;
+        lap = -0.95; lar = 0.72; lep = -0.35;
+        rap = -0.65; rar = -0.85; rep = -0.45;
+      } else if (at === 'slight') {
+        // Advancing SLight Lunge Starter!
+        const ext = Math.max(0, sw);
+        bob = -2.2 * ext;
+        bp = 0.42 * ext;
+        by = -0.78 * sw;
+        hy = 0.55 * sw;
+        rap = -1.92 * ext - 0.18; rar = -0.15; rep = -0.06;
+        lap = 0.72 * ext; lar = 0.35; lep = -0.85;
+        llp = -0.58 * ext; lkp = 0.72;
+        rlp = 0.65 * ext; rkp = 0.45;
+      } else if (at === 'nair') {
+        // 360° Upward Juggle Kick (NAir)!
+        const peak = Math.sin(p * Math.PI);
+        by = p * Math.PI * 2.5;
+        immediateYaw = true;
+        bp = -0.32 * peak;
+        rlp = -1.72 * peak; rkp = 0.12;
+        llp = -1.15 * peak; lkp = 1.1;
+        lap = -1.35; lar = 0.85; lep = -0.45;
+        rap = -1.35; rar = -0.85; rep = -0.45;
+      } else if (at === 'sair') {
+        // Strong Horizontal Kill Kick (SAir)!
+        const ext = Math.max(0, sw);
+        bp = -0.34 * ext;
+        br = -0.36 * ext;
+        rlp = -1.85 * ext; rkp = 0.05;
+        llp = 0.45 * ext; lkp = 1.48;
+        lap = -0.78; lar = 0.65; lep = -1.15;
+        rap = 0.52; rar = -0.68; rep = -0.95;
+      } else if (at === 'dair') {
+        // Angled Downward Meteor Spike (DAir)!
+        const ext = Math.max(0, sw);
+        bp = 0.58 * ext;
+        rlp = 0.88 * ext; rkp = 0.08;
+        llp = -0.72; lkp = 1.42;
+        lap = -1.45; lar = 0.58; lep = -0.65;
+        rap = -1.45; rar = -0.58; rep = -0.65;
+      } else if (at === 'airRecovery') {
+        // Soaring Spinning Cyan-Gold Uppercut Lift (Recovery)!
+        by = p * Math.PI * 4.5;
+        immediateYaw = true;
+        bp = -0.26;
+        rap = -2.95; rar = -0.18; rep = -0.16;
+        lap = 0.52; lar = 0.68; lep = -1.15;
+        rlp = -1.25; rkp = 1.38;
+        llp = 0.45; lkp = 0.35;
+        hp = -0.28;
+      } else if (at === 'airGroundPound') {
+        // High-Speed Downward Meteor Dive Spike (Ground Pound)!
+        bp = 0.94;
+        bob = -2.5;
+        lap = -2.55; lar = -0.16; lep = -0.25;
+        rap = -2.55; rar = 0.16; rep = -0.25;
+        llp = -0.92; lkp = 1.55;
+        rlp = -0.82; rkp = 1.55;
+      } else if (at === 'special_scythe') {
+        // Soul Scythe: Wide sweeping spectral crescent reap & hook!
+        const ext = Math.max(0, sw);
+        bob = -3.0 * ext;
+        bp = 0.38 * ext;
+        by = -1.65 + p * 3.6;
+        immediateYaw = true;
+        rap = -1.72; rar = -1.25 + p * 2.55; rep = -0.10;
+        lap = -0.85; lar = 0.72; lep = -1.05;
+        llp = -0.55 * ext; lkp = 0.78;
+        rlp = 0.58 * ext; rkp = 0.42;
+      } else if (at === 'special_boots') {
+        // Battle Boots: Rapid 4-hit spinning hurricane kick flurry -> meteor uppercut!
+        const isFin = p >= 0.75;
+        by = p * Math.PI * 6.5;
+        immediateYaw = true;
+        bp = isFin ? -0.38 : 0.24;
+        br = isFin ? 0 : Math.sin(p * Math.PI * 8) * 0.35;
+        rlp = isFin ? -1.95 : -1.72 * Math.abs(Math.sin(p * Math.PI * 4));
+        rkp = 0.08;
+        llp = isFin ? 0.45 : -1.65 * Math.abs(Math.cos(p * Math.PI * 4));
+        lkp = isFin ? 0.85 : 0.14;
+        lap = -1.1; lar = 0.78; lep = -0.75;
+        rap = -1.1; rar = -0.78; rep = -0.75;
       } else {
         // Generic clean martial strike fallback
         const ext = Math.max(0, sw);
@@ -4261,16 +4873,42 @@ export class Scene3D {
     a.llp = lerp(a.llp, llp); a.llr = lerp(a.llr, llr); a.lkp = lerp(a.lkp, lkp);
     a.rlp = lerp(a.rlp, rlp); a.rlr = lerp(a.rlr, rlr); a.rkp = lerp(a.rkp, rkp);
 
-    // Apply Transform to Articulated Multi-Joint Skeleton!
-    const poseSq = (f.pose && f.pose.sqY) ? f.pose.sqY : 1.0;
-    const finalSqY = poseSq * a.landSq;
-    const sqXZ = 1 / Math.sqrt(Math.max(0.55, finalSqY));
+    // Apply Transform + Brawlhalla Responsive Squash & Stretch on root.scale!
+    let atkSqY = 1.0, atkSqXZ = 1.0;
+    if ((f.state === 'attack' || f.state === 'special') && !isDrinking) {
+      const pAtk = Math.max(0, Math.min(1, 1 - f.stateTimer / Math.max(0.01, f.attackDur || 0.35)));
+      if (pAtk < 0.20) {
+        // Anticipation wind-up squash
+        const u = pAtk / 0.20;
+        atkSqY = 1.0 - 0.11 * u;
+        atkSqXZ = 1.0 + 0.08 * u;
+      } else if (pAtk < 0.46) {
+        // Explosive snappy extension stretch
+        const u = Math.sin(((pAtk - 0.20) / 0.26) * Math.PI);
+        atkSqY = 1.0 + 0.13 * u;
+        atkSqXZ = 1.0 - 0.08 * u;
+      }
+    } else if (f.state === 'dash' || (f.state === 'roll' && f.rollVariant === 'chase')) {
+      atkSqY = 0.94;
+      atkSqXZ = 1.07;
+    }
 
+    const rootSqY = rig.sq.y * atkSqY;
+    const rootSqXZ = rig.sq.xz * atkSqXZ;
     const facingYaw = (isLobby && f.isPlayer && this.lobbyYawOverride) ? this.lobbyYaw : f.facing;
-    rig.root.position.set(f.x, f.y, f.z);
+
+    // Hitstop micro-vibration when frozen on impact!
+    let vibX = 0, vibZ = 0;
+    if ((game.hitstop || 0) > 0 && (f.flashTimer > 0 || f.state === 'hurt' || f.state === 'knocked')) {
+      const vibT = performance.now() * 0.095;
+      vibX = Math.sin(vibT) * 2.6;
+      vibZ = Math.cos(vibT * 1.37) * 2.6;
+    }
+    rig.root.position.set(f.x + vibX, f.y, f.z + vibZ);
+    rig.root.scale.set(rootSqXZ, rootSqY, rootSqXZ);
     rig.body.position.y = 20 + a.bob;
     rig.body.rotation.set(a.bp, facingYaw + a.by, a.br, 'YXZ');
-    rig.body.scale.set(sqXZ, finalSqY, sqXZ);
+    rig.body.scale.set(1 / Math.sqrt(Math.max(0.65, a.landSq)), a.landSq, 1 / Math.sqrt(Math.max(0.65, a.landSq)));
 
     rig.headGroup.rotation.set(a.hp, a.hy, 0, 'YXZ');
 
@@ -4397,6 +5035,21 @@ export class Scene3D {
       rig.heatvisionEyes.scale.set(1, hs, hs);
     }
 
+    if (rig.accScythe && rig.accScythe.userData?.soulGem) {
+      const scActive = f.attackType === 'special_scythe' || f.state === 'attack';
+      rig.accScythe.userData.soulGem.rotation.y += dt * (scActive ? 14 : 4.5);
+      const gs = (scActive ? 1.45 : 1.0) + Math.sin(t * 14) * 0.12;
+      rig.accScythe.userData.soulGem.scale.setScalar(gs);
+    }
+
+    if (rig.bootsJets && rig.bootsJets.length) {
+      const boost = (f.attackType === 'special_boots' || f.state === 'dash' || !f.onGround || (f.state === 'roll' && f.rollVariant === 'chase'));
+      const flk = (boost ? 1.55 : 0.72) + Math.sin(t * 42) * (boost ? 0.35 : 0.14);
+      for (const jet of rig.bootsJets) {
+        jet.scale.set(boost ? 1.25 : 0.85, flk, boost ? 1.25 : 0.85);
+      }
+    }
+
     // ── WEAPONS & ACCESSORY HAND VISIBILITY ──────────────────────────────────
     const wType = f.weapon ? f.weapon.type : null;
     rig.heldBomb.visible = isHeadCarry;
@@ -4412,6 +5065,7 @@ export class Scene3D {
     const hasHandWeapon = !!(wType && !isHeadCarry);
     if (rig.accKatana) rig.accKatana.visible = !hasHandWeapon;
     if (rig.accKunai) rig.accKunai.visible = !hasHandWeapon;
+    if (rig.accScythe) rig.accScythe.visible = !hasHandWeapon || f.attackType === 'special_scythe';
     if (rig.chidoriOrb) rig.chidoriOrb.visible = !hasHandWeapon || f.attackType === 'special_chidori';
     if (rig.rasenganPalm) rig.rasenganPalm.visible = (!hasHandWeapon || f.attackType === 'special_rasengan') && !f.rasenganDetonated;
 
@@ -4428,34 +5082,38 @@ export class Scene3D {
         const alpha = Math.sin(Math.pow(normP, 0.65) * Math.PI);
         const isSp = f.state === 'special';
         const at = isLobbyPosing ? this.lobbyPoseName : f.attackType;
-        const isWeaponSwing = ['batLight', 'batHeavy', 'hammerLight', 'hammerHeavy', 'mjolnirLight', 'mjolnirHeavy', 'special_katana'].includes(at) || f.accessory?.id === 'katana';
-        const isHv = ['heavy', 'batHeavy', 'hammerHeavy', 'mjolnirHeavy', 'light3', 'light4', 'sweep', 'dashHeavy', 'chargeSmash', 'counter', 'launcher', 'uppercut', 'roundhouse'].includes(at);
-        const scSlash = (isSp ? 1.55 : (isHv ? 1.28 : (isWeaponSwing ? 1.18 : 1.02))) * (0.86 + Math.sin(normP * Math.PI) * 0.24);
+        const isWeaponSwing = ['batLight', 'batHeavy', 'hammerLight', 'hammerHeavy', 'mjolnirLight', 'mjolnirHeavy', 'special_katana', 'special_scythe'].includes(at) || f.accessory?.id === 'katana' || f.accessory?.id === 'scythe';
+        const isHv = ['heavy', 'batHeavy', 'hammerHeavy', 'mjolnirHeavy', 'light3', 'light4', 'sweep', 'dlight', 'sair', 'dair', 'airRecovery', 'airGroundPound', 'dashHeavy', 'chargeSmash', 'counter', 'launcher', 'uppercut', 'roundhouse', 'special_scythe', 'special_boots'].includes(at);
+        const scSlash = (at === 'special_scythe' ? 1.85 : (isSp ? 1.55 : (isHv ? 1.28 : (isWeaponSwing ? 1.18 : 1.02)))) * (0.86 + Math.sin(normP * Math.PI) * 0.24);
 
         // Dynamic 3D slash plane tilt & direction per martial-arts move!
         let tiltX = 0, tiltZ = 0, dirSign = 1, yOff = 5;
-        if (at === 'launcher' || at === 'light4' || at === 'uppercut' || at === 'hammerHeavy' || at === 'hammerLight' || at === 'mjolnirHeavy' || at === 'mjolnirLight' || at === 'airHeavy') {
+        if (at === 'launcher' || at === 'light4' || at === 'uppercut' || at === 'hammerHeavy' || at === 'hammerLight' || at === 'mjolnirHeavy' || at === 'mjolnirLight' || at === 'airHeavy' || at === 'airGroundPound' || at === 'dair') {
           tiltZ = Math.PI * 0.46;
           tiltX = 0.16;
           yOff = 10;
-        } else if (at === 'light1') {
+        } else if (at === 'airRecovery') {
+          tiltZ = 0.32;
+          tiltX = -0.22;
+          yOff = 14;
+        } else if (at === 'light1' || at === 'slight') {
           tiltZ = 0.34;
           tiltX = -0.10;
         } else if (at === 'light2') {
           tiltZ = -0.36;
           tiltX = 0.08;
           dirSign = -1;
-        } else if (at === 'light3' || at === 'roundhouse' || at === 'airLight2') {
+        } else if (at === 'light3' || at === 'roundhouse' || at === 'airLight2' || at === 'nair' || at === 'sair' || at === 'special_boots') {
           tiltZ = 0.14;
           tiltX = -0.14;
           yOff = 8;
-        } else if (at === 'sweep' || at === 'dashHeavy') {
+        } else if (at === 'sweep' || at === 'dlight' || at === 'dashHeavy') {
           tiltX = 0.12;
           yOff = -10;
         } else if (at === 'batLight' || at === 'batHeavy') {
           tiltZ = 0.18;
           yOff = 7;
-        } else if (at === 'special_katana') {
+        } else if (at === 'special_katana' || at === 'special_scythe') {
           tiltZ = -0.26;
           tiltX = 0.12;
           yOff = 8;
@@ -4479,7 +5137,12 @@ export class Scene3D {
         rig.slashWaveMat.opacity = (isSp || isHv || isWeaponSwing) ? alpha * 0.64 : alpha * 0.34;
         const baseCol = isSp
           ? f.accessory.color
-          : (at === 'counter' ? '#fde047' : (f.accessory?.id === 'katana' && !hasHandWeapon ? '#38bdf8' : (f.trailColor || (isHv ? '#f97316' : '#fef08a'))));
+          : (at === 'airRecovery' || at === 'dlight' ? '#38bdf8'
+            : (at === 'airGroundPound' || at === 'dair' ? '#f97316'
+              : (at === 'counter' ? '#fde047'
+                : (f.accessory?.id === 'scythe' && !hasHandWeapon ? '#22d3ee'
+                  : (f.accessory?.id === 'boots' && !hasHandWeapon ? '#f59e0b'
+                    : (f.accessory?.id === 'katana' && !hasHandWeapon ? '#38bdf8' : (f.trailColor || (isHv ? '#f97316' : '#fef08a'))))))));
         rig.slashMat.color.set(baseCol).multiplyScalar(1.55);
         rig.slashWaveMat.color.set(baseCol).multiplyScalar(1.25);
       } else {
@@ -4525,9 +5188,12 @@ export class Scene3D {
         }
       }
 
-      // Landing Dust Ring & Radial Puffs (bigger on knocked bounce or air slam!)
+      // Landing Dust Ring & Radial Puffs (bigger on knocked bounce or air slam / ground pound!)
       if (!rig.prevOnGround && f.onGround) {
-        const heavyLand = rig.prevState === 'knocked' || f.attackType === 'airHeavy';
+        const heavyLand = rig.prevState === 'knocked'
+          || f.attackType === 'airHeavy'
+          || f.attackType === 'airGroundPound'
+          || rig.prevAttackType === 'airGroundPound';
         this._spawnDustRing(f.x, f.y + 1.5, f.z, heavyLand ? 58 : 38, heavyLand ? '#fde68a' : '#f1f5f9', heavyLand ? 0.68 : 0.52, heavyLand ? 0.36 : 0.28);
         const nPuffs = heavyLand ? 6 : 3;
         for (let i = 0; i < nPuffs; i++) {
@@ -4616,6 +5282,7 @@ export class Scene3D {
     rig.prevAttackType = f.attackType;
     rig.prevOnGround = f.onGround;
     rig.prevFlashTimer = f.flashTimer;
+    rig.prevJumpsLeft = f.jumpsLeft ?? 3;
   }
 
   // Pure Crisp White 2-Frame Silhouette Hit-Flash (classic GetAmped / Smash Bros impact clarity!)
@@ -4821,7 +5488,7 @@ export class Scene3D {
         rig.body.position.x = 0;
       }
 
-      // Guard Bubble & AMPED Ring
+      // Guard Bubble, AMPED Ring & Live Brawlhalla Damage-Color 3D Ground Selection Ring
       rig.guardSphere.visible = f.state === 'guard';
       if (f.state === 'guard') {
         rig.guardSphere.material.color.setHex(f.guardTime <= 0.22 ? 0xfde047 : 0x38bdf8);
@@ -4831,6 +5498,27 @@ export class Scene3D {
         const pulse = 1 + Math.sin(game.time * 16) * 0.08;
         rig.ampRing.scale.set(pulse, 1, pulse);
         rig.ampRing.rotation.y = game.time * 4;
+      }
+
+      if (rig.groundRing) {
+        const showRing = game.phase !== 'lobby' && f.state !== 'dead' && !f.eliminated && f.y > -12;
+        rig.groundRing.visible = showRing;
+        if (showRing) {
+          const hpRatio = Math.max(0, Math.min(1, (f.hp ?? 100) / Math.max(1, f.maxHp ?? 100)));
+          const dmgHex = f.damageTier?.color
+            || (hpRatio > 0.75 ? '#f8fafc' : (hpRatio > 0.50 ? '#facc15' : (hpRatio > 0.30 ? '#fb923c' : (hpRatio > 0.15 ? '#ef4444' : '#b91c1c'))));
+          const isCrimson = Boolean(f.damageTier?.pulse) || hpRatio <= 0.15;
+          const ringScaleY = Math.max(0.45, rig.root.scale.y || 1);
+          const ringScaleXZ = Math.max(0.45, rig.root.scale.x || 1);
+          rig.groundRing.position.y = Math.max(1.4 - f.y, -180) / ringScaleY;
+          rig.groundRing.material.color.set(dmgHex);
+          const crimsonPulse = isCrimson ? (1.06 + Math.sin(game.time * 18) * 0.14) : (1.0 + Math.sin(game.time * 6) * 0.03);
+          const invXZ = crimsonPulse / ringScaleXZ;
+          rig.groundRing.scale.set(invXZ, 1 / ringScaleY, invXZ);
+          rig.groundRing.material.opacity = isCrimson
+            ? (0.72 + Math.sin(game.time * 18) * 0.24)
+            : (f.isPlayer ? 0.88 : 0.74);
+        }
       }
     }
 
@@ -4868,11 +5556,17 @@ export class Scene3D {
       }
     }
 
-    // Floor Reticle Rings
+    // Floor Reticle Rings (player ring dynamically reflects Brawlhalla damage-color tier!)
     if (playerRef && game.phase !== 'lobby' && playerRef.state !== 'dead') {
       this.playerRing.visible = true;
-      this.playerRing.position.set(playerRef.x, Math.max(1.2, playerRef.y > -5 ? 1.5 : -999), playerRef.z);
-      const pulse = 1 + Math.sin(game.time * 7) * 0.06;
+      this.playerRing.position.set(playerRef.x, Math.max(1.2, playerRef.y > -5 ? 1.55 : -999), playerRef.z);
+      const pHpRatio = Math.max(0, Math.min(1, (playerRef.hp ?? 100) / Math.max(1, playerRef.maxHp ?? 100)));
+      const pDmgHex = playerRef.damageTier?.color
+        || (pHpRatio > 0.75 ? '#f8fafc' : (pHpRatio > 0.50 ? '#facc15' : (pHpRatio > 0.30 ? '#fb923c' : (pHpRatio > 0.15 ? '#ef4444' : '#b91c1c'))));
+      const pCrimson = Boolean(playerRef.damageTier?.pulse) || pHpRatio <= 0.15;
+      this.playerRing.material.color.set(pDmgHex);
+      this.playerRing.material.opacity = pCrimson ? (0.76 + Math.sin(game.time * 18) * 0.22) : 0.90;
+      const pulse = pCrimson ? (1.06 + Math.sin(game.time * 18) * 0.12) : (1 + Math.sin(game.time * 7) * 0.06);
       this.playerRing.scale.set(pulse, 1, pulse);
 
       this.chargeRing.visible = playerRef.chargingSmash > 0.05;

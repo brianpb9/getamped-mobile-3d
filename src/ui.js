@@ -270,7 +270,7 @@ export function initBrawlKuyUI(ctx) {
   }
 
   // =========================================================================
-  // SHOP MODAL (All 20 Skins & 14 Jurus — Free Beta Unlocked!)
+  // SHOP MODAL (All 24 Skins & 16 Jurus — Free Beta Unlocked!)
   // =========================================================================
   function openShop() {
     refreshDashboard();
@@ -649,7 +649,7 @@ export function initBrawlKuyUI(ctx) {
     };
   }
 
-  // --- STEP 2: CHARACTER SELECT (ALL 20 SKINS & 14 JURUS UNLOCKED) ---
+  // --- STEP 2: CHARACTER SELECT (ALL 24 SKINS & 16 JURUS UNLOCKED) ---
   function renderCharSelect() {
     const p = loadProfile();
     const st = STYLES[p.equipped.style] || STYLES.fighter;
@@ -1350,7 +1350,7 @@ export function initBrawlKuyUI(ctx) {
     $('waitInlineProfileBar')?.classList.add('hidden');
     $('btnQuickProfil')?.classList.remove('active');
     $('waitChatLog').innerHTML = '';
-    appendChat('', 'Lobi siap! Coba Ganti Cepat 20 Skin / 14 Jurus, rekam VN, atau klik "+ Pasang Bot"!', true);
+    appendChat('', 'Lobi siap! Coba Ganti Cepat 24 Skin / 16 Jurus, rekam VN, atau klik "+ Pasang Bot"!', true);
     renderWaitingRoom(null);
     updateVoiceBarUI();
     startWaitTimer();
@@ -1537,6 +1537,11 @@ export function initBrawlKuyUI(ctx) {
 
   // --- STEP 5: CINEMATIC VS LOADING SCREEN -> MATCH START ---
   const LOADING_TIPS = [
+    'Tips: 3× Lompat + Recovery — tekan SMASH di udara untuk naik kembali ke arena!',
+    'Tips: Ground Pound — tahan analog ke bawah + SMASH di udara untuk banting musuh jatuh ke jurang!',
+    'Tips: Chase Dodge — selesai mukul kena, langsung tap ROLL/GRD untuk ngebut kebal mengejar musuh & sambung TRUE COMBO!',
+    'Tips: Gravity Cancel — tap ROLL/GRD diam di udara lalu tekan PUNCH/SMASH/SKILL untuk jurus darat di tengah udara!',
+    'Tips: Damage Color Meter — warna bingkai Putih → Kuning → Oranye → Merah = musuh makin mudah terpental Ring-Out!',
     'Tips: Dekati musuh Guard lalu tekan SMASH untuk BANTING SUPLEX!',
     'Tips: Ambil Botol Darah dari jarak 1–2 kotak pakai PUNCH → Minum → Lempar!',
     'Tips: Tekan PUNCH → PUNCH → SMASH untuk Uppercut Launcher + Air Juggle!',

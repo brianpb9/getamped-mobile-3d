@@ -1,12 +1,13 @@
 // =========================================================================
-// BRAWL AMPED: 3D ARENA — 14 POP-CULTURE & GETAMPED-STYLE COMBAT ACCESSORIES
+// BRAWL AMPED: 3D ARENA — 16 POP-CULTURE, VALHALLA & GETAMPED COMBAT ACCESSORIES
 // Pure ES module (zero external dependencies) shared by combat, shop, UI & 3D.
 // =========================================================================
 
 /**
- * Ordered catalog of all 14 combat accessories (all unlocked / accessible):
+ * Ordered catalog of all 16 combat accessories (all unlocked / accessible):
  * - 8 Classic GetAmped-style accessories: blaze, katana, cannon, wings, frost, giant, shadow, dragon
  * - 6 Pop-Culture-inspired Jurus/Equipment: chidori, rasengan, bunshin, repulsor, batarang, heatvision
+ * - 2 Brawlhalla-inspired Legendary Weapons: scythe, boots
  */
 export const ACCESSORY_LIST = Object.freeze([
   Object.freeze({
@@ -500,10 +501,79 @@ export const ACCESSORY_LIST = Object.freeze([
     badge: 'SOLAR',
     icon: '👁️',
     effect: 'heatvision'
+  }),
+
+  // ── 2 BRAWLHALLA-INSPIRED LEGENDARY WEAPONS / JURUS ────────────────────
+  Object.freeze({
+    id: 'scythe',
+    name: 'Soul Scythe',
+    short: 'Scythe',
+    skill: 'Soul Reap Hook',
+    specialName: 'Soul Reap Hook',
+    skillType: 'scythe',
+    color: '#22d3ee',
+    accent: '#0e7490',
+    mpCost: 34,
+    energyCost: 34,
+    cd: 5.2,
+    cooldown: 5.2,
+    dmg: 29,
+    kb: 460,
+    knockback: 460,
+    kbY: 240,
+    radius: 86,
+    reach: 195,
+    range: 195,
+    dur: 0.48,
+    hookFling: true,
+    tagline: 'Sabit arwah lengkung yang mengait & melempar musuh ke tepi Ring-Out!',
+    desc: 'Mengayunkan sabit arwah melengkung untuk mengait musuh lalu menarik dan melemparnya keras ke arah tepi Ring-Out!',
+    specialDesc: 'Mengayunkan sabit arwah melengkung untuk mengait musuh lalu menarik dan melemparnya keras ke arah tepi Ring-Out!',
+    price: 0,
+    currency: 'coins',
+    rarity: 'Legendary',
+    starter: true,
+    badge: 'HOOK',
+    icon: '🌙',
+    effect: 'scythe'
+  }),
+  Object.freeze({
+    id: 'boots',
+    name: 'Battle Boots',
+    short: 'Boots',
+    skill: 'Cyclone Kick Rush',
+    specialName: 'Cyclone Kick Rush',
+    skillType: 'boots',
+    color: '#f59e0b',
+    accent: '#38bdf8',
+    mpCost: 32,
+    energyCost: 32,
+    cd: 4.8,
+    cooldown: 4.8,
+    dmg: 32,
+    kb: 440,
+    knockback: 440,
+    kbY: 310,
+    radius: 68,
+    reach: 215,
+    range: 215,
+    dur: 0.52,
+    dashSpeed: 640,
+    multiHits: 4,
+    tagline: 'Kombo 4 tendangan siklon super cepat berakhiran hempasan meteor!',
+    desc: 'Melancarkan kombo 4 tendangan putar secepat kilat sambil menerjang lawan dan diakhiri tendangan meteor meledak!',
+    specialDesc: 'Melancarkan kombo 4 tendangan putar secepat kilat sambil menerjang lawan dan diakhiri tendangan meteor meledak!',
+    price: 0,
+    currency: 'coins',
+    rarity: 'Legendary',
+    starter: true,
+    badge: 'COMBO',
+    icon: '🥾',
+    effect: 'boots'
   })
 ]);
 
-/** Keyed lookup map of all 14 accessories (`ACCESSORIES[id]`). */
+/** Keyed lookup map of all 16 accessories (`ACCESSORIES[id]`). */
 export const ACCESSORIES = Object.freeze(
   Object.fromEntries(ACCESSORY_LIST.map((acc) => [acc.id, acc]))
 );

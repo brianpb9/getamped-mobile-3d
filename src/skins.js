@@ -5,7 +5,7 @@
 // =========================================================================
 
 /**
- * 20 distinct anime & pop-culture-inspired homage skins (ALL UNLOCKED BY DEFAULT).
+ * 24 distinct anime, pop-culture & Valhalla legend skins (ALL UNLOCKED BY DEFAULT).
  * Matches `main.js` / `scene3d.js` palette schema (`id, name, main, sub, trim, skin, hair`)
  * plus rich shop & 3D visual metadata (`headGearOverride, attachment, capeColor, auraColor,
  * chestEmblem, eyeGlow, price, currency, rarity, desc, iconTag, starter, unlocked`).
@@ -451,16 +451,110 @@ export const ANIME_SKINS = [
     collection: 'pop',
     starter: true,
     unlocked: true
+  },
+
+  // ── BRAWLHALLA-INSPIRED VALHALLA LEGENDS (4 NEW SKINS) ──────────────────
+  {
+    id: 'valkyrie',
+    name: 'Sky Valkyrie',
+    main: '#e2e8f0',
+    sub: '#1d4ed8',
+    trim: '#fbbf24',
+    skin: '#fde2c4',
+    hair: '#fef08a',
+    headGearOverride: 'valkyriehelm',
+    attachment: 'valkyriehelm',
+    capeColor: '#1d4ed8',
+    auraColor: '#38bdf8',
+    chestEmblem: { type: 'valkyrie', color: '#fbbf24', accentColor: '#38bdf8' },
+    eyeGlow: '#38bdf8',
+    metallic: true,
+    price: 0,
+    currency: 'coins',
+    rarity: 'Legendary',
+    desc: 'Zirah perak-putih & safir kerajaan, helm bersayap Nordik, trim emas & aura surgawi sian!',
+    iconTag: '🪽',
+    collection: 'valhalla',
+    starter: true,
+    unlocked: true
+  },
+  {
+    id: 'vikingking',
+    name: 'Bear Berserker',
+    main: '#b45309',
+    sub: '#991b1b',
+    trim: '#f59e0b',
+    skin: '#f5cfa8',
+    hair: '#451a03',
+    headGearOverride: 'vikinghorns',
+    attachment: 'vikinghorns',
+    capeColor: '#7f1d1d',
+    auraColor: '#f59e0b',
+    chestEmblem: { type: 'rune', color: '#f59e0b', accentColor: '#7f1d1d' },
+    price: 0,
+    currency: 'coins',
+    rarity: 'Legendary',
+    desc: 'Zirah perang perunggu-besi & merah tua, helm bertanduk melengkung, kerah bulu & aura rune amber!',
+    iconTag: '🪓',
+    collection: 'valhalla',
+    starter: true,
+    unlocked: true
+  },
+  {
+    id: 'scythelord',
+    name: 'Spectral Reaper',
+    main: '#1e1b4b',
+    sub: '#0f172a',
+    trim: '#22d3ee',
+    skin: '#0f172a',
+    hair: '#0f172a',
+    headGearOverride: 'reaperhood',
+    attachment: 'reaperhood',
+    capeColor: '#0f172a',
+    auraColor: '#22d3ee',
+    chestEmblem: { type: 'reaper', color: '#22d3ee', accentColor: '#0e7490' },
+    eyeGlow: '#22d3ee',
+    price: 0,
+    currency: 'coins',
+    rarity: 'Legendary',
+    desc: 'Jubah malam indigo bertudung runcing, topeng spektral bermata sian menyala & aura arwah!',
+    iconTag: '🌙',
+    collection: 'valhalla',
+    starter: true,
+    unlocked: true
+  },
+  {
+    id: 'kitsuneblade',
+    name: 'Kitsune Ronin',
+    main: '#dc2626',
+    sub: '#f8fafc',
+    trim: '#fbbf24',
+    skin: '#fde2c4',
+    hair: '#f8fafc',
+    headGearOverride: 'kitsunemask',
+    attachment: 'kitsunemask',
+    capeColor: '#991b1b',
+    auraColor: '#fbbf24',
+    chestEmblem: { type: 'kitsune', color: '#fbbf24', accentColor: '#dc2626' },
+    eyeGlow: '#fbbf24',
+    price: 0,
+    currency: 'coins',
+    rarity: 'Legendary',
+    desc: 'Haori samurai merah-putih berhias emas, topeng rubah roh kitsune di dahi & lingkaran api roh emas!',
+    iconTag: '🦊',
+    collection: 'valhalla',
+    starter: true,
+    unlocked: true
   }
 ];
 
 /**
- * All 20 skin IDs in display order.
+ * All 24 skin IDs in display order.
  */
 export const ALL_SKIN_IDS = Object.freeze(ANIME_SKINS.map((s) => s.id));
 
 /**
- * Returns all unlocked skins (all 20 skins are unlocked by default).
+ * Returns all unlocked skins (all 24 skins are unlocked by default).
  */
 export function getUnlockedSkins() {
   return ANIME_SKINS.filter((s) => s.unlocked !== false);
@@ -1281,7 +1375,477 @@ function buildCyberVisorHeadgear(THREE, headGroup, body, pal, hairMat, toon, glo
 }
 
 /**
- * Builds a flowing shoulder-mounted 3D Hero Cape attached to `body` (e.g., Caped Baldy, Golden Champion, Dark Vigilante, Solar Paragon, Storm Prodigy, Titan Scout).
+ * Builds a winged Nordic silver-white & gold helm with soaring crest + sapphire-gold pauldrons (`valkyriehelm` — Sky Valkyrie).
+ */
+function buildValkyrieHelmHeadgear(THREE, headGroup, body, pal, hairMat, toon, glossy) {
+  const g = new THREE.Group();
+  g.name = 'anime_valkyrie_helm';
+
+  const silverMetal = glossy(pal.main || '#e2e8f0', 0.85, 0.20);
+  const goldTrim = glossy(pal.trim || '#fbbf24', 0.82, 0.22);
+  const sapphireMat = glossy(pal.sub || '#1d4ed8', 0.65, 0.28);
+  const wingFeatherMat = toon('#f8fafc');
+  const celestialGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.32, 1.85, 2.35) });
+
+  // Flowing golden-blonde hair peeking beneath the rear of the Nordic helm
+  for (const sx of [-5.2, 0, 5.2]) {
+    const hairLock = new THREE.Mesh(new THREE.ConeGeometry(2.8, 7.6, 6), hairMat);
+    hairLock.position.set(sx, 0.4, -8.8);
+    hairLock.rotation.set(-2.78, 0, sx * 0.04);
+    hairLock.castShadow = true;
+    g.add(hairLock);
+  }
+
+  // Polished silver-white Nordic helmet dome
+  const helmDome = new THREE.Mesh(
+    new THREE.SphereGeometry(10.6, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    silverMetal
+  );
+  helmDome.position.set(0, 2.0, -0.2);
+  helmDome.castShadow = true;
+  g.add(helmDome);
+
+  // Sculpted golden brow crown band & central nasal guard
+  const browBand = new THREE.Mesh(new THREE.BoxGeometry(19.8, 3.0, 18.8), goldTrim);
+  browBand.position.set(0, 5.2, 0.1);
+  browBand.castShadow = true;
+  g.add(browBand);
+
+  const nasalGuard = new THREE.Mesh(new THREE.BoxGeometry(2.4, 5.8, 1.6), goldTrim);
+  nasalGuard.position.set(0, 2.8, 9.5);
+  g.add(nasalGuard);
+
+  // Glowing cyan celestial forehead gem
+  const browGem = new THREE.Mesh(new THREE.SphereGeometry(1.15, 10, 8), celestialGlow);
+  browGem.position.set(0, 5.4, 9.75);
+  browGem.scale.set(0.85, 1.25, 0.65);
+  g.add(browGem);
+
+  // Central golden Nordic helm ridge & soaring crest plume
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4.4, 17.4), goldTrim);
+  ridge.position.set(0, 11.4, -0.6);
+  ridge.castShadow = true;
+  g.add(ridge);
+
+  const crestPlume = new THREE.Mesh(new THREE.ConeGeometry(3.2, 11.8, 7), sapphireMat);
+  crestPlume.position.set(0, 15.8, -3.6);
+  crestPlume.rotation.x = -0.58;
+  crestPlume.castShadow = true;
+  g.add(crestPlume);
+
+  // Twin majestic swept-back Nordic Valkyrie wings on left & right temples
+  for (const side of [-1, 1]) {
+    const wing = new THREE.Group();
+    wing.position.set(side * 10.2, 6.4, 0.4);
+    wing.rotation.set(0.18, side * -0.34, side * -0.22);
+
+    const clasp = new THREE.Mesh(new THREE.SphereGeometry(1.9, 10, 8), goldTrim);
+    wing.add(clasp);
+
+    // 3 layered sweeping feathers per wing
+    const feathers = [
+      { pos: [side * 4.4, 4.6, -2.6],  rot: [-0.28, 0, side * -0.55], size: [1.6, 11.4, 3.6] },
+      { pos: [side * 5.6, 1.4, -4.6],  rot: [-0.40, 0, side * -0.82], size: [1.5, 9.6, 3.1] },
+      { pos: [side * 4.8, -1.6, -5.8], rot: [-0.52, 0, side * -1.08], size: [1.4, 7.6, 2.6] }
+    ];
+    for (const f of feathers) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(f.size[0], f.size[1], f.size[2]), wingFeatherMat);
+      blade.position.set(f.pos[0], f.pos[1], f.pos[2]);
+      blade.rotation.set(f.rot[0], f.rot[1], f.rot[2]);
+      blade.castShadow = true;
+      wing.add(blade);
+    }
+
+    // Golden wing spine accent + celestial tip glow
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(1.1, 10.8, 1.3), goldTrim);
+    spine.position.set(side * 3.6, 4.4, -1.4);
+    spine.rotation.set(-0.22, 0, side * -0.48);
+    wing.add(spine);
+
+    const tipGlow = new THREE.Mesh(new THREE.ConeGeometry(1.2, 4.2, 6), celestialGlow);
+    tipGlow.position.set(side * 6.8, 8.8, -4.4);
+    tipGlow.rotation.set(-0.32, 0, side * -0.55);
+    wing.add(tipGlow);
+
+    g.add(wing);
+  }
+  headGroup.add(g);
+
+  // Royal sapphire-and-gold chest emblem + shoulder pauldrons on torso
+  if (body) {
+    const armorGroup = new THREE.Group();
+    armorGroup.name = 'anime_valkyrie_armor';
+
+    const breastplate = new THREE.Mesh(new THREE.BoxGeometry(10.6, 6.4, 1.3), goldTrim);
+    breastplate.position.set(0, 3.4, 7.25);
+    armorGroup.add(breastplate);
+
+    const coreGem = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.2, 1.5), celestialGlow);
+    coreGem.rotation.z = Math.PI / 4;
+    coreGem.position.set(0, 3.4, 7.45);
+    armorGroup.add(coreGem);
+
+    for (const side of [-1, 1]) {
+      const pauldron = new THREE.Mesh(new THREE.SphereGeometry(4.4, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), silverMetal);
+      pauldron.position.set(side * 9.8, 7.4, 0);
+      pauldron.rotation.z = side * -0.35;
+      pauldron.castShadow = true;
+      armorGroup.add(pauldron);
+    }
+
+    body.add(armorGroup);
+  }
+  return null;
+}
+
+/**
+ * Builds a forged bronze horned Viking helm with curved ivory horns + thick fur collar (`vikinghorns` — Bear Berserker).
+ */
+function buildVikingHornsHeadgear(THREE, headGroup, body, pal, hairMat, toon, glossy) {
+  const g = new THREE.Group();
+  g.name = 'anime_viking_horns';
+
+  const bronzeMat = glossy(pal.main || '#b45309', 0.78, 0.30);
+  const ironBandMat = glossy('#44403c', 0.72, 0.36);
+  const hornMat = toon('#fef3c7');
+  const hornTipMat = toon('#78350f');
+  const amberRuneGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.35, 0.18) });
+
+  // Heavy bronze-iron Viking helmet dome
+  const helmDome = new THREE.Mesh(
+    new THREE.SphereGeometry(10.8, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    bronzeMat
+  );
+  helmDome.position.set(0, 2.2, -0.2);
+  helmDome.castShadow = true;
+  g.add(helmDome);
+
+  // Riveted iron brow rim & vertical reinforcing helm strips
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(10.9, 11.2, 3.2, 20), ironBandMat);
+  rim.position.set(0, 5.2, -0.1);
+  rim.castShadow = true;
+  g.add(rim);
+
+  const centerStrip = new THREE.Mesh(new THREE.BoxGeometry(2.6, 7.6, 19.8), ironBandMat);
+  centerStrip.position.set(0, 8.8, -0.2);
+  g.add(centerStrip);
+
+  const nosePlate = new THREE.Mesh(new THREE.BoxGeometry(3.0, 5.2, 1.6), bronzeMat);
+  nosePlate.position.set(0, 2.8, 9.6);
+  g.add(nosePlate);
+
+  // Studded iron rivets along the brow band
+  for (const rx of [-6.8, -3.4, 3.4, 6.8]) {
+    const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.62, 8, 6), bronzeMat);
+    rivet.position.set(rx, 5.3, 9.8);
+    g.add(rivet);
+  }
+
+  // Twin curved Nordic Viking horns sweeping outward and upward
+  for (const side of [-1, 1]) {
+    const hornGroup = new THREE.Group();
+    hornGroup.position.set(side * 10.2, 6.4, 0.2);
+
+    // Bronze horn socket ring
+    const socket = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 3.0, 2.2, 12), ironBandMat);
+    socket.rotation.z = side * (Math.PI / 2);
+    hornGroup.add(socket);
+
+    // Lower outward-sweeping ivory horn segment
+    const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.6, 6.4, 12), hornMat);
+    seg1.position.set(side * 3.4, 1.2, 0.5);
+    seg1.rotation.z = side * -1.20;
+    seg1.rotation.y = side * 0.16;
+    seg1.castShadow = true;
+    hornGroup.add(seg1);
+
+    // Mid upward-curving horn segment
+    const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.1, 6.0, 12), hornMat);
+    seg2.position.set(side * 7.4, 5.2, 1.2);
+    seg2.rotation.z = side * -0.52;
+    seg2.rotation.x = 0.15;
+    seg2.castShadow = true;
+    hornGroup.add(seg2);
+
+    // Tapered dark-tipped curved horn apex
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(1.4, 5.8, 10), hornTipMat);
+    tip.position.set(side * 8.6, 10.2, 1.8);
+    tip.rotation.z = side * 0.12;
+    tip.rotation.x = 0.22;
+    tip.castShadow = true;
+    hornGroup.add(tip);
+
+    g.add(hornGroup);
+  }
+
+  // Wild berserker beard/braid sideburns framing jaw
+  for (const side of [-1, 1]) {
+    const tuft = new THREE.Mesh(new THREE.ConeGeometry(2.4, 6.4, 6), hairMat);
+    tuft.position.set(side * 8.6, -1.6, 4.2);
+    tuft.rotation.set(0.15, 0, side * -2.92);
+    g.add(tuft);
+  }
+  headGroup.add(g);
+
+  // Thick Nordic bear-fur shoulder collar + glowing amber war-rune chest badge on torso
+  if (body) {
+    const furGroup = new THREE.Group();
+    furGroup.name = 'anime_viking_fur_collar';
+
+    const furDark = toon('#57331a');
+    const furLight = toon('#92623a');
+    const tuftCount = 12;
+    for (let i = 0; i < tuftCount; i++) {
+      const ang = (i / tuftCount) * Math.PI * 2;
+      const tuft = new THREE.Mesh(
+        new THREE.SphereGeometry(i % 2 === 0 ? 3.5 : 3.0, 10, 8),
+        i % 2 === 0 ? furDark : furLight
+      );
+      tuft.position.set(Math.cos(ang) * 9.8, 9.2 + (i % 2) * 0.6, Math.sin(ang) * 7.6);
+      tuft.scale.set(1.15, 0.92, 1.05);
+      tuft.castShadow = true;
+      furGroup.add(tuft);
+    }
+
+    // Glowing amber berserker rune sigil on chest plate
+    const runePlate = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 0.9, 6), ironBandMat);
+    runePlate.rotation.x = Math.PI / 2;
+    runePlate.position.set(0, 3.0, 7.35);
+    furGroup.add(runePlate);
+
+    const runeBar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 4.6, 1.15), amberRuneGlow);
+    runeBar.position.set(0, 3.0, 7.5);
+    furGroup.add(runeBar);
+
+    const runeCross = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.0, 1.15), amberRuneGlow);
+    runeCross.rotation.z = 0.55;
+    runeCross.position.set(0, 3.3, 7.5);
+    furGroup.add(runeCross);
+
+    body.add(furGroup);
+  }
+  return null;
+}
+
+/**
+ * Builds an angled midnight-indigo phantom hood + shadowed faceplate + glowing cyan spectral mask eyes (`reaperhood` — Spectral Reaper).
+ */
+function buildReaperHoodHeadgear(THREE, headGroup, body, pal, toon, glossy) {
+  const g = new THREE.Group();
+  g.name = 'anime_reaper_hood';
+
+  const hoodMat = toon(pal.main || '#1e1b4b');
+  const shadowMat = toon('#020617');
+  const trimMat = glossy(pal.trim || '#22d3ee', 0.65, 0.25);
+  const spectralCyan = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.22, 2.05, 2.4) });
+
+  // Deep shadowy inner mask faceplate concealing face beneath the hood
+  const shadowFace = new THREE.Mesh(new THREE.BoxGeometry(16.4, 14.2, 2.0), shadowMat);
+  shadowFace.position.set(0, 0.6, 8.3);
+  g.add(shadowFace);
+
+  // Overhanging angled phantom cowl hood framing top, sides & back
+  const hoodBack = new THREE.Mesh(new THREE.BoxGeometry(20.6, 17.6, 13.8), hoodMat);
+  hoodBack.position.set(0, 2.2, -3.2);
+  hoodBack.castShadow = true;
+  g.add(hoodBack);
+
+  const hoodTop = new THREE.Mesh(new THREE.BoxGeometry(21.2, 4.8, 21.4), hoodMat);
+  hoodTop.position.set(0, 9.6, 0.6);
+  hoodTop.rotation.x = 0.14;
+  hoodTop.castShadow = true;
+  g.add(hoodTop);
+
+  // Angled overhanging hood side cowls
+  for (const side of [-1, 1]) {
+    const cowlSide = new THREE.Mesh(new THREE.BoxGeometry(3.4, 16.4, 18.8), hoodMat);
+    cowlSide.position.set(side * 9.4, 1.4, 1.0);
+    cowlSide.rotation.z = side * 0.08;
+    cowlSide.castShadow = true;
+    g.add(cowlSide);
+  }
+
+  // Swept-back pointed reaper hood peak
+  const hoodPeak = new THREE.Mesh(new THREE.ConeGeometry(8.8, 15.6, 6), hoodMat);
+  hoodPeak.position.set(0, 10.6, -10.8);
+  hoodPeak.rotation.x = -1.18;
+  hoodPeak.castShadow = true;
+  g.add(hoodPeak);
+
+  // Spectral cyan glowing hood-edge trim bar
+  const browTrim = new THREE.Mesh(new THREE.BoxGeometry(19.6, 1.0, 1.2), trimMat);
+  browTrim.position.set(0, 7.6, 10.5);
+  g.add(browTrim);
+
+  // Piercing angled glowing cyan spectral mask eyes
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.75, 0.9), spectralCyan);
+    eye.position.set(side * 3.8, 2.1, 9.55);
+    eye.rotation.z = side * -0.24;
+    g.add(eye);
+  }
+
+  // Subtle glowing spectral diamond sigil on mask brow
+  const sigil = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 0.8), spectralCyan);
+  sigil.rotation.z = Math.PI / 4;
+  sigil.position.set(0, 4.9, 9.55);
+  g.add(sigil);
+
+  headGroup.add(g);
+
+  // Spectral dark high-collar shroud & hovering ghostly cyan shoulder wisps on torso
+  if (body) {
+    const shroudGroup = new THREE.Group();
+    shroudGroup.name = 'anime_reaper_shroud';
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(10.0, 10.8, 5.2, 12), hoodMat);
+    collar.position.set(0, 9.0, -0.4);
+    shroudGroup.add(collar);
+
+    for (const side of [-1, 1]) {
+      const wisp = new THREE.Mesh(new THREE.ConeGeometry(1.8, 6.8, 6), spectralCyan);
+      wisp.position.set(side * 11.4, 10.8, -1.6);
+      wisp.rotation.z = side * -0.28;
+      shroudGroup.add(wisp);
+    }
+
+    body.add(shroudGroup);
+  }
+  return null;
+}
+
+/**
+ * Builds snow-white ronin hair + ornate white-red Kitsune spirit fox mask tilted on forehead + golden spirit wisp halo (`kitsunemask` — Kitsune Ronin).
+ */
+function buildKitsuneMaskHeadgear(THREE, headGroup, body, pal, hairMat, toon, glossy) {
+  ensureHairTop(THREE, headGroup, hairMat, 5.0, 7.2);
+
+  const g = new THREE.Group();
+  g.name = 'anime_kitsune_mask';
+
+  const maskWhite = toon('#f8fafc');
+  const crimsonMark = toon(pal.main || '#dc2626');
+  const goldMat = glossy(pal.trim || '#fbbf24', 0.78, 0.24);
+  const darkSlit = toon('#0f172a');
+  const wispGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.25, 1.68, 0.25) });
+
+  // Swept white-silver ronin side bangs & tied back hair ponytail
+  for (const side of [-1, 1]) {
+    const bang = new THREE.Mesh(new THREE.ConeGeometry(2.1, 6.4, 6), hairMat);
+    bang.position.set(side * 8.4, 2.2, 5.6);
+    bang.rotation.set(0.18, 0, side * -2.86);
+    g.add(bang);
+  }
+  const ponytail = new THREE.Mesh(new THREE.ConeGeometry(3.8, 12.0, 7), hairMat);
+  ponytail.position.set(0, 3.6, -11.4);
+  ponytail.rotation.x = -2.25;
+  ponytail.castShadow = true;
+  g.add(ponytail);
+
+  // Braided crimson-gold forehead mask cord
+  const cord = new THREE.Mesh(new THREE.BoxGeometry(19.4, 1.6, 18.4), crimsonMark);
+  cord.position.set(0, 6.2, -0.2);
+  g.add(cord);
+
+  // Ornate Spirit Fox Mask tilted jauntily on the upper forehead
+  const maskGroup = new THREE.Group();
+  maskGroup.position.set(1.8, 9.6, 7.8);
+  maskGroup.rotation.set(-0.42, 0.16, -0.18);
+
+  // Sculpted white porcelain fox face & tapered snout
+  const maskBase = new THREE.Mesh(new THREE.BoxGeometry(11.6, 9.2, 2.4), maskWhite);
+  maskBase.castShadow = true;
+  maskGroup.add(maskBase);
+
+  const snout = new THREE.Mesh(new THREE.ConeGeometry(3.4, 5.4, 4), maskWhite);
+  snout.position.set(0, -3.6, 1.6);
+  snout.rotation.set(Math.PI * 0.72, Math.PI / 4, 0);
+  maskGroup.add(snout);
+
+  // Crimson forehead crest & twin slanted fox eye-slits + whisker markings
+  const crestMark = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.4, 0.7), crimsonMark);
+  crestMark.rotation.z = Math.PI / 4;
+  crestMark.position.set(0, 2.8, 1.25);
+  maskGroup.add(crestMark);
+
+  for (const side of [-1, 1]) {
+    const eyeSlit = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.0, 0.75), darkSlit);
+    eyeSlit.position.set(side * 2.8, 0.4, 1.25);
+    eyeSlit.rotation.z = side * 0.28;
+    maskGroup.add(eyeSlit);
+
+    const cheekStripe = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.85, 0.7), crimsonMark);
+    cheekStripe.position.set(side * 3.4, -1.6, 1.25);
+    cheekStripe.rotation.z = side * -0.20;
+    maskGroup.add(cheekStripe);
+
+    // Tall pointed Kitsune fox ears with crimson inner ear
+    const earOuter = new THREE.Mesh(new THREE.ConeGeometry(2.7, 7.8, 5), maskWhite);
+    earOuter.position.set(side * 4.2, 7.6, -0.1);
+    earOuter.rotation.z = side * -0.18;
+    earOuter.castShadow = true;
+    maskGroup.add(earOuter);
+
+    const earInner = new THREE.Mesh(new THREE.ConeGeometry(1.5, 5.2, 4), crimsonMark);
+    earInner.position.set(side * 4.2, 7.2, 0.75);
+    earInner.rotation.z = side * -0.18;
+    maskGroup.add(earInner);
+  }
+
+  g.add(maskGroup);
+
+  // Glowing golden Kitsune Spirit Wisp Halo floating behind head
+  const haloGroup = new THREE.Group();
+  haloGroup.position.set(0, 8.2, -9.6);
+  const haloRing = new THREE.Mesh(
+    new THREE.TorusGeometry(11.6, 0.42, 8, 28),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(2.0, 1.48, 0.25),
+      transparent: true,
+      opacity: 0.65
+    })
+  );
+  haloGroup.add(haloRing);
+
+  const wispCount = 5;
+  for (let i = 0; i < wispCount; i++) {
+    const a = (i / wispCount) * Math.PI * 2 + Math.PI / 10;
+    const wx = Math.cos(a) * 11.6;
+    const wy = Math.sin(a) * 11.6;
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(1.55, 10, 8), wispGlow);
+    orb.position.set(wx, wy, 0);
+    haloGroup.add(orb);
+
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(1.3, 4.2, 6), wispGlow);
+    flame.position.set(wx, wy + 2.4, 0);
+    haloGroup.add(flame);
+  }
+  g.add(haloGroup);
+  headGroup.add(g);
+
+  // Crimson-white samurai haori collar & golden obi sash on torso
+  if (body) {
+    const haoriGroup = new THREE.Group();
+    haoriGroup.name = 'anime_kitsune_haori';
+
+    for (const side of [-1, 1]) {
+      const lapel = new THREE.Mesh(new THREE.BoxGeometry(3.2, 13.4, 1.2), maskWhite);
+      lapel.position.set(side * 3.0, 2.2, 7.15);
+      lapel.rotation.z = side * -0.22;
+      haoriGroup.add(lapel);
+    }
+
+    const obi = new THREE.Mesh(new THREE.BoxGeometry(17.8, 3.2, 13.8), goldMat);
+    obi.position.set(0, -5.8, 0);
+    haoriGroup.add(obi);
+
+    body.add(haoriGroup);
+  }
+  return null;
+}
+
+/**
+ * Builds a flowing shoulder-mounted 3D Hero Cape attached to `body` (e.g., Caped Baldy, Golden Champion, Dark Vigilante, Solar Paragon, Storm Prodigy, Titan Scout, Valhalla Legends).
  */
 function buildHeroCape(THREE, body, pal, toon, glossy) {
   if (!body || !pal || !pal.capeColor) return null;
@@ -1322,11 +1886,18 @@ function buildHeroCape(THREE, body, pal, toon, glossy) {
   lowerDrape.castShadow = true;
   capeGroup.add(lowerDrape);
 
-  // Optional decorative trim bar at bottom hem (for royal / storm capes)
+  // Optional decorative trim bar at bottom hem (for royal / storm / valhalla legend capes)
   if (
     pal.trim &&
     pal.trim.toLowerCase() !== pal.capeColor.toLowerCase() &&
-    (pal.id === 'goldking' || pal.id === 'lightningclan')
+    (
+      pal.id === 'goldking' ||
+      pal.id === 'lightningclan' ||
+      pal.id === 'valkyrie' ||
+      pal.id === 'vikingking' ||
+      pal.id === 'scythelord' ||
+      pal.id === 'kitsuneblade'
+    )
   ) {
     const hemTrim = new THREE.Mesh(new THREE.BoxGeometry(21.6, 2.0, 1.3), glossy(pal.trim, 0.5, 0.25));
     hemTrim.position.set(0, -21.8, -6.1);
@@ -1339,7 +1910,7 @@ function buildHeroCape(THREE, body, pal, toon, glossy) {
 }
 
 /**
- * Builds a persistent translucent anime energy aura around `body` (e.g., Turtle Master Gi, Golden Champion, Limitless Sorcerer, Storm Prodigy).
+ * Builds a persistent translucent anime energy aura around `body` (e.g., Turtle Master Gi, Golden Champion, Limitless Sorcerer, Storm Prodigy, Valhalla Legends).
  */
 function buildEnergyAura(THREE, body, auraColor) {
   if (!body || !auraColor) return null;
@@ -1402,9 +1973,10 @@ function buildEnergyAura(THREE, body, auraColor) {
  * Builds the 3D headgear, hair, optional flowing cape, and optional energy aura
  * for a chibi fighter rig in `scene3d.js`.
  *
- * Supports anime & hero overrides (`'shinobi'`, `'strawhat'`, `'superspikes'`, `'bald'`, `'spiky'`,
- * `'reactor'`, `'batcowl'`, `'solarcrest'`, `'weblens'`, `'stormaura'`, `'blindfold'`,
- * `'scoutcloak'`, `'cybervisor'`) as well as all default combat style headgears
+ * Supports anime, hero & Valhalla overrides (`'shinobi'`, `'strawhat'`, `'superspikes'`, `'bald'`,
+ * `'spiky'`, `'reactor'`, `'batcowl'`, `'solarcrest'`, `'weblens'`, `'stormaura'`, `'blindfold'`,
+ * `'scoutcloak'`, `'cybervisor'`, `'valkyriehelm'`, `'vikinghorns'`, `'reaperhood'`,
+ * `'kitsunemask'`) as well as all default combat style headgears
  * (`'headband'`, `'visor'`, `'helmet'`, `'scarf'`).
  *
  * @param {object} THREE - Three.js namespace
@@ -1449,6 +2021,14 @@ export function buildAnimeHeadgear(THREE, headGroup, body, styleHeadGear, pal, h
     ribbon = buildScoutCloakHeadgear(THREE, headGroup, body, safePal, hairMat, toon);
   } else if (effectiveGear === 'cybervisor') {
     ribbon = buildCyberVisorHeadgear(THREE, headGroup, body, safePal, hairMat, toon, glossy);
+  } else if (effectiveGear === 'valkyriehelm') {
+    ribbon = buildValkyrieHelmHeadgear(THREE, headGroup, body, safePal, hairMat, toon, glossy);
+  } else if (effectiveGear === 'vikinghorns') {
+    ribbon = buildVikingHornsHeadgear(THREE, headGroup, body, safePal, hairMat, toon, glossy);
+  } else if (effectiveGear === 'reaperhood') {
+    ribbon = buildReaperHoodHeadgear(THREE, headGroup, body, safePal, toon, glossy);
+  } else if (effectiveGear === 'kitsunemask') {
+    ribbon = buildKitsuneMaskHeadgear(THREE, headGroup, body, safePal, hairMat, toon, glossy);
   } else if (effectiveGear === 'headband') {
     ensureHairTop(THREE, headGroup, hairMat);
     const isSlayer = safePal.id === 'slayer';

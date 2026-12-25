@@ -85,13 +85,15 @@ export const ALL_ACCESSORY_IDS = Object.freeze([
   'bunshin',
   'repulsor',
   'batarang',
-  'heatvision'
+  'heatvision',
+  'scythe',
+  'boots'
 ]);
 
 const CLASSIC_SKIN_IDS = new Set(['crimson', 'cobalt', 'emerald', 'amber']);
 
 // =========================================================================
-// EXCLUSIVE SHOWCASE PALETTES (All 16 Anime & Pop-Culture Skins — Unlocked!)
+// EXCLUSIVE SHOWCASE PALETTES (All 20 Anime, Hero & Valhalla Skins — Unlocked!)
 // =========================================================================
 export const EXTRA_PALETTES = ANIME_SKINS.filter((s) => !CLASSIC_SKIN_IDS.has(s.id));
 
@@ -284,8 +286,8 @@ export const ALL_TITLE_IDS = Object.freeze([
 // =========================================================================
 export const SHOP_CATEGORIES = [
   { id: 'featured',    label: 'Featured',    icon: '' },
-  { id: 'skins',       label: 'Skins (20)',  icon: '' },
-  { id: 'accessories', label: 'Jurus (14)',  icon: '' },
+  { id: 'skins',       label: 'Skins (24)',  icon: '' },
+  { id: 'accessories', label: 'Jurus (16)',  icon: '' },
   { id: 'trails',      label: 'Slash VFX',   icon: '' },
   { id: 'koEffects',   label: 'KO Effects',  icon: '' },
   { id: 'emotes',      label: 'Emotes',      icon: '' },
@@ -294,6 +296,7 @@ export const SHOP_CATEGORIES = [
 ];
 
 const FEATURED_SKIN_IDS = new Set([
+  'valkyrie', 'vikingking', 'scythelord', 'kitsuneblade',
   'ironmech', 'nightbat', 'solarknight', 'cursedeyes',
   'lightningclan', 'shinobi', 'pirate', 'saiyan', 'onepunch', 'goldking'
 ]);
@@ -319,6 +322,48 @@ const SHOP_SKINS = ANIME_SKINS.map((s) => ({
 }));
 
 const SHOP_ACCESSORIES = [
+  // ── 2 NEW BRAWLHALLA-INSPIRED LEGENDARY WEAPONS (Unlocked!) ────────────
+  {
+    id: 'acc_scythe',
+    kind: 'accessory',
+    grantKind: 'accessory',
+    grantId: 'scythe',
+    targetId: 'scythe',
+    category: 'accessories',
+    featured: true,
+    name: 'Soul Scythe',
+    desc: 'Jurus Soul Reap Hook: sabit arwah melengkung yang mengait & melempar musuh ke tepi Ring-Out!',
+    rarity: 'Legendary',
+    currency: 'coins',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
+    icon: '🌙',
+    previewColor: '#22d3ee',
+    preview: { color: '#22d3ee', accent: '#0e7490', icon: '🌙' }
+  },
+  {
+    id: 'acc_boots',
+    kind: 'accessory',
+    grantKind: 'accessory',
+    grantId: 'boots',
+    targetId: 'boots',
+    category: 'accessories',
+    featured: true,
+    name: 'Battle Boots',
+    desc: 'Jurus Cyclone Kick Rush: kombo 4 tendangan putar secepat kilat berakhiran hempasan meteor!',
+    rarity: 'Legendary',
+    currency: 'coins',
+    price: 0,
+    badge: 'FREE BETA',
+    statusLabel: 'UNLOCKED / FREE BETA',
+    unlockedByDefault: true,
+    icon: '🥾',
+    previewColor: '#f59e0b',
+    preview: { color: '#f59e0b', accent: '#38bdf8', icon: '🥾' }
+  },
+
   // ── 6 NEW POP-CULTURE & SHINOBI JURUS ACCESSORIES (Unlocked!) ──────────
   {
     id: 'acc_chidori',
@@ -762,7 +807,7 @@ const SHOP_BUNDLES = [
     category: 'bundles',
     featured: true,
     name: 'All-Access Free Beta Pack',
-    desc: 'Semua 20 Skin + 14 Jurus + Trails + KO Effects + Emotes sudah UNLOCKED GRATIS!',
+    desc: 'Semua 24 Skin + 16 Jurus + Trails + KO Effects + Emotes sudah UNLOCKED GRATIS!',
     rarity: 'Legendary',
     currency: 'coins',
     price: 0,
@@ -1246,7 +1291,7 @@ function normalizeProfile(raw) {
   const xp = Math.max(0, Math.floor(Number(raw.xp) || 0));
   const levelInfo = getLevelInfo(xp);
 
-  // Merge ALL unlocked skins (20), accessories (14), trails (5), KO effects (6), emotes (6), titles (4)
+  // Merge ALL unlocked skins (24), accessories (16), trails (5), KO effects (6), emotes (6), titles (4)
   // into both new and previously saved localStorage profiles!
   const owned = {
     styles: uniqueArray(rawOwned.styles, def.owned.styles),
@@ -1326,8 +1371,12 @@ function normalizeProfile(raw) {
 
 function needsUnlockMigration(parsed, profile) {
   if (!parsed || !parsed.owned || !parsed.settings || !parsed.equipped) return true;
-  if ((parsed.owned.palettes || []).length < profile.owned.palettes.length) return true;
-  if ((parsed.owned.accessories || []).length < profile.owned.accessories.length) return true;
+  const parsedPalettes = Array.isArray(parsed.owned.palettes) ? parsed.owned.palettes : [];
+  const parsedAccessories = Array.isArray(parsed.owned.accessories) ? parsed.owned.accessories : [];
+  if (parsedPalettes.length < profile.owned.palettes.length) return true;
+  if (parsedAccessories.length < profile.owned.accessories.length) return true;
+  if (!ALL_SKIN_IDS.every((id) => parsedPalettes.includes(id))) return true;
+  if (!ALL_ACCESSORY_IDS.every((id) => parsedAccessories.includes(id))) return true;
   if ((parsed.owned.trails || []).length < profile.owned.trails.length) return true;
   if ((parsed.owned.koEffects || []).length < profile.owned.koEffects.length) return true;
   if ((parsed.owned.emotes || []).length < profile.owned.emotes.length) return true;

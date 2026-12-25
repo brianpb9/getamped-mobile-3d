@@ -35,6 +35,10 @@ export const SKIN_ART_URLS = Object.freeze({
   cursedeyes: '/art/skins/cursedeyes.webp',
   surveyblade: '/art/skins/surveyblade.webp',
   cyberpunk: '/art/skins/cyberpunk.webp',
+  valkyrie: '/art/skins/valkyrie.webp',
+  vikingking: '/art/skins/vikingking.webp',
+  scythelord: '/art/skins/scythelord.webp',
+  kitsuneblade: '/art/skins/kitsuneblade.webp',
 });
 
 export const SKILL_ICON_URLS = Object.freeze({
@@ -52,6 +56,8 @@ export const SKILL_ICON_URLS = Object.freeze({
   repulsor: '/art/icons/skill_repulsor.webp',
   batarang: '/art/icons/skill_batarang.webp',
   heatvision: '/art/icons/skill_heatvision.webp',
+  scythe: '/art/icons/skill_scythe.webp',
+  boots: '/art/icons/skill_boots.webp',
 });
 
 export const ARENA_ART_URLS = Object.freeze({
@@ -97,6 +103,8 @@ export const COMBAT_ICONS = Object.freeze({
   skill_repulsor: COMBAT_ART('skill_repulsor'),
   skill_batarang: COMBAT_ART('skill_batarang'),
   skill_heatvision: COMBAT_ART('skill_heatvision'),
+  skill_scythe: COMBAT_ART('skill_scythe'),
+  skill_boots: COMBAT_ART('skill_boots'),
 });
 
 /**
@@ -435,6 +443,10 @@ const SKILL_ICON_MAP = Object.freeze({
   skill_batarang: COMBAT_ICONS.skill_batarang,
   heatvision: COMBAT_ICONS.skill_heatvision,
   skill_heatvision: COMBAT_ICONS.skill_heatvision,
+  scythe: COMBAT_ICONS.skill_scythe,
+  skill_scythe: COMBAT_ICONS.skill_scythe,
+  boots: COMBAT_ICONS.skill_boots,
+  skill_boots: COMBAT_ICONS.skill_boots,
 });
 
 /**
@@ -471,8 +483,8 @@ export function getPunchIconSvg(state = {}) {
 
 /**
  * Convenience helper returning the painted skill icon markup for an accessory ID.
- * Handles all 14 accessories: blaze, katana, cannon, wings, frost, giant, shadow, dragon,
- * chidori, rasengan, bunshin, repulsor, batarang, heatvision.
+ * Handles all 16 accessories: blaze, katana, cannon, wings, frost, giant, shadow, dragon,
+ * chidori, rasengan, bunshin, repulsor, batarang, heatvision, scythe, boots.
  *
  * @param {string} accessoryId
  * @returns {string}
@@ -509,7 +521,7 @@ export function getArenaArtUrl(stageId) {
 }
 
 /**
- * Returns the painted WebP hero portrait URL for a fighter skin ID (all 20 skins).
+ * Returns the painted WebP hero portrait URL for a fighter skin ID (all 24 skins).
  *
  * @param {string} skinId
  * @returns {string}

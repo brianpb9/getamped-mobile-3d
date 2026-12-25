@@ -456,13 +456,19 @@ const VALID_STYLES = new Set(['fighter', 'spy', 'esper', 'armor']);
 const VALID_ACCESSORIES = new Set([
   'blaze', 'katana', 'cannon', 'wings', 'frost', 'giant', 'shadow', 'dragon',
   'chidori', 'rasengan', 'bunshin', 'repulsor', 'batarang', 'heatvision',
+  'scythe', 'boots',
 ]);
 const VALID_PALETTES = new Set([
   'crimson', 'cobalt', 'emerald', 'amber',
   'shinobi', 'pirate', 'saiyan', 'onepunch', 'reaper', 'slayer', 'sakura', 'goldking',
   'ironmech', 'nightbat', 'solarknight', 'spiderred', 'lightningclan', 'cursedeyes', 'surveyblade', 'cyberpunk',
+  'valkyrie', 'vikingking', 'scythelord', 'kitsuneblade',
 ]);
 const BOT_ROSTER = [
+  { name: 'BOT Brynn', style: 'fighter', accessory: 'wings', palette: 'valkyrie' },
+  { name: 'BOT Bodvar', style: 'armor', accessory: 'giant', palette: 'vikingking' },
+  { name: 'BOT Mordex', style: 'spy', accessory: 'scythe', palette: 'scythelord' },
+  { name: 'BOT Yumiko', style: 'esper', accessory: 'boots', palette: 'kitsuneblade' },
   { name: 'BOT Stark', style: 'armor', accessory: 'repulsor', palette: 'ironmech' },
   { name: 'BOT Sasuke', style: 'spy', accessory: 'chidori', palette: 'lightningclan' },
   { name: 'BOT Bruce', style: 'spy', accessory: 'batarang', palette: 'nightbat' },
