@@ -35,6 +35,58 @@ const createAudioEngine = () => {
   let unlocked = false;
   let unlockBound = false;
   let visibilityBound = false;
+  let iosSilentAudio = null;
+
+  // Tiny valid 100ms 8kHz mono silent PCM WAV to force iOS Safari into 'playback' audio channel
+  // (so Web Audio stays audible even when the iPhone side Silent Switch is flipped ON!)
+  const SILENT_WAV_DATA_URI = (() => {
+    const numSamples = 800;
+    const dataSize = numSamples * 2;
+    const buf = new Uint8Array(44 + dataSize);
+    const view = new DataView(buf.buffer);
+    const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) buf[off + i] = s.charCodeAt(i); };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, 8000, true);
+    view.setUint32(28, 16000, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataSize, true);
+    let bin = '';
+    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+    try {
+      return 'data:audio/wav;base64,' + (typeof btoa === 'function' ? btoa(bin) : Buffer.from(buf).toString('base64'));
+    } catch (_) {
+      return '';
+    }
+  })();
+
+  function enableIosPlaybackChannel() {
+    if (typeof navigator !== 'undefined' && navigator.audioSession) {
+      try { navigator.audioSession.type = 'playback'; } catch (_) {}
+    }
+    if (typeof Audio === 'undefined' || !SILENT_WAV_DATA_URI) return;
+    try {
+      if (!iosSilentAudio) {
+        iosSilentAudio = new Audio(SILENT_WAV_DATA_URI);
+        iosSilentAudio.loop = true;
+        iosSilentAudio.playsInline = true;
+        iosSilentAudio.setAttribute('playsinline', '');
+        iosSilentAudio.setAttribute('webkit-playsinline', '');
+        iosSilentAudio.volume = 0.01;
+      }
+      if (iosSilentAudio.paused) {
+        const p = iosSilentAudio.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    } catch (_) {}
+  }
 
   // BGM Scheduler state
   let bgmTimer = null;
@@ -66,23 +118,23 @@ const createAudioEngine = () => {
   function buildGraph(ac) {
     // Master arcade cabinet output stage: glue compressor -> master gain -> speakers
     masterComp = ac.createDynamicsCompressor();
-    masterComp.threshold.value = -10;
+    masterComp.threshold.value = -14;
     masterComp.knee.value = 14;
-    masterComp.ratio.value = 6.5;
+    masterComp.ratio.value = 6.0;
     masterComp.attack.value = 0.002;
-    masterComp.release.value = 0.14;
+    masterComp.release.value = 0.12;
 
     masterGain = ac.createGain();
-    masterGain.gain.value = 0.94;
+    masterGain.gain.value = 1.18;
 
     masterComp.connect(masterGain);
     masterGain.connect(ac.destination);
 
     // Punchy fast transient compressor for combat SFX so layered hits & explosions slam cleanly
     sfxComp = ac.createDynamicsCompressor();
-    sfxComp.threshold.value = -14;
+    sfxComp.threshold.value = -16;
     sfxComp.knee.value = 16;
-    sfxComp.ratio.value = 5.5;
+    sfxComp.ratio.value = 5.0;
     sfxComp.attack.value = 0.002;
     sfxComp.release.value = 0.11;
 
@@ -97,8 +149,8 @@ const createAudioEngine = () => {
 
     bgmWarmth = ac.createBiquadFilter();
     bgmWarmth.type = 'lowshelf';
-    bgmWarmth.frequency.value = 140;
-    bgmWarmth.gain.value = 2.2;
+    bgmWarmth.frequency.value = 180;
+    bgmWarmth.gain.value = 3.0;
 
     bgmDuckGain = ac.createGain();
     bgmDuckGain.gain.value = 1.0;
@@ -131,36 +183,54 @@ const createAudioEngine = () => {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       try {
-        ctx = new AC();
+        ctx = new AC({ latencyHint: 'interactive' });
+      } catch (_) {
+        try { ctx = new AC(); } catch (__) { return null; }
+      }
+      try {
         buildGraph(ctx);
       } catch (_) {
         return null;
       }
     }
-    if (ctx && ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+    if (ctx && ctx.state !== 'running') {
+      try {
+        const p = ctx.resume();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (_) {}
     }
     return ctx;
   }
 
+  function onContextRunning() {
+    if (!ctx || ctx.state !== 'running') return;
+    if (sfxBus) sfxBus.gain.setValueAtTime(sfxEnabled ? sfxVolume : 0.0, ctx.currentTime);
+    if (bgmBus) bgmBus.gain.setValueAtTime(bgmEnabled ? bgmVolume : 0.0, ctx.currentTime);
+    if (bgmEnabled && isLoopingMode(currentBgmMode) && !bgmTimer) {
+      startBgmLoop(currentBgmMode);
+    }
+  }
+
   function unlock() {
+    enableIosPlaybackChannel();
     const c = ensureContext();
     if (!c) return false;
     try {
-      if (c.state === 'suspended') {
-        c.resume().catch(() => {});
-      }
-      // iOS Safari hardware mute/unlock workaround: trigger a 1-sample silent buffer inside gesture
-      if (!unlocked) {
-        const silent = c.createBuffer(1, 1, 22050);
-        const src = c.createBufferSource();
-        src.buffer = silent;
-        src.connect(c.destination);
-        src.start(0);
-        unlocked = true;
-      }
-      if (bgmEnabled && isLoopingMode(currentBgmMode) && !bgmTimer) {
-        startBgmLoop(currentBgmMode);
+      // Trigger a 1-sample silent buffer synchronously inside gesture to wake iOS WebAudio hardware
+      const silent = c.createBuffer(1, 1, 22050);
+      const src = c.createBufferSource();
+      src.buffer = silent;
+      src.connect(c.destination);
+      src.start(0);
+      unlocked = true;
+
+      if (c.state !== 'running') {
+        const p = c.resume();
+        if (p && typeof p.then === 'function') {
+          p.then(() => onContextRunning()).catch(() => {});
+        }
+      } else {
+        onContextRunning();
       }
     } catch (_) {}
     return true;
@@ -170,18 +240,19 @@ const createAudioEngine = () => {
     if (unlockBound || typeof window === 'undefined') return;
     unlockBound = true;
     const onGesture = () => {
-      unlock();
-      if (ctx && ctx.state === 'running' && unlocked) {
-        window.removeEventListener('pointerdown', onGesture, true);
-        window.removeEventListener('touchstart', onGesture, true);
-        window.removeEventListener('keydown', onGesture, true);
-        window.removeEventListener('mousedown', onGesture, true);
+      if (!ctx || ctx.state !== 'running' || !unlocked || (iosSilentAudio && iosSilentAudio.paused)) {
+        unlock();
+      } else if (bgmEnabled && isLoopingMode(currentBgmMode) && !bgmTimer) {
+        startBgmLoop(currentBgmMode);
       }
     };
+    // Keep listeners active across touchend + click + pointerdown + touchstart so iOS Safari
+    // ALWAYS recovers from suspended/interrupted states after lock-screen or app-switching!
     window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
     window.addEventListener('touchstart', onGesture, { capture: true, passive: true });
+    window.addEventListener('touchend', onGesture, { capture: true, passive: true });
+    window.addEventListener('click', onGesture, { capture: true, passive: true });
     window.addEventListener('keydown', onGesture, { capture: true, passive: true });
-    window.addEventListener('mousedown', onGesture, { capture: true, passive: true });
 
     if (!visibilityBound && typeof document !== 'undefined') {
       visibilityBound = true;
@@ -189,11 +260,16 @@ const createAudioEngine = () => {
         if (!ctx) return;
         if (document.hidden) {
           stopBgmScheduler(false);
+          if (iosSilentAudio && !iosSilentAudio.paused) {
+            try { iosSilentAudio.pause(); } catch (_) {}
+          }
           if (ctx.state === 'running') ctx.suspend().catch(() => {});
         } else {
-          if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-          if (bgmEnabled && isLoopingMode(currentBgmMode)) {
-            startBgmLoop(currentBgmMode);
+          enableIosPlaybackChannel();
+          if (ctx.state !== 'running') {
+            ctx.resume().then(() => onContextRunning()).catch(() => {});
+          } else {
+            onContextRunning();
           }
         }
       });
@@ -1083,16 +1159,19 @@ const createAudioEngine = () => {
     unlock,
 
     toggle() {
+      unlock();
       this.sfxEnabled = !sfxEnabled;
       return sfxEnabled;
     },
 
     toggleSfx() {
+      unlock();
       this.sfxEnabled = !sfxEnabled;
       return sfxEnabled;
     },
 
     toggleBgm() {
+      unlock();
       this.bgmEnabled = !bgmEnabled;
       return bgmEnabled;
     },
@@ -1176,7 +1255,10 @@ const createAudioEngine = () => {
       }
 
       // Looping modes ('lobby' | 'battle' | 'climax')
-      if (prev === valid && bgmTimer !== null && bgmEnabled) return;
+      // Do NOT create a pre-gesture suspended AudioContext on page boot (iOS Safari blocks audio if created before touch);
+      // unlock() will immediately start currentBgmMode inside the first touch/click gesture!
+      if (!unlocked && !ctx) return;
+      if (prev === valid && bgmTimer !== null && bgmEnabled && ctx && ctx.state === 'running') return;
       if (bgmEnabled) {
         startBgmLoop(valid);
       } else {
