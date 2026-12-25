@@ -35,7 +35,7 @@ export const COMBAT_ICONS = Object.freeze({
   ),
 
   /** Open grasping hand with pickup sparkle lines (when near an arena item) */
-  grab: COMBAT_SVG(
+  pickup: COMBAT_SVG(
     'tac-ico tac-ico-xl',
     [
       // Pickup sparkles & grab arcs
@@ -47,6 +47,25 @@ export const COMBAT_ICONS = Object.freeze({
       // Palm contour highlight
       '<path d="M9.6 14.4c1.3-.6 3-.6 4.2.2M8.8 17.4c1.5.7 3.2.7 4.6-.1" stroke="#052e16" stroke-opacity="0.42" stroke-width="1.25" stroke-linecap="round"/>',
       '<path d="M11.6 7.4v3.4M14.2 7.2v3.6" stroke="#ffffff" stroke-opacity="0.7" stroke-width="0.95" stroke-linecap="round"/>',
+    ].join('')
+  ),
+
+  /** Stylized two-hand grappling / suplex lock icon for contextual BANTING throw */
+  grab: COMBAT_SVG(
+    'tac-ico tac-ico-lg',
+    [
+      // Dynamic overhead suplex throw arc & kinetic arrowhead
+      '<path d="M4.6 8.2C7.4 3.4 14.8 2.6 18.8 6.4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>',
+      '<path d="M16.2 6.8l3.2.2-.4-3.2" stroke="#fde047" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<path d="M19.4 17.6c-2.6 3.2-7.8 4-11.8 2.2" stroke="#fbbf24" stroke-opacity="0.72" stroke-width="1.45" stroke-linecap="round" stroke-dasharray="2.4 2.2"/>',
+      // Left armored grappling gauntlet locking inward
+      '<path d="M2.6 12.2l4.2-3.2c1.1-.8 2.6-.7 3.5.3l2 2.1c.7.7.6 1.9-.2 2.5l-1.9 1.4-2.6-2.1-2.4 2.2a1.6 1.6 0 0 1-2.6-1.2v-2z" fill="#fbbf24" stroke="#ffffff" stroke-width="1.15" stroke-linejoin="round"/>',
+      // Right armored grappling gauntlet locking counter-grip
+      '<path d="M21.4 12.6l-4.2 3.2c-1.1.8-2.6.7-3.5-.3l-2-2.1c-.7-.7-.6-1.9.2-2.5l1.9-1.4 2.6 2.1 2.4-2.2a1.6 1.6 0 0 1 2.6 1.2v2z" fill="#f59e0b" stroke="#ffffff" stroke-width="1.15" stroke-linejoin="round"/>',
+      // Interlocked finger tension ridges
+      '<path d="M10.1 10.8l1.6 1.7M12.2 12.1l1.7 1.6" stroke="#451a03" stroke-width="1.25" stroke-linecap="round"/>',
+      // Central white-hot grapple lock burst spark
+      '<path d="M12 9.4l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8.8-1.9z" fill="#ffffff"/>',
     ].join('')
   ),
 
@@ -253,6 +272,89 @@ export const COMBAT_ICONS = Object.freeze({
     ].join('')
   ),
 
+  /** Crystalline glacial ice spikes + frost starburst (Frost accessory) */
+  skill_frost: COMBAT_SVG(
+    'tac-ico tac-ico-lg',
+    [
+      // Glacial frost halo & outer crystal shards
+      '<path d="M12 2.2L15.4 12 12 21.8 8.6 12 12 2.2z" fill="#0891b2" fill-opacity="0.34" stroke="#67e8f9" stroke-width="1.2" stroke-linejoin="round"/>',
+      // Twin flanking glacial ice spikes erupting diagonally
+      '<path d="M3.2 17.8l4.4-9.8 2.9 4.2-2.6 7.1-4.7-1.5z" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1.05" stroke-linejoin="round"/>',
+      '<path d="M20.8 17.8l-4.4-9.8-2.9 4.2 2.6 7.1 4.7-1.5z" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1.05" stroke-linejoin="round"/>',
+      // Primary razor central glacial icicle spire
+      '<path d="M12 2.4l3.5 9.2L12 21.4l-3.5-9.8L12 2.4z" fill="#67e8f9" stroke="#ffffff" stroke-width="1.25" stroke-linejoin="round"/>',
+      '<path d="M12 2.8v18.2" stroke="#ffffff" stroke-opacity="0.72" stroke-width="1.15" stroke-linecap="round"/>',
+      // Crisp 6-point frost starburst crest across center
+      '<path d="M4.2 12h15.6M6.8 6.8l10.4 10.4M17.2 6.8L6.8 17.2" stroke="#ffffff" stroke-width="1.35" stroke-linecap="round"/>',
+      '<path d="M12 8.7l1.3 2 2 1.3-2 1.3-1.3 2-1.3-2-2-1.3 2-1.3 1.3-2z" fill="#ffffff"/>',
+      // Floating frost micro-crystals
+      '<circle cx="4.8" cy="5.8" r="1.05" fill="#e0f2fe"/>',
+      '<circle cx="19.2" cy="5.8" r="1.05" fill="#e0f2fe"/>',
+    ].join('')
+  ),
+
+  /** Colossal seismic titan fist shattering earth (Giant accessory) */
+  skill_giant: COMBAT_SVG(
+    'tac-ico tac-ico-lg',
+    [
+      // Downward seismic slam motion streaks
+      '<path d="M4.2 3.4v4.4M19.8 3.4v4.4" stroke="#fde047" stroke-width="1.6" stroke-linecap="round"/>',
+      // Shattered earth shockwave fissures & flying rock slabs
+      '<path d="M2.2 19.6l4.4-2.8 2.4 2 3-2.6 3 2.6 2.4-2 4.4 2.8" stroke="#fde047" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<path d="M3.6 15.2l2.1-1.9 1.3 2.3-3.4-.4zM20.4 15.2l-2.1-1.9-1.3 2.3 3.4-.4z" fill="#f59e0b" stroke="#fef08a" stroke-width="0.9" stroke-linejoin="round"/>',
+      // Colossal armored titan gauntlet slamming downward
+      '<path d="M6.4 5.4c0-1.3 1-2.2 2.3-2.2h6.6c1.3 0 2.3.9 2.3 2.2v6.2c0 2.7-1.9 4.8-4.7 5.2h-1.8c-2.8-.4-4.7-2.5-4.7-5.2V5.4z" fill="#f59e0b" stroke="#fde047" stroke-width="1.35" stroke-linejoin="round"/>',
+      // Heavy titan wrist armor plate & knuckle segments
+      '<rect x="7.8" y="3.2" width="8.4" height="2.9" rx="1" fill="#b45309" stroke="#fde047" stroke-width="0.95"/>',
+      '<path d="M9.4 11.4v5.1M12 11.2v5.4M14.6 11.4v5.1" stroke="#451a03" stroke-width="1.45" stroke-linecap="round"/>',
+      '<path d="M7.2 11.2h9.6" stroke="#fef08a" stroke-width="1.35" stroke-linecap="round"/>',
+      // White-hot ground impact epicenter glint
+      '<path d="M12 16.4l1.1 2.2 2.3.6-2.3.7L12 22l-1.1-2.1-2.3-.7 2.3-.6 1.1-2.2z" fill="#ffffff"/>',
+    ].join('')
+  ),
+
+  /** Twin crossed shadow kunai + violet teleport crescent (Shadow accessory) */
+  skill_shadow: COMBAT_SVG(
+    'tac-ico tac-ico-lg',
+    [
+      // Violet shadow-step teleportation crescent portal
+      '<path d="M17.8 4.4A8.8 8.8 0 1 0 19.4 17.6a6.8 6.8 0 1 1-1.6-13.2z" fill="#7c3aed" fill-opacity="0.58" stroke="#a78bfa" stroke-width="1.25" stroke-linejoin="round"/>',
+      '<path d="M4.2 8.8A8.6 8.6 0 0 1 11.2 3.2" stroke="#e0e7ff" stroke-width="1.45" stroke-linecap="round"/>',
+      // First diagonal shadow kunai (bottom-left ring to top-right razor tip)
+      '<path d="M9.4 11.8L19.8 3.6l-2.6 10.8-5.2 2.4-2.6-5z" fill="#a78bfa" stroke="#e0e7ff" stroke-width="1.15" stroke-linejoin="round"/>',
+      '<path d="M19.2 4.2L10.8 13.2" stroke="#ffffff" stroke-width="1.15" stroke-linecap="round"/>',
+      '<path d="M6.4 17.6l3.2-3.2" stroke="#4c1d95" stroke-width="2.3" stroke-linecap="round"/>',
+      '<circle cx="4.8" cy="19.2" r="1.9" stroke="#e0e7ff" stroke-width="1.45"/>',
+      // Second crossed shadow kunai (bottom-right ring to top-left razor tip)
+      '<path d="M14.6 11.8L4.2 3.6l2.6 10.8 5.2 2.4 2.6-5z" fill="#6d28d9" stroke="#e0e7ff" stroke-width="1.15" stroke-linejoin="round"/>',
+      '<path d="M4.8 4.2l8.4 9" stroke="#e0e7ff" stroke-width="1.1" stroke-linecap="round"/>',
+      '<path d="M17.6 17.6l-3.2-3.2" stroke="#4c1d95" stroke-width="2.3" stroke-linecap="round"/>',
+      '<circle cx="19.2" cy="19.2" r="1.9" stroke="#e0e7ff" stroke-width="1.45"/>',
+      // Spectral blink flash at blade intersection
+      '<path d="M12 9.2l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z" fill="#ffffff"/>',
+    ].join('')
+  ),
+
+  /** Blazing golden-cyan Dragon Spirit energy beam crest (Dragon accessory) */
+  skill_dragon: COMBAT_SVG(
+    'tac-ico tac-ico-lg',
+    [
+      // Twin sweeping golden dragon horns & energy mane wings
+      '<path d="M3.2 6.8C5.4 3.4 9.2 2.6 12 4.6c2.8-2 6.6-1.2 8.8 2.2-1.8 1.6-3.7 2.5-5.6 2.8l-3.2-1.9-3.2 1.9C6.9 9.3 5 8.4 3.2 6.8z" fill="#facc15" stroke="#fef08a" stroke-width="1.1" stroke-linejoin="round"/>',
+      // Radiant cyan spirit aura arcs flaring outward
+      '<path d="M2.6 12.2c2.2-1.4 4.5-1.6 6.8-.6M21.4 12.2c-2.2-1.4-4.5-1.6-6.8-.6" stroke="#38bdf8" stroke-width="1.9" stroke-linecap="round"/>',
+      // Stylized fierce golden dragon spirit crest head
+      '<path d="M6.4 10.2L12 6.4l5.6 3.8-1.4 5.4-4.2 3.2-4.2-3.2-1.4-5.4z" fill="#f59e0b" stroke="#facc15" stroke-width="1.25" stroke-linejoin="round"/>',
+      // Fierce glowing cyan dragon eyes
+      '<path d="M8.6 11.4l2.1.9-1.7 1.1-.4-2zM15.4 11.4l-2.1.9 1.7 1.1.4-2z" fill="#ffffff"/>',
+      // Blazing cyan-white Dragon Spirit energy beam core surging downward/forward
+      '<path d="M12 13.4l3.4 4.2L12 22l-3.4-4.4 3.4-4.2z" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1.2" stroke-linejoin="round"/>',
+      '<path d="M12 14.8l1.6 2.6L12 20l-1.6-2.6 1.6-2.6z" fill="#ffffff"/>',
+      // Dragon energy beam shockwave ticks
+      '<path d="M5.4 18.8l2.2-1.4M18.6 18.8l-2.2-1.4" stroke="#facc15" stroke-width="1.5" stroke-linecap="round"/>',
+    ].join('')
+  ),
+
   /** Wild Rift Flash-inspired Dynamic Leaping Hero Silhouette with Golden/Emerald Wind Burst! */
   jump: COMBAT_SVG(
     'tac-ico tac-ico-lg',
@@ -446,6 +548,66 @@ export const UI_ICONS = Object.freeze({
       '<path d="M16.8 14.4c2.6.2 4.6 1.9 4.6 4.6" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>',
     ].join('')
   ),
+
+  /** Precision 8-tooth esports settings gear */
+  settings: UI_SVG(
+    [
+      '<path d="M10.2 2.6h3.6l.6 2.3a7.4 7.4 0 0 1 1.8.8l2-1.2 2.5 2.5-1.2 2c.3.6.6 1.2.8 1.8l2.3.6v3.6l-2.3.6a7.4 7.4 0 0 1-.8 1.8l1.2 2-2.5 2.5-2-1.2a7.4 7.4 0 0 1-1.8.8l-.6 2.3h-3.6l-.6-2.3a7.4 7.4 0 0 1-1.8-.8l-2 1.2-2.5-2.5 1.2-2a7.4 7.4 0 0 1-.8-1.8l-2.3-.6v-3.6l2.3-.6a7.4 7.4 0 0 1 .8-1.8l-1.2-2 2.5-2.5 2 1.2a7.4 7.4 0 0 1 1.8-.8l.6-2.3z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/>',
+      '<circle cx="12" cy="12" r="3.3" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.75"/>',
+    ].join('')
+  ),
+
+  /** Crisp audio speaker with dual kinetic soundwaves */
+  volume: UI_SVG(
+    [
+      '<path d="M11 5.2L6.2 9H3.2a1.2 1.2 0 0 0-1.2 1.2v3.6A1.2 1.2 0 0 0 3.2 15h3l4.8 3.8V5.2z" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>',
+      '<path d="M15.2 8.6a4.8 4.8 0 0 1 0 6.8M18.2 5.8a8.6 8.6 0 0 1 0 12.4" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/>',
+    ].join('')
+  ),
+
+  /** Faceted championship 5-point gold star */
+  star: UI_SVG(
+    [
+      '<path d="M12 2.4l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.3l-5.9 3.2 1.2-6.6-4.8-4.6 6.6-.9L12 2.4z" fill="#fbbf24" stroke="#fef08a" stroke-width="1.3" stroke-linejoin="round"/>',
+      '<path d="M12 5.4l1.4 3.2 3.3.5-2.4 2.3.5 3.2-2.8-1.5V5.4z" fill="#fef9c3" fill-opacity="0.55"/>',
+    ].join('')
+  ),
+
+  /** High-voltage AMPED kinetic lightning bolt */
+  bolt: UI_SVG(
+    [
+      '<path d="M13.6 2.2L4.4 13.4h6.3l-1.1 8.4 10-11.8h-6.4l.4-7.8z" fill="#facc15" stroke="#fef08a" stroke-width="1.25" stroke-linejoin="round"/>',
+      '<path d="M12.6 5.6L7.4 12.2h4.2l-.6 5.4" stroke="#ffffff" stroke-opacity="0.72" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"/>',
+    ].join('')
+  ),
+
+  /** Global online matchmaking arena globe */
+  globe: UI_SVG(
+    [
+      '<circle cx="12" cy="12" r="9.2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"/>',
+      '<ellipse cx="12" cy="12" rx="4.4" ry="9.2" stroke="currentColor" stroke-width="1.55"/>',
+      '<path d="M3.2 12h17.6M4.8 7.6h14.4M4.8 16.4h14.4" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/>',
+    ].join('')
+  ),
+
+  /** Blazing combo streak flame emblem */
+  flame: UI_SVG(
+    [
+      '<path d="M12.8 2.2c3.1 2.7 5.6 5.9 5.6 10.1 0 4.2-3 7.7-6.6 8.3-3.6.5-6.4-2.1-6.4-5.7 0-2.6 1.4-4.8 3.2-6.6-.1 1.6.5 2.7 1.5 3.1-.5-3.4.7-6.6 2.7-9.2z" fill="#f97316" stroke="#fde047" stroke-width="1.25" stroke-linejoin="round"/>',
+      '<path d="M12.4 9.2c1.6 1.8 2.3 3.7 1.9 5.7-.3 1.7-1.6 2.9-3.1 2.8-1.4-.1-2.4-1.3-2.1-2.8.2-1.1.9-2 1.8-2.7-.1.8.2 1.3.8 1.5-.1-1.6.1-3.1.7-4.5z" fill="#fde047"/>',
+      '<circle cx="11.6" cy="15.4" r="1.2" fill="#ffffff"/>',
+    ].join('')
+  ),
+
+  /** Sleek esports arcade controller / HUD gamepad */
+  gamepad: UI_SVG(
+    [
+      '<path d="M6.4 7.2h11.2c2.2 0 3.9 1.6 4.2 3.8l.6 4.4c.3 2.1-1.4 3.8-3.4 3.4-1.1-.2-2-.9-2.7-1.9l-1-1.5H8.7l-1 1.5c-.7 1-1.6 1.7-2.7 1.9-2 .4-3.7-1.3-3.4-3.4l.6-4.4c.3-2.2 2-3.8 4.2-3.8z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>',
+      '<path d="M7.6 10.2v3.6M5.8 12h3.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+      '<circle cx="15.4" cy="11.1" r="1.05" fill="currentColor"/>',
+      '<circle cx="17.8" cy="12.9" r="1.05" fill="currentColor"/>',
+    ].join('')
+  ),
 });
 
 const WEAPON_ICON_MAP = Object.freeze({
@@ -470,6 +632,25 @@ const WEAPON_ICON_MAP = Object.freeze({
   bomb: COMBAT_ICONS.bomb,
 });
 
+const SKILL_ICON_MAP = Object.freeze({
+  blaze: COMBAT_ICONS.skill_blaze,
+  skill_blaze: COMBAT_ICONS.skill_blaze,
+  katana: COMBAT_ICONS.skill_katana,
+  skill_katana: COMBAT_ICONS.skill_katana,
+  cannon: COMBAT_ICONS.skill_cannon,
+  skill_cannon: COMBAT_ICONS.skill_cannon,
+  wings: COMBAT_ICONS.skill_wings,
+  skill_wings: COMBAT_ICONS.skill_wings,
+  frost: COMBAT_ICONS.skill_frost,
+  skill_frost: COMBAT_ICONS.skill_frost,
+  giant: COMBAT_ICONS.skill_giant,
+  skill_giant: COMBAT_ICONS.skill_giant,
+  shadow: COMBAT_ICONS.skill_shadow,
+  skill_shadow: COMBAT_ICONS.skill_shadow,
+  dragon: COMBAT_ICONS.skill_dragon,
+  skill_dragon: COMBAT_ICONS.skill_dragon,
+});
+
 /**
  * Returns the exact inline SVG string for the dynamic PUNCH button based on live combat state.
  * Priority: nearby item pickup -> held weapon -> Just Guard counter window -> default martial fist.
@@ -481,7 +662,7 @@ export function getPunchIconSvg(state = {}) {
   const { nearItem = false, weaponType = null, counterReady = false } = state || {};
 
   if (nearItem && !weaponType) {
-    return COMBAT_ICONS.grab;
+    return COMBAT_ICONS.pickup;
   }
 
   if (weaponType) {
@@ -504,11 +685,16 @@ export function getPunchIconSvg(state = {}) {
 
 /**
  * Convenience helper returning the matching skill emblem SVG for an accessory ID.
+ * Handles all 8 accessories: blaze, katana, cannon, wings, frost, giant, shadow, dragon.
  *
  * @param {string} accessoryId
  * @returns {string}
  */
 export function getSkillIconSvg(accessoryId) {
-  const key = `skill_${String(accessoryId || 'blaze').toLowerCase()}`;
+  const raw = String(accessoryId || 'blaze').trim().toLowerCase();
+  if (SKILL_ICON_MAP[raw]) {
+    return SKILL_ICON_MAP[raw];
+  }
+  const key = `skill_${raw}`;
   return COMBAT_ICONS[key] || COMBAT_ICONS.skill_blaze;
 }

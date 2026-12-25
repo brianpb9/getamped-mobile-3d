@@ -12,15 +12,17 @@ export class MultiplayerClient {
    * @param {boolean} [options.autoConnect=true] Automatically connect in browser environments
    * @param {boolean} [options.autoReconnect=true] Automatically reconnect on unexpected close
    * @param {number} [options.reconnectBaseMs=1000] Initial reconnect backoff in ms
-   * @param {number} [options.reconnectMaxMs=8000] Maximum reconnect backoff in ms
-   * @param {number} [options.pingIntervalMs=15000] Keep-alive ping interval in ms
+   * @param {number} [options.reconnectMaxMs=15000] Maximum reconnect backoff in ms
+   * @param {number} [options.pingIntervalMs=5000] Live ping & keep-alive interval in ms
+   * @param {number} [options.maxMissedPongs=2] Missed pong threshold before forcing reconnect
    */
   constructor(options = {}) {
     this.url = options.url || null;
     this.autoReconnect = options.autoReconnect !== undefined ? Boolean(options.autoReconnect) : true;
     this.reconnectBaseMs = options.reconnectBaseMs || 1000;
-    this.reconnectMaxMs = options.reconnectMaxMs || 8000;
-    this.pingIntervalMs = options.pingIntervalMs || 15000;
+    this.reconnectMaxMs = options.reconnectMaxMs || 15000;
+    this.pingIntervalMs = options.pingIntervalMs || 5000;
+    this.maxMissedPongs = options.maxMissedPongs || 2;
 
     /** @type {WebSocket | null} */
     this.ws = null;
@@ -32,19 +34,53 @@ export class MultiplayerClient {
     this.rooms = [];
     /** @type {boolean} */
     this.connected = false;
+    /** @type {boolean} */
+    this.reconnecting = false;
+    /** @type {number} */
+    this.reconnectAttempt = 0;
     /** @type {number} */
     this.pingMs = 0;
+    /** @type {number} */
+    this.lastPongAt = 0;
 
     this._manualClose = false;
     this._reconnectAttempts = 0;
     this._reconnectTimer = null;
     this._pingTimer = null;
+    this._pendingPingAt = 0;
+    this._missedPongs = 0;
     this._queue = [];
     this._connectPromise = null;
     this._connectResolve = null;
 
     /** @type {Map<string, Set<Function>>} */
     this._listeners = new Map();
+
+    // Mobile/browser network recovery: immediately retry when network returns or tab wakes
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      this._onOnline = () => {
+        if (!this._manualClose && this.autoReconnect && !this.connected) {
+          this._reconnectAttempts = 0;
+          this.reconnectAttempt = 0;
+          this._clearReconnectTimer();
+          this.connect();
+        }
+      };
+      this._onVisibilityChange = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+          if (this.connected) {
+            this.ping();
+          } else if (!this._manualClose && this.autoReconnect) {
+            this._clearReconnectTimer();
+            this.connect();
+          }
+        }
+      };
+      window.addEventListener('online', this._onOnline);
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('visibilitychange', this._onVisibilityChange);
+      }
+    }
 
     const shouldAutoConnect = options.autoConnect !== undefined ? Boolean(options.autoConnect) : true;
     if (shouldAutoConnect && typeof window !== 'undefined' && typeof WebSocket !== 'undefined') {
@@ -63,6 +99,14 @@ export class MultiplayerClient {
   get selfPlayer() {
     if (!this.room || !this.playerId || !Array.isArray(this.room.players)) return null;
     return this.room.players.find((p) => p.id === this.playerId) || null;
+  }
+
+  get pingQuality() {
+    if (!this.connected) return 'offline';
+    if (this.pingMs <= 0) return 'good';
+    if (this.pingMs <= 80) return 'good';
+    if (this.pingMs <= 160) return 'fair';
+    return 'poor';
   }
 
   _resolveUrl(customUrl) {
@@ -117,10 +161,21 @@ export class MultiplayerClient {
     ws.addEventListener('open', () => {
       if (this.ws !== ws) return;
       this.connected = true;
+      this.reconnecting = false;
       this._reconnectAttempts = 0;
+      this.reconnectAttempt = 0;
+      this._missedPongs = 0;
+      this._pendingPingAt = 0;
       this._startPing();
       this._flushQueue();
-      this._emit('status', { connected: true, reconnecting: false, playerId: this.playerId });
+      this._emit('status', {
+        connected: true,
+        reconnecting: false,
+        attempt: 0,
+        pingMs: this.pingMs,
+        quality: this.pingQuality,
+        playerId: this.playerId,
+      });
     });
 
     ws.addEventListener('message', (event) => {
@@ -140,23 +195,32 @@ export class MultiplayerClient {
       this.ws = null;
       this.connected = false;
       this.room = null;
+      this.pingMs = 0;
+      this._pendingPingAt = 0;
+      this._missedPongs = 0;
       this._stopPing();
       this._connectPromise = null;
       this._connectResolve = null;
+
+      const willReconnect = !this._manualClose && this.autoReconnect;
+      this.reconnecting = willReconnect;
 
       this._emit('disconnected', {
         code: event?.code ?? 1006,
         reason: event?.reason ?? '',
         wasConnected,
-        reconnecting: !this._manualClose && this.autoReconnect,
+        reconnecting: willReconnect,
       });
       this._emit('status', {
         connected: false,
-        reconnecting: !this._manualClose && this.autoReconnect,
+        reconnecting: willReconnect,
+        attempt: this._reconnectAttempts,
+        pingMs: 0,
+        quality: 'offline',
         playerId: this.playerId,
       });
 
-      if (!this._manualClose && this.autoReconnect) {
+      if (willReconnect) {
         this._scheduleReconnect();
       }
     });
@@ -174,11 +238,15 @@ export class MultiplayerClient {
    */
   disconnect() {
     this._manualClose = true;
+    this.reconnecting = false;
+    this._reconnectAttempts = 0;
+    this.reconnectAttempt = 0;
     this._clearReconnectTimer();
     this._stopPing();
     this._queue.length = 0;
     this.room = null;
     this.connected = false;
+    this.pingMs = 0;
     if (this.ws) {
       try {
         this.ws.close(1000, 'Client disconnect');
@@ -191,18 +259,25 @@ export class MultiplayerClient {
 
   _scheduleReconnect() {
     if (this._reconnectTimer || this._manualClose || !this.autoReconnect) return;
-    const delay = Math.min(
-      this.reconnectMaxMs,
-      Math.round(this.reconnectBaseMs * Math.pow(1.5, this._reconnectAttempts))
-    );
-    const jitter = Math.floor(Math.random() * 250);
+    const expDelay = Math.round(this.reconnectBaseMs * Math.pow(2, this._reconnectAttempts));
+    const delay = Math.min(this.reconnectMaxMs, expDelay);
+    const jitter = Math.floor(Math.random() * 300);
     this._reconnectAttempts += 1;
+    this.reconnectAttempt = this._reconnectAttempts;
+    this.reconnecting = true;
+    const totalDelay = delay + jitter;
+
+    this._emit('reconnecting', {
+      attempt: this._reconnectAttempts,
+      delayMs: totalDelay,
+    });
+
     this._reconnectTimer = setTimeout(() => {
       this._reconnectTimer = null;
       if (!this._manualClose) {
         this.connect();
       }
-    }, delay + jitter);
+    }, totalDelay);
   }
 
   _clearReconnectTimer() {
@@ -212,12 +287,35 @@ export class MultiplayerClient {
     }
   }
 
+  /**
+   * Send a lightweight latency probe immediately to refresh `mp.pingMs`.
+   */
+  ping() {
+    if (!this.ws || this.ws.readyState !== WS_OPEN) return false;
+    const now = Date.now();
+    this._pendingPingAt = now;
+    return this._sendRaw({ type: 'ping', t: now }, false);
+  }
+
   _startPing() {
     this._stopPing();
+    // Immediate probe on connect so `mp.pingMs` populates right away
+    this.ping();
     this._pingTimer = setInterval(() => {
-      if (this.ws && this.ws.readyState === WS_OPEN) {
-        this._sendRaw({ type: 'ping', t: Date.now() }, false);
+      if (!this.ws || this.ws.readyState !== WS_OPEN) return;
+      if (this._pendingPingAt > 0) {
+        this._missedPongs += 1;
+        if (this._missedPongs >= this.maxMissedPongs) {
+          // Force-close silent/zombie mobile socket so auto-reconnect recovers immediately
+          try {
+            this.ws.close(4000, 'Ping timeout');
+          } catch {
+            // ignore
+          }
+          return;
+        }
       }
+      this.ping();
     }, this.pingIntervalMs);
   }
 
@@ -269,6 +367,7 @@ export class MultiplayerClient {
       case 'welcome':
         this.playerId = msg.playerId || null;
         this.connected = true;
+        this.reconnecting = false;
         if (this._connectResolve) {
           const resolve = this._connectResolve;
           this._connectResolve = null;
@@ -278,12 +377,19 @@ export class MultiplayerClient {
         this._emit('connected', { playerId: this.playerId, serverTime: msg.serverTime });
         return;
 
-      case 'pong':
+      case 'pong': {
+        const now = Date.now();
+        this._missedPongs = 0;
+        this._pendingPingAt = 0;
+        this.lastPongAt = now;
         if (typeof msg.t === 'number') {
-          this.pingMs = Math.max(0, Date.now() - msg.t);
+          this.pingMs = Math.max(1, now - msg.t);
         }
-        this._emit('pong', { ...msg, pingMs: this.pingMs });
+        const quality = this.pingQuality;
+        this._emit('pong', { ...msg, pingMs: this.pingMs, quality });
+        this._emit('ping', { pingMs: this.pingMs, quality, serverTime: msg.serverTime || now });
         return;
+      }
 
       case 'rooms_list':
         this.rooms = Array.isArray(msg.rooms) ? msg.rooms : [];

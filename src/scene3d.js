@@ -88,10 +88,59 @@ export class Scene3D {
     this.itemMeshes = new Map();
     this.projMeshes = new Map();
     this.ringMeshes = [];
+    this.dynamicVfx = [];
     this.torchFlames = [];
     this.clouds = [];
     this.animatedProps = [];
     this.currentStageId = null;
+
+    // Reusable scratch objects & shared 3D VFX geometries for smooth 60fps mobile perf
+    this._tmpVec = new THREE.Vector3();
+    this._tmpVec2 = new THREE.Vector3();
+    this._tmpColor = new THREE.Color();
+    this._baseFov = 45;
+    this._lastGameTime = 0;
+
+    this._vfxGeo = {
+      spike: new THREE.ConeGeometry(2.6, 20, 5),
+      core: new THREE.OctahedronGeometry(7.5, 0),
+      dome: new THREE.SphereGeometry(1, 20, 14),
+      eqRing: new THREE.TorusGeometry(1, 0.085, 8, 32),
+      rock: new THREE.DodecahedronGeometry(6.5, 0),
+      smoke: new THREE.SphereGeometry(11, 10, 8),
+      iceSpike: new THREE.ConeGeometry(7.5, 42, 6),
+      beamCore: new THREE.CylinderGeometry(8.5, 10.5, 1, 14, 1, true),
+      beamOuter: new THREE.CylinderGeometry(16.5, 20.0, 1, 16, 1, true),
+      beamRing: new THREE.TorusGeometry(22, 2.4, 8, 22),
+      pickupOuter: new THREE.RingGeometry(118, 129, 48),
+      pickupInner: new THREE.RingGeometry(94, 99, 36)
+    };
+    this._vfxGeo.eqRing.rotateX(Math.PI / 2);
+    this._vfxGeo.beamCore.rotateX(Math.PI / 2);
+    this._vfxGeo.beamOuter.rotateX(Math.PI / 2);
+    this._vfxGeo.pickupOuter.rotateX(-Math.PI / 2);
+    this._vfxGeo.pickupInner.rotateX(-Math.PI / 2);
+
+    // Lobby 360° Turntable Rotation & Showcase Pose State
+    this.lobbyYaw = 0;
+    this.lobbyYawVel = 0;
+    this.lobbyYawOverride = false;
+    this.lobbyPoseTimer = 0;
+    this.lobbyPoseDur = 0.68;
+    this.lobbyPoseName = null;
+    this.lobbyPoseIdx = 0;
+
+    // Dramatic Camera Zoom (KO slow-mo zoom-in) & Victory Podium Orbit State
+    this.dramaZoom = {
+      active: false,
+      x: 0,
+      y: 20,
+      z: 0,
+      strength: 0,
+      curStrength: 0,
+      timer: 0
+    };
+    this.victoryOrbitAngle = 0;
 
     // Shared Floor Indicator Rings (Player / Lock-On / Charge)
     this.playerRing = this._makeGlowRing(24, 29, 0xfacc15, 0.9);
@@ -101,6 +150,59 @@ export class Scene3D {
     this.lockRing.visible = false;
     this.chargeRing.visible = false;
     this.vfxGroup.add(this.playerRing, this.lockRing, this.chargeRing);
+  }
+
+  // =========================================================================
+  // LOBBY 360° TURNTABLE & TAUNT POSE API
+  // =========================================================================
+  setLobbyYaw(yaw) {
+    this.lobbyYaw = Number.isFinite(yaw) ? yaw : 0;
+    this.lobbyYawVel = 0;
+    this.lobbyYawOverride = true;
+  }
+
+  addLobbyYaw(delta) {
+    if (!Number.isFinite(delta)) return;
+    this.lobbyYaw += delta;
+    this.lobbyYawVel = Math.max(-14, Math.min(14, delta * 14));
+    this.lobbyYawOverride = true;
+  }
+
+  resetLobbyYaw() {
+    this.lobbyYawOverride = false;
+    this.lobbyYawVel = 0;
+  }
+
+  triggerLobbyPose(poseName = null) {
+    const cycle = ['uppercut', 'roundhouse', 'victory', 'special'];
+    this.lobbyPoseName = poseName || cycle[this.lobbyPoseIdx % cycle.length];
+    this.lobbyPoseIdx = (this.lobbyPoseIdx + 1) % cycle.length;
+    this.lobbyPoseDur = this.lobbyPoseName === 'victory' ? 1.15 : 0.72;
+    this.lobbyPoseTimer = this.lobbyPoseDur;
+    this.spawnImpactStarburst(0, 26, 12, this.lobbyPoseName === 'victory' ? '#fde047' : '#38bdf8', 0.95);
+  }
+
+  // =========================================================================
+  // DRAMATIC CAMERA ZOOM API (KO Slow-Mo / Finishers / Victory Orbit)
+  // =========================================================================
+  setDramaZoom(targetX, targetY, targetZ, strength = 0.75, duration = 0.9) {
+    const clamped = Math.max(0, Math.min(1, Number(strength) || 0));
+    if (clamped <= 0.001) {
+      this.clearDramaZoom();
+      return;
+    }
+    this.dramaZoom.active = true;
+    this.dramaZoom.x = targetX;
+    this.dramaZoom.y = targetY;
+    this.dramaZoom.z = targetZ;
+    this.dramaZoom.strength = clamped;
+    this.dramaZoom.timer = Math.max(0.05, Number(duration) || 0.9);
+  }
+
+  clearDramaZoom() {
+    this.dramaZoom.active = false;
+    this.dramaZoom.strength = 0;
+    this.dramaZoom.timer = 0;
   }
 
   _addOutline(mesh, scale = 1.06) {
@@ -221,7 +323,8 @@ export class Scene3D {
     this.width = Math.max(300, Math.floor(w));
     this.height = Math.max(300, Math.floor(h));
     const portrait = this.height > this.width;
-    this.camera.fov = portrait ? 48 : 42;
+    this._baseFov = portrait ? 48 : 42;
+    this.camera.fov = this._baseFov;
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.width, this.height);
@@ -596,7 +699,430 @@ export class Scene3D {
     }
   }
 
-  // Build Smooth, Sculpted, Cel-Shaded Anime Chibi Fighter Rig with Ink Outlines & Detailed Gear
+  // =========================================================================
+  // AAA 3D ANIME VFX SPAWNERS (Starbursts, Shockwave Domes, Signature Specials)
+  // =========================================================================
+  spawnImpactStarburst(x, y, z, color = '#fde047', scale = 1.0) {
+    if (this.dynamicVfx.length > 44) return;
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+
+    const baseCol = new THREE.Color(color);
+    const hdrCol = baseCol.clone().multiplyScalar(2.1);
+    const spikeMat = new THREE.MeshBasicMaterial({
+      color: hdrCol,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false
+    });
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(2.6, 2.55, 2.2),
+      transparent: true,
+      opacity: 0.98,
+      depthWrite: false
+    });
+
+    const core = new THREE.Mesh(this._vfxGeo.core, coreMat);
+    g.add(core);
+
+    // 8 crisp radial anime impact starburst spikes bursting in 3D!
+    const spikes = [];
+    const dirs = [
+      [1, 0.35, 0], [-1, 0.35, 0], [0, 1, 0.25], [0, -0.85, 0.25],
+      [0.68, 0.65, 0.68], [-0.68, 0.65, -0.68], [0.68, -0.45, -0.68], [-0.68, -0.45, 0.68]
+    ];
+    const up = this._tmpVec.set(0, 1, 0);
+    for (let i = 0; i < dirs.length; i++) {
+      const d = this._tmpVec2.set(dirs[i][0], dirs[i][1], dirs[i][2]).normalize();
+      const sp = new THREE.Mesh(this._vfxGeo.spike, spikeMat);
+      sp.quaternion.setFromUnitVectors(up, d);
+      sp.scale.set(0.85, 0.75 + (i % 2) * 0.45, 0.85);
+      sp.position.copy(d).multiplyScalar(7);
+      sp.userData.dir = d.clone();
+      g.add(sp);
+      spikes.push(sp);
+    }
+
+    g.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+    g.scale.setScalar(scale * 0.55);
+    this.vfxGroup.add(g);
+    this.dynamicVfx.push({
+      kind: 'starburst',
+      group: g,
+      spikes,
+      mats: [spikeMat, coreMat],
+      baseScale: scale,
+      life: 0.28,
+      maxLife: 0.28
+    });
+  }
+
+  spawnShockwaveDome(x, y, z, color = '#f97316', maxRadius = 78) {
+    if (this.dynamicVfx.length > 44) return;
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+
+    const hdrCol = new THREE.Color(color).multiplyScalar(1.85);
+    const domeMat = new THREE.MeshBasicMaterial({
+      color: hdrCol,
+      transparent: true,
+      opacity: 0.52,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const dome = new THREE.Mesh(this._vfxGeo.dome, domeMat);
+    g.add(dome);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(2.4, 2.3, 1.9),
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false
+    });
+    const eqRing = new THREE.Mesh(this._vfxGeo.eqRing, ringMat);
+    g.add(eqRing);
+
+    g.scale.setScalar(10);
+    this.vfxGroup.add(g);
+    this.dynamicVfx.push({
+      kind: 'dome',
+      group: g,
+      mats: [domeMat, ringMat],
+      maxRadius,
+      life: 0.36,
+      maxLife: 0.36
+    });
+  }
+
+  spawnSpecialVfx(kind, x, y, z, facing = 0, color = null) {
+    if (this.dynamicVfx.length > 48) return;
+    const fx = Math.sin(facing);
+    const fz = Math.cos(facing);
+
+    if (kind === 'frost') {
+      // FROST GLACIER ICE SPIKES: Ring + Forward Fan of erupting glowing crystal spires!
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      const iceMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: new THREE.Color(0.28, 1.45, 2.25),
+        emissiveIntensity: 0.9,
+        roughness: 0.12,
+        metalness: 0.28,
+        transparent: true,
+        opacity: 0.88
+      });
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.75, 2.25, 2.8),
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false
+      });
+
+      const spires = [];
+      for (let i = 0; i < 9; i++) {
+        const isFront = i < 4;
+        const ang = isFront
+          ? (facing + (i - 1.5) * 0.42)
+          : ((i - 4) / 5) * Math.PI * 2;
+        const dist = isFront ? (42 + (i % 2) * 26) : 56;
+        const hScale = isFront ? (1.2 + (i % 2) * 0.35) : 0.95;
+
+        const spireGroup = new THREE.Group();
+        const outer = new THREE.Mesh(this._vfxGeo.iceSpike, iceMat);
+        outer.position.y = 18;
+        const inner = new THREE.Mesh(this._vfxGeo.iceSpike, coreMat);
+        inner.scale.set(0.48, 0.88, 0.48);
+        inner.position.y = 17;
+        spireGroup.add(outer, inner);
+
+        spireGroup.position.set(Math.sin(ang) * dist, -4, Math.cos(ang) * dist);
+        spireGroup.rotation.set(Math.cos(ang) * 0.24, ang, -Math.sin(ang) * 0.24);
+        spireGroup.scale.set(0.95, 0.05, 0.95);
+        spireGroup.userData.targetH = hScale;
+        g.add(spireGroup);
+        spires.push(spireGroup);
+      }
+
+      this.vfxGroup.add(g);
+      this.dynamicVfx.push({
+        kind: 'frost',
+        group: g,
+        spires,
+        mats: [iceMat, coreMat],
+        life: 0.72,
+        maxLife: 0.72
+      });
+      this.spawnShockwaveDome(x, y + 12, z, color || '#38bdf8', 92);
+    } else if (kind === 'dragon') {
+      // DRAGON KAMEHAMEHA ENERGY BEAM CYLINDER!
+      const g = new THREE.Group();
+      g.position.set(x + fx * 22, y + 25, z + fz * 22);
+      g.rotation.y = facing;
+
+      const beamLen = 330;
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(1.4, 2.5, 2.8),
+        transparent: true,
+        opacity: 0.96,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.35, 1.75, 0.35),
+        transparent: true,
+        opacity: 0.62,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.55, 2.2, 2.7),
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false
+      });
+
+      const beamCore = new THREE.Mesh(this._vfxGeo.beamCore, coreMat);
+      beamCore.scale.set(1, 1, beamLen);
+      beamCore.position.z = beamLen * 0.5;
+
+      const beamOuter = new THREE.Mesh(this._vfxGeo.beamOuter, outerMat);
+      beamOuter.scale.set(1, 1, beamLen);
+      beamOuter.position.z = beamLen * 0.5;
+
+      const muzzleOrb = new THREE.Mesh(this._vfxGeo.dome, coreMat);
+      muzzleOrb.scale.setScalar(22);
+
+      const rings = [];
+      for (let i = 0; i < 6; i++) {
+        const r = new THREE.Mesh(this._vfxGeo.beamRing, ringMat);
+        r.position.z = 22 + i * 54;
+        g.add(r);
+        rings.push(r);
+      }
+
+      g.add(beamCore, beamOuter, muzzleOrb);
+      this.vfxGroup.add(g);
+      this.dynamicVfx.push({
+        kind: 'dragon',
+        group: g,
+        beamCore,
+        beamOuter,
+        muzzleOrb,
+        rings,
+        mats: [coreMat, outerMat, ringMat],
+        life: 0.62,
+        maxLife: 0.62
+      });
+      this.spawnImpactStarburst(x + fx * 26, y + 25, z + fz * 26, '#fde047', 1.35);
+    } else if (kind === 'shadow') {
+      // SHADOW TELEPORT SMOKE RINGS & VIOLET SEAL BURST!
+      const g = new THREE.Group();
+      g.position.set(x, y + 16, z);
+
+      const smokeMat = new THREE.MeshBasicMaterial({
+        color: 0x1e1b4b,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false
+      });
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(1.75, 0.48, 2.55),
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false
+      });
+
+      const puffs = [];
+      for (let i = 0; i < 10; i++) {
+        const ang = (i / 10) * Math.PI * 2;
+        const puff = new THREE.Mesh(this._vfxGeo.smoke, smokeMat);
+        puff.position.set(Math.cos(ang) * 14, (i % 3 - 1) * 10, Math.sin(ang) * 14);
+        puff.scale.setScalar(0.8 + (i % 3) * 0.32);
+        puff.userData.vx = Math.cos(ang) * 125;
+        puff.userData.vy = 28 + (i % 3) * 24;
+        puff.userData.vz = Math.sin(ang) * 125;
+        g.add(puff);
+        puffs.push(puff);
+      }
+
+      const sealA = new THREE.Mesh(this._vfxGeo.eqRing, ringMat);
+      sealA.scale.setScalar(20);
+      const sealB = new THREE.Mesh(this._vfxGeo.eqRing, ringMat);
+      sealB.rotation.z = Math.PI / 3;
+      sealB.scale.setScalar(16);
+      g.add(sealA, sealB);
+
+      this.vfxGroup.add(g);
+      this.dynamicVfx.push({
+        kind: 'shadow',
+        group: g,
+        puffs,
+        sealA,
+        sealB,
+        mats: [smokeMat, ringMat],
+        life: 0.52,
+        maxLife: 0.52
+      });
+    } else if (kind === 'giant') {
+      // EARTHQUAKE SHOCK-RINGS & ERUPTING ROCK DEBRIS!
+      const g = new THREE.Group();
+      g.position.set(x, y + 2, z);
+
+      const ringMatA = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.4, 1.55, 0.22),
+        transparent: true,
+        opacity: 0.94,
+        depthWrite: false
+      });
+      const ringMatB = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.3, 0.45, 0.25),
+        transparent: true,
+        opacity: 0.86,
+        depthWrite: false
+      });
+      const rockMat = new THREE.MeshToonMaterial({
+        color: 0x57534e,
+        gradientMap: getToonGradient(),
+        transparent: true,
+        opacity: 1
+      });
+
+      const rings = [];
+      for (let i = 0; i < 3; i++) {
+        const rm = new THREE.Mesh(this._vfxGeo.eqRing, i % 2 === 0 ? ringMatA : ringMatB);
+        rm.position.y = 2 + i * 2.5;
+        rm.scale.setScalar(12 + i * 8);
+        rm.userData.delay = i * 0.08;
+        rm.userData.maxR = 115 + i * 28;
+        g.add(rm);
+        rings.push(rm);
+      }
+
+      const rocks = [];
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2 + 0.2;
+        const rk = new THREE.Mesh(this._vfxGeo.rock, rockMat);
+        rk.position.set(Math.cos(ang) * 28, 4, Math.sin(ang) * 28);
+        rk.scale.setScalar(0.75 + (i % 3) * 0.35);
+        rk.userData.vx = Math.cos(ang) * (120 + (i % 2) * 55);
+        rk.userData.vy = 210 + (i % 3) * 65;
+        rk.userData.vz = Math.sin(ang) * (120 + (i % 2) * 55);
+        g.add(rk);
+        rocks.push(rk);
+      }
+
+      this.vfxGroup.add(g);
+      this.dynamicVfx.push({
+        kind: 'giant',
+        group: g,
+        rings,
+        rocks,
+        mats: [ringMatA, ringMatB, rockMat],
+        life: 0.65,
+        maxLife: 0.65
+      });
+      this.spawnShockwaveDome(x, y + 10, z, color || '#f59e0b', 112);
+    } else {
+      // Fallback shockwave dome + starburst for blaze/katana/wings specials
+      this.spawnShockwaveDome(x, y + 20, z, color || '#fde047', 92);
+      this.spawnImpactStarburst(x, y + 24, z, color || '#fde047', 1.25);
+    }
+  }
+
+  _updateDynamicVfx(dt) {
+    for (let i = this.dynamicVfx.length - 1; i >= 0; i--) {
+      const fx = this.dynamicVfx[i];
+      fx.life -= dt;
+      if (fx.life <= 0) {
+        this.vfxGroup.remove(fx.group);
+        for (const m of fx.mats) m.dispose();
+        this.dynamicVfx.splice(i, 1);
+        continue;
+      }
+      const p = 1 - fx.life / fx.maxLife; // 0 -> 1
+      const fade = Math.max(0, 1 - p);
+
+      if (fx.kind === 'starburst') {
+        const pop = Math.sin(Math.min(1, p * 2.2) * Math.PI * 0.5);
+        fx.group.scale.setScalar(fx.baseScale * (0.55 + pop * 1.15));
+        fx.group.rotation.z += dt * 7.5;
+        for (const sp of fx.spikes) {
+          sp.position.copy(sp.userData.dir).multiplyScalar(7 + p * 26);
+          sp.scale.y = Math.max(0.15, (1.15 - p * 0.7));
+        }
+        fx.mats[0].opacity = fade * 0.96;
+        fx.mats[1].opacity = Math.max(0, 1 - p * 1.5);
+      } else if (fx.kind === 'dome') {
+        const ease = 1 - Math.pow(1 - p, 2.4);
+        const r = 10 + (fx.maxRadius - 10) * ease;
+        fx.group.scale.set(r, r * 0.85, r);
+        fx.mats[0].opacity = fade * 0.46;
+        fx.mats[1].opacity = fade * 0.88;
+      } else if (fx.kind === 'frost') {
+        const grow = Math.min(1, p * 4.5);
+        const shrink = p > 0.65 ? Math.max(0, 1 - (p - 0.65) / 0.35) : 1;
+        for (const sp of fx.spires) {
+          sp.scale.y = sp.userData.targetH * grow * (0.35 + 0.65 * shrink);
+        }
+        fx.mats[0].opacity = shrink * 0.88;
+        fx.mats[1].opacity = shrink * 0.92;
+      } else if (fx.kind === 'dragon') {
+        const pulse = 1 + Math.sin(p * 38) * 0.14;
+        const width = (p < 0.16 ? p / 0.16 : (p > 0.72 ? (1 - p) / 0.28 : 1)) * pulse;
+        fx.beamCore.scale.x = Math.max(0.05, width);
+        fx.beamCore.scale.y = Math.max(0.05, width);
+        fx.beamOuter.scale.x = Math.max(0.05, width * 1.08);
+        fx.beamOuter.scale.y = Math.max(0.05, width * 1.08);
+        fx.muzzleOrb.scale.setScalar(18 * Math.max(0.1, width));
+        for (let r = 0; r < fx.rings.length; r++) {
+          const ring = fx.rings[r];
+          ring.position.z = ((ring.position.z + dt * 560) % 325);
+          ring.rotation.z += dt * 9;
+          ring.scale.setScalar(Math.max(0.1, width * (0.85 + 0.25 * Math.sin(p * 18 + r))));
+        }
+        fx.mats[0].opacity = Math.min(1, fade * 2.2) * 0.96;
+        fx.mats[1].opacity = Math.min(1, fade * 2.0) * 0.62;
+        fx.mats[2].opacity = Math.min(1, fade * 2.0) * 0.86;
+      } else if (fx.kind === 'shadow') {
+        for (const puff of fx.puffs) {
+          puff.position.x += puff.userData.vx * dt;
+          puff.position.y += puff.userData.vy * dt;
+          puff.position.z += puff.userData.vz * dt;
+          puff.userData.vx *= Math.pow(0.18, dt);
+          puff.userData.vz *= Math.pow(0.18, dt);
+          puff.scale.multiplyScalar(1 + dt * 1.3);
+        }
+        fx.sealA.scale.setScalar(18 + p * 74);
+        fx.sealB.scale.setScalar(14 + p * 66);
+        fx.sealA.rotation.y += dt * 8;
+        fx.sealB.rotation.x += dt * 7;
+        fx.mats[0].opacity = fade * 0.75;
+        fx.mats[1].opacity = fade * 0.92;
+      } else if (fx.kind === 'giant') {
+        for (const rm of fx.rings) {
+          const lp = Math.max(0, Math.min(1, (p - rm.userData.delay) / Math.max(0.1, 1 - rm.userData.delay)));
+          const r = 12 + (rm.userData.maxR - 12) * (1 - Math.pow(1 - lp, 2));
+          rm.scale.set(r, 1.2 + lp * 1.8, r);
+        }
+        for (const rk of fx.rocks) {
+          rk.userData.vy -= 720 * dt;
+          rk.position.x += rk.userData.vx * dt;
+          rk.position.y = Math.max(2, rk.position.y + rk.userData.vy * dt);
+          rk.position.z += rk.userData.vz * dt;
+          rk.rotation.x += dt * 7;
+          rk.rotation.z += dt * 5.5;
+        }
+        fx.mats[0].opacity = fade * 0.94;
+        fx.mats[1].opacity = fade * 0.86;
+        fx.mats[2].opacity = Math.min(1, fade * 1.8);
+      }
+    }
+  }
+
+  // =========================================================================
+  // MULTI-JOINT ARTICULATED 3D ANIME CHIBI FIGHTER RIG (with 8 Accessories!)
+  // =========================================================================
   _createFighterRig(f) {
     const grad = getToonGradient();
     const pal = f.palette;
@@ -618,45 +1144,51 @@ export class Scene3D {
     const whiteMat = toon(0xf8fafc);
 
     // =========================================================================
-    // 1. SCULPTED CHIBI TORSO + COLLAR + WAIST BELT + SHOULDER PAULDRONS
+    // 1. SCULPTED TAPERED CAPSULE CHEST + PELVIS + COLLAR + WAIST BELT + PAULDRONS
     // =========================================================================
     const tw = 16.5 * sc.w;
-    const th = 16.0 * sc.h;
     const td = 12.6 * sc.d;
 
-    // Capsule torso rotated so UV u=0.5 faces +Z front cleanly!
-    const torsoGeo = new THREE.CapsuleGeometry(6.8 * sc.w, 6.2 * sc.h, 10, 20);
+    // Smooth tapered chibi torso (rotated so UV u=0.5 faces +Z front cleanly!)
+    const torsoGeo = new THREE.CapsuleGeometry(6.8 * sc.w, 6.4 * sc.h, 10, 20);
     torsoGeo.rotateY(-Math.PI / 2);
     const torso = new THREE.Mesh(torsoGeo, torsoMat);
-    torso.position.y = 2.0;
-    torso.scale.set(1.12, 1.0, 0.88 * (sc.d / sc.w));
+    torso.position.y = 2.1;
+    torso.scale.set(1.13, 1.02, 0.88 * (sc.d / sc.w));
     torso.castShadow = true;
     torso.receiveShadow = true;
     this._addOutline(torso, 1.065);
     body.add(torso);
 
-    // Neck bridge (prevents gaps when head tilts back during drink animation!)
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.1, 4.2, 12), skinMat);
+    // Sculpted hip pelvis cap (eliminates hip seam gaps during high kicks & splits!)
+    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(6.2 * sc.w, 16, 12), subMat);
+    pelvis.scale.set(1.06, 0.65, 0.84 * (sc.d / sc.w));
+    pelvis.position.set(0, -4.6 * sc.h, 0);
+    pelvis.castShadow = true;
+    this._addOutline(pelvis, 1.06);
+    body.add(pelvis);
+
+    // Neck bridge (seamless head tilt during drink & uppercut!)
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.1, 4.4, 12), skinMat);
     neck.position.set(0, 9.6 * sc.h, 0);
     body.add(neck);
 
     // Sculpted Waist Belt + Metallic Buckle
-    const beltRing = new THREE.Mesh(new THREE.TorusGeometry(6.7 * sc.w, 1.45, 10, 24), trimMat);
+    const beltRing = new THREE.Mesh(new THREE.TorusGeometry(6.7 * sc.w, 1.48, 10, 24), trimMat);
     beltRing.rotation.x = Math.PI / 2;
     beltRing.scale.set(1.12, 0.90 * (sc.d / sc.w), 1.0);
     beltRing.position.y = -3.4 * sc.h;
     this._addOutline(beltRing, 1.07);
     body.add(beltRing);
 
-    const buckleOuter = new THREE.Mesh(new THREE.BoxGeometry(4.8, 3.6, 2.2), glossy(0x1e293b, 0.7, 0.25));
+    const buckleOuter = new THREE.Mesh(new THREE.BoxGeometry(4.9, 3.7, 2.2), glossy(0x1e293b, 0.72, 0.24));
     buckleOuter.position.set(0, -3.4 * sc.h, td * 0.52);
-    const buckleGem = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.1, 2.5), glossy(0xfef08a, 0.8, 0.18));
+    const buckleGem = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.1, 2.5), glossy(0xfef08a, 0.82, 0.16));
     buckleGem.position.set(0, -3.4 * sc.h, td * 0.52);
     body.add(buckleOuter, buckleGem);
 
-    // Style-specific Chest Armor, Collar & Shoulder Pauldrons
+    // Style-specific Armored Chest, Collar/Scarf Accent & Shoulder Pauldrons
     if (f.style.id === 'armor') {
-      // Sculpted rounded mecha chestplate + glowing cyan reactor core
       const breastplate = new THREE.Mesh(new THREE.SphereGeometry(7.2 * sc.w, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), glossy(pal.main, 0.65, 0.22));
       breastplate.rotation.x = Math.PI / 2;
       breastplate.scale.set(1.06, 0.48, 0.82);
@@ -671,9 +1203,8 @@ export class Scene3D {
       core.position.set(0, 4.2, td * 0.54);
       body.add(coreBezel, core);
 
-      // Heavy Layered Armored Pauldrons
       for (const s of [-1, 1]) {
-        const pauldron = new THREE.Mesh(new THREE.SphereGeometry(6.4, 16, 12), glossy(pal.main, 0.65, 0.24));
+        const pauldron = new THREE.Mesh(new THREE.SphereGeometry(6.5, 16, 12), glossy(pal.main, 0.65, 0.24));
         pauldron.position.set(s * (tw * 0.5 + 2.4), 7.6, 0);
         pauldron.scale.set(1.12, 0.86, 1.10);
         pauldron.castShadow = true;
@@ -684,7 +1215,6 @@ export class Scene3D {
         body.add(pauldron, rim);
       }
     } else if (f.style.id === 'esper') {
-      // Sleek High-Tech Pop-Up Collar with Glowing Cyan Rim
       const collar = new THREE.Mesh(
         new THREE.CylinderGeometry(6.8 * sc.w, 7.2 * sc.w, 4.6, 18, 1, true),
         toon(pal.sub, { side: THREE.DoubleSide })
@@ -696,16 +1226,20 @@ export class Scene3D {
       body.add(collar, collarGlow);
 
       for (const s of [-1, 1]) {
-        const pad = new THREE.Mesh(new THREE.SphereGeometry(4.4, 14, 10), glossy(pal.sub, 0.6, 0.25));
+        const pad = new THREE.Mesh(new THREE.SphereGeometry(4.5, 14, 10), glossy(pal.sub, 0.6, 0.25));
         pad.scale.set(1.15, 0.72, 1.05);
         pad.position.set(s * (tw * 0.5 + 1.4), 7.4, 0);
         this._addOutline(pad, 1.07);
         body.add(pad);
       }
     } else if (f.style.id === 'spy') {
-      // Sleek Tactical Shinobi Shoulder Guards & Kunai Hip Pouch
+      const neckWrap = new THREE.Mesh(new THREE.TorusGeometry(5.8 * sc.w, 1.35, 8, 20), subMat);
+      neckWrap.rotation.x = Math.PI / 2;
+      neckWrap.position.set(0, 8.6 * sc.h, 0.2);
+      body.add(neckWrap);
+
       for (const s of [-1, 1]) {
-        const guard = new THREE.Mesh(new THREE.SphereGeometry(4.3, 14, 10), subMat);
+        const guard = new THREE.Mesh(new THREE.SphereGeometry(4.4, 14, 10), subMat);
         guard.scale.set(1.1, 0.72, 1.0);
         guard.position.set(s * (tw * 0.5 + 1.2), 7.3, 0);
         this._addOutline(guard, 1.07);
@@ -716,14 +1250,13 @@ export class Scene3D {
       this._addOutline(pouch, 1.08);
       body.add(pouch);
     } else {
-      // Fighter: Athletic Gi Collar Trim & Rounded Shoulder Caps
-      const giCollar = new THREE.Mesh(new THREE.TorusGeometry(5.6 * sc.w, 1.25, 8, 20), trimMat);
+      const giCollar = new THREE.Mesh(new THREE.TorusGeometry(5.6 * sc.w, 1.28, 8, 20), trimMat);
       giCollar.rotation.x = Math.PI / 2 + 0.24;
       giCollar.position.set(0, 8.6 * sc.h, 0.8);
       body.add(giCollar);
 
       for (const s of [-1, 1]) {
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(4.2, 14, 10), mainMat);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(4.3, 14, 10), mainMat);
         cap.scale.set(1.08, 0.82, 1.02);
         cap.position.set(s * (tw * 0.5 + 1.1), 7.0, 0);
         this._addOutline(cap, 1.07);
@@ -764,160 +1297,422 @@ export class Scene3D {
       body.add(scabbardGroup);
     }
 
+    // NEW ACCESSORY: SHADOW (Sleek Dark Ninja Cloak + Glowing Violet Kunai Holster!)
+    let shadowCloak = null;
+    if (f.accessory.id === 'shadow') {
+      const cloakMat = toon(0x111827, { side: THREE.DoubleSide });
+      const cloakInnerMat = toon(0x312e81, { side: THREE.DoubleSide });
+      const violetGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.75, 0.52, 2.55) });
+
+      // High shadow shinobi collar wrap
+      const cowl = new THREE.Mesh(new THREE.CylinderGeometry(7.6 * sc.w, 8.2 * sc.w, 4.4, 16, 1, true), cloakMat);
+      cowl.position.set(0, 9.2 * sc.h, -0.4);
+      const cowlTrim = new THREE.Mesh(new THREE.TorusGeometry(7.65 * sc.w, 0.45, 8, 20), violetGlow);
+      cowlTrim.rotation.x = Math.PI / 2;
+      cowlTrim.position.set(0, 11.2 * sc.h, -0.4);
+      body.add(cowl, cowlTrim);
+
+      // Flowing tattered ninja cloak behind shoulders
+      shadowCloak = new THREE.Group();
+      shadowCloak.position.set(0, 8.8 * sc.h, -td * 0.52);
+
+      const mainPanel = new THREE.Mesh(new THREE.BoxGeometry(16.5 * sc.w, 16.5, 1.1), cloakMat);
+      mainPanel.position.set(0, -8.0, -2.2);
+      mainPanel.rotation.x = 0.22;
+      mainPanel.castShadow = true;
+      this._addOutline(mainPanel, 1.05);
+
+      const innerLining = new THREE.Mesh(new THREE.PlaneGeometry(14.8 * sc.w, 14.8), cloakInnerMat);
+      innerLining.position.set(0, -8.0, -1.55);
+      innerLining.rotation.x = 0.22;
+
+      const runeTrim = new THREE.Mesh(new THREE.BoxGeometry(16.8 * sc.w, 1.4, 1.35), violetGlow);
+      runeTrim.position.set(0, -15.4, -3.9);
+      runeTrim.rotation.x = 0.22;
+
+      shadowCloak.add(mainPanel, innerLining, runeTrim);
+
+      // 3 Tattered lower cloak tail fins
+      for (const sx of [-5.2, 0, 5.2]) {
+        const fin = new THREE.Mesh(new THREE.ConeGeometry(3.2, 8.5, 4), cloakMat);
+        fin.rotation.set(Math.PI + 0.32, 0, sx * 0.03);
+        fin.scale.set(1.0, 1.0, 0.28);
+        fin.position.set(sx * sc.w, -18.5, -5.0);
+        shadowCloak.add(fin);
+      }
+      body.add(shadowCloak);
+
+      // Hip Kunai Holster with 3 Glowing Violet Kunai Daggers
+      const holster = new THREE.Group();
+      holster.position.set(tw * 0.52, -3.2 * sc.h, 1.2);
+      holster.rotation.set(0.25, 0.22, -0.25);
+      const pouch = new THREE.Mesh(new THREE.BoxGeometry(3.6, 5.6, 5.2), glossy(0x0f172a, 0.45, 0.4));
+      this._addOutline(pouch, 1.08);
+      holster.add(pouch);
+
+      for (let k = -1; k <= 1; k++) {
+        const kunai = new THREE.Group();
+        kunai.position.set(0.6, 3.2, k * 1.45);
+        const blade = new THREE.Mesh(new THREE.ConeGeometry(0.95, 5.4, 4), violetGlow);
+        blade.position.y = 2.0;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.22, 6, 12), glossy(0xe2e8f0, 0.8, 0.2));
+        ring.position.y = -1.6;
+        kunai.add(blade, ring);
+        holster.add(kunai);
+      }
+      body.add(holster);
+    }
+
+    // NEW ACCESSORY: DRAGON (Orbiting Golden-Cyan Dragon Spirit Energy Sphere behind shoulder!)
+    let dragonSpirit = null;
+    if (f.accessory.id === 'dragon') {
+      dragonSpirit = new THREE.Group();
+      dragonSpirit.position.set(tw * 0.65 + 7.5, 16.5 * sc.h, -10.5);
+
+      const corePearl = new THREE.Mesh(
+        new THREE.SphereGeometry(4.4, 16, 14),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(0.65, 2.25, 2.7) })
+      );
+      const goldShell = new THREE.Mesh(
+        new THREE.SphereGeometry(6.3, 16, 14),
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color(2.35, 1.85, 0.35),
+          transparent: true,
+          opacity: 0.36,
+          depthWrite: false
+        })
+      );
+
+      // Twin intertwined serpentine Dragon Spirit orbit rings
+      const orbitA = new THREE.Group();
+      const ringA = new THREE.Mesh(
+        new THREE.TorusGeometry(8.6, 0.72, 8, 28),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.85, 0.28) })
+      );
+      // Stylized miniature glowing dragon head crest riding orbitA
+      const dHead = new THREE.Mesh(
+        new THREE.ConeGeometry(2.1, 5.2, 5),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 2.15, 2.75) })
+      );
+      dHead.rotation.x = Math.PI / 2;
+      dHead.position.set(8.6, 0, 0);
+      const dHornL = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.8, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 2.0, 0.4) }));
+      dHornL.position.set(8.2, 1.3, -1.6);
+      dHornL.rotation.set(-0.6, 0, 0.35);
+      const dHornR = dHornL.clone();
+      dHornR.position.set(9.0, 1.3, -1.6);
+      dHornR.rotation.set(-0.6, 0, -0.35);
+      orbitA.add(ringA, dHead, dHornL, dHornR);
+      orbitA.rotation.set(0.65, 0.3, 0.2);
+
+      const orbitB = new THREE.Mesh(
+        new THREE.TorusGeometry(7.4, 0.52, 8, 26),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 2.05, 2.65) })
+      );
+      orbitB.rotation.set(-0.78, 0.45, -0.35);
+
+      dragonSpirit.add(corePearl, goldShell, orbitA, orbitB);
+      dragonSpirit.userData = { orbitA, orbitB, corePearl, basePos: dragonSpirit.position.clone() };
+      body.add(dragonSpirit);
+    }
+
     // =========================================================================
-    // 2. SMOOTH ARTICULATED LEGS & CHUNKY STYLIZED ANIME SNEAKERS / BOOTS
+    // 2. MULTI-JOINT ARTICULATED LEGS (lLeg -> lKnee -> lShin + Chunky Sneaker)
     // =========================================================================
     const makeLeg = (sx) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(sx, -5.2, 0);
+      const hip = new THREE.Group();
+      hip.position.set(sx, -5.0, 0);
 
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(3.2 * sc.w, 5.6, 8, 14), subMat);
-      leg.position.y = -5.8;
-      leg.castShadow = true;
-      this._addOutline(leg, 1.07);
+      // Upper Thigh
+      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(3.2 * sc.w, 2.6, 8, 14), subMat);
+      thigh.position.y = -2.6;
+      thigh.castShadow = true;
+      this._addOutline(thigh, 1.07);
+      hip.add(thigh);
 
-      // Stylized Boot / Sneaker Ankle Cuff
+      // Smooth Knee Joint Sphere (no seam gap when knee bends 90-140 deg!)
+      const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(3.0 * sc.w, 12, 10), subMat);
+      kneeCap.position.y = -5.2;
+      hip.add(kneeCap);
+
+      // Knee Articulation Pivot -> Shin Group
+      const knee = new THREE.Group();
+      knee.position.set(0, -5.2, 0);
+      const shin = new THREE.Group();
+      knee.add(shin);
+
+      const shinMesh = new THREE.Mesh(new THREE.CapsuleGeometry(2.85 * sc.w, 2.8, 8, 14), subMat);
+      shinMesh.position.y = -2.5;
+      shinMesh.castShadow = true;
+      this._addOutline(shinMesh, 1.07);
+      shin.add(shinMesh);
+
+      // Stylized Fighting Sneaker Ankle Cuff
       const cuff = new THREE.Mesh(new THREE.TorusGeometry(3.45 * sc.w, 0.95, 8, 16), trimMat);
       cuff.rotation.x = Math.PI / 2;
-      cuff.position.set(0, -9.4, 0.4);
+      cuff.position.set(0, -4.3, 0.4);
 
-      // Rounded Chunky Sneaker / Boot Body
-      const bootBody = new THREE.Mesh(new THREE.CapsuleGeometry(3.55 * sc.w, 3.5 * sc.d, 8, 14), mainMat);
+      // Rounded Chunky Fighting Sneaker Body
+      const bootBody = new THREE.Mesh(new THREE.CapsuleGeometry(3.55 * sc.w, 3.6 * sc.d, 8, 14), mainMat);
       bootBody.rotation.x = Math.PI / 2;
       bootBody.scale.set(1.04, 1.0, 0.82);
-      bootBody.position.set(0, -11.5, 1.6);
+      bootBody.position.set(0, -6.3, 1.65);
       bootBody.castShadow = true;
       this._addOutline(bootBody, 1.065);
 
-      // Chunky Stylized Sneaker Sole
-      const sole = new THREE.Mesh(new THREE.CylinderGeometry(3.8 * sc.w, 4.15 * sc.w, 2.1, 14), whiteMat);
-      sole.scale.set(1.02, 1.0, 1.38 * (sc.d / sc.w));
-      sole.position.set(0, -13.5, 1.65);
+      // Chunky Contoured White Sneaker Sole
+      const sole = new THREE.Mesh(new THREE.CylinderGeometry(3.8 * sc.w, 4.18 * sc.w, 2.2, 14), whiteMat);
+      sole.scale.set(1.03, 1.0, 1.40 * (sc.d / sc.w));
+      sole.position.set(0, -8.35, 1.65);
       sole.castShadow = true;
       this._addOutline(sole, 1.06);
 
-      // Rounded Toe Cap Accent
-      const toeCap = new THREE.Mesh(new THREE.SphereGeometry(3.2 * sc.w, 12, 10), trimMat);
+      // Stylized Toe Cap & Side Racing Stripe Accent
+      const toeCap = new THREE.Mesh(new THREE.SphereGeometry(3.22 * sc.w, 12, 10), trimMat);
       toeCap.scale.set(1.0, 0.68, 0.9);
-      toeCap.position.set(0, -11.9, 4.1 * sc.d);
+      toeCap.position.set(0, -6.7, 4.15 * sc.d);
 
-      pivot.add(leg, cuff, bootBody, sole, toeCap);
-      body.add(pivot);
-      return pivot;
+      const tongue = new THREE.Mesh(new THREE.BoxGeometry(2.6 * sc.w, 2.2, 1.4), whiteMat);
+      tongue.position.set(0, -5.0, 3.0 * sc.d);
+      tongue.rotation.x = 0.35;
+
+      shin.add(cuff, bootBody, sole, toeCap, tongue);
+      hip.add(knee);
+      body.add(hip);
+      return { hip, knee, shin };
     };
-    const lLeg = makeLeg(-4.5 * sc.w);
-    const rLeg = makeLeg( 4.5 * sc.w);
+    const leftLegParts = makeLeg(-4.5 * sc.w);
+    const rightLegParts = makeLeg(4.5 * sc.w);
+    const lLeg = leftLegParts.hip, lKnee = leftLegParts.knee, lShin = leftLegParts.shin;
+    const rLeg = rightLegParts.hip, rKnee = rightLegParts.knee, rShin = rightLegParts.shin;
 
     // =========================================================================
-    // 3. SMOOTH ARTICULATED ARMS + OVERSIZED GLOVES + ICONIC ACCESSORIES + BOTTLES
+    // 3. MULTI-JOINT ARTICULATED ARMS (lArm/rArm -> lElbow/rElbow -> lForearm/rForearm)
+    //    + OVERSIZED CEL-OUTLINED GLOVES + ALL 8 ACCESSORIES + HELD WEAPONS
     // =========================================================================
     const armX = tw * 0.5 + 4.1;
-    const makeArm = (side) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(side * armX, 6.2, 0);
+    const frostRings = [];
+    let accKatana = null;
+    let accKunai = null;
 
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(2.9, 6.0, 8, 14), mainMat);
-      arm.position.y = -5.2;
-      arm.castShadow = true;
-      this._addOutline(arm, 1.07);
-      pivot.add(arm);
+    const makeArm = (side) => {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * armX, 6.4, 0);
+
+      // Upper Arm
+      const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(2.85, 3.2, 8, 14), mainMat);
+      upperArm.position.y = -2.5;
+      upperArm.castShadow = true;
+      this._addOutline(upperArm, 1.07);
+      shoulder.add(upperArm);
+
+      // Smooth Elbow Joint Sphere (no seam when elbow flexes in guard/drink/uppercut!)
+      const elbowCap = new THREE.Mesh(new THREE.SphereGeometry(2.75, 12, 10), mainMat);
+      elbowCap.position.y = -5.2;
+      shoulder.add(elbowCap);
+
+      // Elbow Pivot -> Forearm Group
+      const elbow = new THREE.Group();
+      elbow.position.set(0, -5.2, 0);
+      const forearm = new THREE.Group();
+      elbow.add(forearm);
+
+      const forearmMesh = new THREE.Mesh(new THREE.CapsuleGeometry(2.68, 3.1, 8, 14), mainMat);
+      forearmMesh.position.y = -2.4;
+      forearmMesh.castShadow = true;
+      this._addOutline(forearmMesh, 1.07);
+      forearm.add(forearmMesh);
 
       // Wristband cuff
-      const wrist = new THREE.Mesh(new THREE.CylinderGeometry(3.35, 3.15, 2.3, 14), trimMat);
-      wrist.position.y = -8.6;
-      pivot.add(wrist);
+      const wrist = new THREE.Mesh(new THREE.CylinderGeometry(3.35, 3.15, 2.2, 14), trimMat);
+      wrist.position.y = -3.6;
+      forearm.add(wrist);
 
       if (f.accessory.id === 'blaze') {
         // Oversized Sculpted Flaming Gauntlets + Glowing HDR Knuckle Gems!
-        const cuff = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 3.9, 5.2, 14), glossy(0xb91c1c, 0.55, 0.25));
-        cuff.position.set(0, -8.4, 0.3);
+        const cuff = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 3.9, 5.0, 14), glossy(0xb91c1c, 0.55, 0.25));
+        cuff.position.set(0, -3.4, 0.3);
         this._addOutline(cuff, 1.06);
 
         const gauntlet = new THREE.Mesh(new THREE.SphereGeometry(6.3, 18, 14), glossy(0xff5722, 0.38, 0.24));
         gauntlet.scale.set(1.08, 0.96, 1.15);
-        gauntlet.position.set(0, -12.2, 1.4);
+        gauntlet.position.set(0, -7.0, 1.4);
         gauntlet.castShadow = true;
         this._addOutline(gauntlet, 1.06);
 
         const thumb = new THREE.Mesh(new THREE.SphereGeometry(2.6, 10, 8), glossy(0xdc2626, 0.4, 0.28));
-        thumb.position.set(-side * 4.4, -12.2, 3.8);
+        thumb.position.set(-side * 4.4, -7.0, 3.8);
         this._addOutline(thumb, 1.08);
 
-        // 3 Glowing HDR Knuckle Gems + Flame Exhaust Ring
         const gemMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 1.5, 0.24) });
         for (const gx of [-2.4, 0, 2.4]) {
           const gem = new THREE.Mesh(new THREE.OctahedronGeometry(1.65, 0), gemMat);
-          gem.position.set(gx, -12.0, 6.9);
-          pivot.add(gem);
+          gem.position.set(gx, -6.8, 6.9);
+          forearm.add(gem);
         }
         const flameRing = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.72, 8, 16), gemMat);
         flameRing.rotation.x = Math.PI / 2;
-        flameRing.position.set(0, -6.2, 0.2);
+        flameRing.position.set(0, -1.4, 0.2);
 
-        pivot.add(cuff, gauntlet, thumb, flameRing);
+        forearm.add(cuff, gauntlet, thumb, flameRing);
+      } else if (f.accessory.id === 'frost') {
+        // NEW ACCESSORY: FROST (Glowing Ice Crystal Claws on BOTH Forearms!)
+        const bracer = new THREE.Mesh(new THREE.CylinderGeometry(4.3, 3.6, 4.8, 8), glossy(0x0284c7, 0.55, 0.2));
+        bracer.position.set(0, -3.5, 0.3);
+        this._addOutline(bracer, 1.07);
+
+        const iceFist = new THREE.Mesh(new THREE.IcosahedronGeometry(5.1, 0), glossy(0x38bdf8, 0.35, 0.16));
+        iceFist.scale.set(1.02, 0.95, 1.15);
+        iceFist.position.set(0, -6.9, 1.1);
+        iceFist.castShadow = true;
+        this._addOutline(iceFist, 1.06);
+
+        const clawGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 2.15, 2.75) });
+        const clawIceMat = glossy(0xe0f2fe, 0.4, 0.12);
+        for (let ci = -1; ci <= 1; ci++) {
+          const clawLen = ci === 0 ? 11.2 : 9.2;
+          const claw = new THREE.Mesh(new THREE.ConeGeometry(1.35, clawLen, 5), clawGlowMat);
+          claw.rotation.x = Math.PI / 2 + 0.14;
+          claw.rotation.z = ci * -0.09;
+          claw.position.set(ci * 2.35, -6.8 + Math.abs(ci) * 0.4, 6.2 + clawLen * 0.36);
+          const clawBase = new THREE.Mesh(new THREE.OctahedronGeometry(1.65, 0), clawIceMat);
+          clawBase.position.set(ci * 2.35, -6.8, 5.4);
+          forearm.add(claw, clawBase);
+        }
+
+        // Orbiting frost energy crystal halo around wrist
+        const frostHalo = new THREE.Mesh(new THREE.TorusGeometry(4.8, 0.48, 6, 18), clawGlowMat);
+        frostHalo.rotation.x = Math.PI / 2;
+        frostHalo.position.set(0, -2.2, 0.2);
+        frostRings.push(frostHalo);
+
+        forearm.add(bracer, iceFist, frostHalo);
+      } else if (f.accessory.id === 'giant') {
+        // NEW ACCESSORY: GIANT (Oversized Golden-Crimson Mechanical Titan Gauntlets!)
+        const crimsonMetal = glossy(0xdc2626, 0.68, 0.22);
+        const goldMetal = glossy(0xf59e0b, 0.82, 0.18);
+        const darkPiston = glossy(0x1e293b, 0.78, 0.28);
+        const ventGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.45, 1.58, 0.24) });
+
+        // Armored forearm cuff + twin golden hydraulic pistons
+        const armGuard = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 4.6, 5.6, 12), crimsonMetal);
+        armGuard.position.set(0, -3.2, 0.4);
+        this._addOutline(armGuard, 1.055);
+
+        const collarGold = new THREE.Mesh(new THREE.TorusGeometry(5.3, 0.95, 8, 16), goldMetal);
+        collarGold.rotation.x = Math.PI / 2;
+        collarGold.position.set(0, -0.8, 0.4);
+
+        // Massive Titan Mechanical Fist
+        const titanFist = new THREE.Mesh(new THREE.BoxGeometry(10.8, 9.6, 11.4), crimsonMetal);
+        titanFist.position.set(0, -7.8, 1.6);
+        titanFist.castShadow = true;
+        this._addOutline(titanFist, 1.055);
+
+        // Heavy Golden Brass Knuckle Bumper & Glowing Amber Power Vents
+        const knuckleBar = new THREE.Mesh(new THREE.BoxGeometry(11.4, 3.4, 3.0), goldMetal);
+        knuckleBar.position.set(0, -7.6, 7.2);
+        this._addOutline(knuckleBar, 1.06);
+
+        for (const vx of [-3.2, 0, 3.2]) {
+          const vent = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.7, 1.2), ventGlow);
+          vent.position.set(vx, -7.6, 8.6);
+          forearm.add(vent);
+        }
+
+        const titanThumb = new THREE.Mesh(new THREE.BoxGeometry(3.8, 4.6, 4.6), goldMetal);
+        titanThumb.position.set(-side * 6.2, -7.8, 4.2);
+        this._addOutline(titanThumb, 1.07);
+
+        // Twin Dorsal Hydraulic Exhaust Pipes
+        for (const px of [-2.4, 2.4]) {
+          const pipe = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.15, 5.8, 10), darkPiston);
+          pipe.position.set(px, -3.8, -4.4);
+          pipe.rotation.x = -0.22;
+          const capGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.8, 8), ventGlow);
+          capGlow.position.set(px, -1.0, -5.0);
+          forearm.add(pipe, capGlow);
+        }
+
+        forearm.add(armGuard, collarGold, titanFist, knuckleBar, titanThumb);
       } else if (side > 0 && f.accessory.id === 'cannon') {
         // Chunky Sci-Fi Twin-Rail Plasma Cannon mounted on Forearm!
         const housing = new THREE.Mesh(new THREE.CylinderGeometry(4.9, 5.6, 13.5, 16), glossy(0x5b21b6, 0.72, 0.22));
         housing.rotation.x = Math.PI / 2;
-        housing.position.set(0.5, -11.2, 5.2);
+        housing.position.set(0.5, -6.0, 5.2);
         housing.castShadow = true;
         this._addOutline(housing, 1.06);
 
         const railMat = glossy(0xe2e8f0, 0.82, 0.2);
         const topRail = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.8, 18.5), railMat);
-        topRail.position.set(0.5, -7.2, 8.8);
+        topRail.position.set(0.5, -2.0, 8.8);
         this._addOutline(topRail, 1.08);
         const botRail = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.8, 18.5), railMat);
-        botRail.position.set(0.5, -15.2, 8.8);
+        botRail.position.set(0.5, -10.0, 8.8);
         this._addOutline(botRail, 1.08);
 
         const coreGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.55, 2.35) });
         const coreTube = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 15.5, 14), coreGlow);
         coreTube.rotation.x = Math.PI / 2;
-        coreTube.position.set(0.5, -11.2, 9.6);
+        coreTube.position.set(0.5, -6.0, 9.6);
 
         const muzzleRing = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.8, 8, 18), coreGlow);
-        muzzleRing.position.set(0.5, -11.2, 16.5);
+        muzzleRing.position.set(0.5, -6.0, 16.5);
 
         const coreOrb = new THREE.Mesh(new THREE.SphereGeometry(3.2, 12, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 1.25, 2.5) }));
-        coreOrb.position.set(0.5, -11.2, 17.2);
+        coreOrb.position.set(0.5, -6.0, 17.2);
 
-        pivot.add(housing, topRail, botRail, coreTube, muzzleRing, coreOrb);
+        forearm.add(housing, topRail, botRail, coreTube, muzzleRing, coreOrb);
       } else {
-        // Oversized Stylized Anime Fighting Gloves!
-        const gloveMat = f.style.id === 'armor' ? glossy(pal.trim, 0.65, 0.24) : toon(pal.trim);
-        const glove = new THREE.Mesh(new THREE.SphereGeometry(4.6, 16, 14), gloveMat);
-        glove.scale.set(1.04, 0.96, 1.12);
-        glove.position.set(0, -11.8, 0.8);
+        // Oversized Cel-Outlined Stylized Anime Fighting Gauntlet/Glove!
+        const isDragon = f.accessory.id === 'dragon';
+        const gloveMat = isDragon
+          ? glossy(0xf59e0b, 0.65, 0.22)
+          : (f.style.id === 'armor' ? glossy(pal.trim, 0.65, 0.24) : toon(pal.trim));
+        const glove = new THREE.Mesh(new THREE.SphereGeometry(4.75, 16, 14), gloveMat);
+        glove.scale.set(1.05, 0.96, 1.14);
+        glove.position.set(0, -6.6, 0.85);
         glove.castShadow = true;
         this._addOutline(glove, 1.065);
 
-        const thumb = new THREE.Mesh(new THREE.SphereGeometry(2.05, 10, 8), gloveMat);
-        thumb.position.set(-side * 3.1, -11.6, 2.8);
+        const thumb = new THREE.Mesh(new THREE.SphereGeometry(2.1, 10, 8), gloveMat);
+        thumb.position.set(-side * 3.2, -6.4, 2.85);
         this._addOutline(thumb, 1.09);
 
-        const knuckle = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.8, 1.6), glossy(pal.sub, 0.5, 0.3));
-        knuckle.position.set(0, -11.4, 5.1);
+        const knuckle = new THREE.Mesh(
+          new THREE.BoxGeometry(6.4, 1.9, 1.7),
+          isDragon ? new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 2.1, 2.65) }) : glossy(pal.sub, 0.5, 0.3)
+        );
+        knuckle.position.set(0, -6.2, 5.25);
 
-        pivot.add(glove, thumb, knuckle);
+        forearm.add(glove, thumb, knuckle);
+
+        if (isDragon) {
+          const dragonCuff = new THREE.Mesh(
+            new THREE.TorusGeometry(3.55, 0.55, 8, 18),
+            new THREE.MeshBasicMaterial({ color: new THREE.Color(2.35, 1.85, 0.35) })
+          );
+          dragonCuff.rotation.x = Math.PI / 2;
+          dragonCuff.position.set(0, -3.4, 0.2);
+          forearm.add(dragonCuff);
+        }
       }
 
-      // Volt Katana Held in Right Hand (Curved Plasma-Edge Blade + Ornate Tsuba!)
+      // Volt Katana Held in Right Forearm (Curved Plasma-Edge Blade + Ornate Tsuba!)
       if (side > 0 && f.accessory.id === 'katana') {
         const katanaGroup = new THREE.Group();
-        katanaGroup.position.set(0.6, -11.8, 3.8);
+        katanaGroup.position.set(0.6, -6.6, 3.8);
 
         const tsuka = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.25, 7.5, 10), glossy(0x1e293b, 0.4, 0.4));
         tsuka.rotation.x = Math.PI / 2;
         tsuka.position.z = -3.2;
+        tsuka.castShadow = true;
 
         const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.5, 1.1, 16), glossy(0xfacc15, 0.85, 0.18));
-        tsuka.castShadow = true;
         tsuba.rotation.x = Math.PI / 2;
         tsuba.position.z = 0.6;
         this._addOutline(tsuba, 1.09);
 
-        // Metallic spine (mune) + Glowing HDR Plasma Edge (ha)
         const spine = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.4, 24.5), glossy(0xe2e8f0, 0.88, 0.16));
         spine.position.set(0, 0.7, 13.0);
 
@@ -927,7 +1722,6 @@ export class Scene3D {
         );
         plasmaEdge.position.set(0, -0.5, 13.6);
 
-        // Tapered katana kissaki tip
         const tip = new THREE.Mesh(
           new THREE.ConeGeometry(1.65, 5.2, 4),
           new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 2.15, 2.7) })
@@ -937,14 +1731,35 @@ export class Scene3D {
         tip.position.set(0, 0.0, 28.4);
 
         katanaGroup.add(tsuka, tsuba, spine, plasmaEdge, tip);
-        pivot.add(katanaGroup);
+        forearm.add(katanaGroup);
+        accKatana = katanaGroup;
       }
 
-      // Held Pickup Weapon & Bottle Slots on Right Hand
+      // Shadow Reverse-Grip Glowing Violet Kunai in Right Forearm
+      if (side > 0 && f.accessory.id === 'shadow') {
+        const kunaiGroup = new THREE.Group();
+        kunaiGroup.position.set(0.5, -6.5, 4.2);
+        const kHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 5.2, 8), glossy(0x1e293b, 0.5, 0.4));
+        kHandle.rotation.x = Math.PI / 2;
+        const kRing = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.35, 6, 12), glossy(0xe2e8f0, 0.8, 0.2));
+        kRing.position.z = -3.4;
+        const kBlade = new THREE.Mesh(
+          new THREE.ConeGeometry(1.9, 11.5, 4),
+          new THREE.MeshBasicMaterial({ color: new THREE.Color(1.75, 0.48, 2.55) })
+        );
+        kBlade.rotation.x = Math.PI / 2;
+        kBlade.scale.set(1.0, 1.0, 0.35);
+        kBlade.position.z = 8.2;
+        kunaiGroup.add(kHandle, kRing, kBlade);
+        forearm.add(kunaiGroup);
+        accKunai = kunaiGroup;
+      }
+
+      // Held Pickup Weapon & Bottle Slots mounted on Right Forearm (swings naturally with elbow!)
+      // Exposed on BOTH rArm.userData.* and rForearm.userData.* for 100% compatibility!
       if (side > 0) {
-        // Upgraded Baseball Bat (grip tape + wood barrel + gold collar)
         const batGroup = new THREE.Group();
-        batGroup.position.set(0.6, -11.6, 5.0);
+        batGroup.position.set(0.6, -6.4, 5.0);
         const batGrip = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.7, 7.5, 10), toon(0x1e293b));
         batGrip.rotation.x = Math.PI / 2;
         batGrip.position.z = 1.5;
@@ -958,9 +1773,8 @@ export class Scene3D {
         batGroup.add(batGrip, batWood, batBand);
         batGroup.visible = false;
 
-        // Upgraded Sci-Fi Plasma Pistol
         const pistolGroup = new THREE.Group();
-        pistolGroup.position.set(0.6, -11.4, 6.2);
+        pistolGroup.position.set(0.6, -6.2, 6.2);
         const pBody = new THREE.Mesh(new THREE.BoxGeometry(4.2, 5.2, 13.5), glossy(0x0ea5e9, 0.75, 0.2));
         pBody.position.z = 3.2;
         this._addOutline(pBody, 1.08);
@@ -973,43 +1787,35 @@ export class Scene3D {
         pistolGroup.add(pBody, pGrip, pMuzzle);
         pistolGroup.visible = false;
 
-        // Held Full Potion Bottle (`f.weapon.type === 'bottle'`)
         const bottleMesh = this._createBottleMesh(false, 0.96);
-        bottleMesh.position.set(0.6, -11.2, 5.2);
+        bottleMesh.position.set(0.6, -6.0, 5.2);
         bottleMesh.rotation.x = 0.28;
         bottleMesh.visible = false;
 
-        // Held Empty Glass Bottle (`f.weapon.type === 'emptyBottle'`)
         const emptyBottleMesh = this._createBottleMesh(true, 0.96);
-        emptyBottleMesh.position.set(0.6, -11.2, 5.2);
+        emptyBottleMesh.position.set(0.6, -6.0, 5.2);
         emptyBottleMesh.rotation.x = 0.28;
         emptyBottleMesh.visible = false;
 
-        pivot.add(batGroup, pistolGroup, bottleMesh, emptyBottleMesh);
-        pivot.userData.bat = batGroup;
-        pivot.userData.pistol = pistolGroup;
-        pivot.userData.bottle = bottleMesh;
-        pivot.userData.emptyBottle = emptyBottleMesh;
+        forearm.add(batGroup, pistolGroup, bottleMesh, emptyBottleMesh);
+        shoulder.userData.bat = batGroup;
+        shoulder.userData.pistol = pistolGroup;
+        shoulder.userData.bottle = bottleMesh;
+        shoulder.userData.emptyBottle = emptyBottleMesh;
+        forearm.userData.bat = batGroup;
+        forearm.userData.pistol = pistolGroup;
+        forearm.userData.bottle = bottleMesh;
+        forearm.userData.emptyBottle = emptyBottleMesh;
       }
 
-      body.add(pivot);
-      return pivot;
+      shoulder.add(elbow);
+      body.add(shoulder);
+      return { shoulder, elbow, forearm };
     };
-    const lArm = makeArm(-1);
-    const rArm = makeArm( 1);
-
-    // Held Bomb above head (with fuse & glowing HDR spark!)
-    const heldBomb = new THREE.Group();
-    heldBomb.position.set(0, 34 * sc.h, 2);
-    const bombBall = new THREE.Mesh(new THREE.SphereGeometry(7.2, 16, 14), glossy(0x1e293b, 0.62, 0.24));
-    this._addOutline(bombBall, 1.06);
-    const bombCap = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.0, 2.2, 12), glossy(0x475569, 0.7, 0.3));
-    bombCap.position.y = 7.2;
-    const bombSpark = new THREE.Mesh(new THREE.OctahedronGeometry(2.8, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.85, 0.2) }));
-    bombSpark.position.y = 9.6;
-    heldBomb.add(bombBall, bombCap, bombSpark);
-    heldBomb.visible = false;
-    body.add(heldBomb);
+    const leftArmParts = makeArm(-1);
+    const rightArmParts = makeArm(1);
+    const lArm = leftArmParts.shoulder, lElbow = leftArmParts.elbow, lForearm = leftArmParts.forearm;
+    const rArm = rightArmParts.shoulder, rElbow = rightArmParts.elbow, rForearm = rightArmParts.forearm;
 
     // Multi-Feather Translucent Glowing Emerald Aero-Wings (`wings` accessory!)
     let wingsL = null, wingsR = null;
@@ -1038,13 +1844,11 @@ export class Scene3D {
         const g = new THREE.Group();
         g.position.set(s * 5.2, 7.2, -td * 0.54);
 
-        // Sleek sculpted metallic leading wing-spar
         const spar = new THREE.Mesh(new THREE.CapsuleGeometry(1.1, 15, 6, 10), frameMat);
         spar.rotation.z = s * (Math.PI * 0.42);
         spar.position.set(s * 9.5, 4.5, 0);
         g.add(spar);
 
-        // 4 Layered Tapered Translucent Glowing Aero-Feathers!
         const featherDefs = [
           { len: 22, w: 4.8, x: 12.5, y: 5.5, rz: -0.14, zOff: 0.0 },
           { len: 19, w: 4.4, x: 11.2, y: 1.4, rz: -0.34, zOff: -0.5 },
@@ -1067,17 +1871,18 @@ export class Scene3D {
         return g;
       };
       wingsL = mkWing(-1);
-      wingsR = mkWing( 1);
+      wingsR = mkWing(1);
     }
 
     // =========================================================================
     // 4. SMOOTH SCULPTED ANIME CHIBI HEAD + CURVED HD FACE DECAL + HAIR / HEADGEAR
+    //    Strict child order 0..3: [headSphere, earL, earR, faceDecal] for skins.js!
     // =========================================================================
     const headY = 19.2 * sc.h;
     const headGroup = new THREE.Group();
     headGroup.position.y = headY;
 
-    // Smooth Sculpted Chibi Head Sphere (squashed vertically for adorable anime cheeks!)
+    // Index 0: Smooth Sculpted Chibi Head Sphere
     const headSphere = new THREE.Mesh(new THREE.SphereGeometry(10.2, 24, 18), skinMat);
     headSphere.scale.set(1.04, 0.96, 1.0);
     headSphere.castShadow = true;
@@ -1085,22 +1890,23 @@ export class Scene3D {
     this._addOutline(headSphere, 1.058);
     headGroup.add(headSphere);
 
-    // Cute Sculpted Chibi Ears (except under full mecha helmet)
-    if (f.style.headGear !== 'helmet') {
-      for (const s of [-1, 1]) {
-        const ear = new THREE.Mesh(new THREE.SphereGeometry(2.2, 10, 8), skinMat);
-        ear.scale.set(0.62, 1.0, 0.82);
-        ear.position.set(s * 10.3, -0.5, -0.4);
-        this._addOutline(ear, 1.08);
-        headGroup.add(ear);
-      }
+    // Indices 1..2: Cute Sculpted Chibi Ears (or hidden placeholders for full helmet so indices 0..3 stay exact!)
+    for (const s of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(2.2, 10, 8), skinMat);
+      ear.scale.set(0.62, 1.0, 0.82);
+      ear.position.set(s * 10.3, -0.5, -0.4);
+      this._addOutline(ear, 1.08);
+      if (f.style.headGear === 'helmet' && !pal.headGearOverride) ear.visible = false;
+      headGroup.add(ear);
     }
 
-    // Curved Front Face Decal Patch (seamlessly hugs front cheeks with HD 512x512 face!)
-    const isVisor = f.style.headGear === 'visor';
-    const faceNormal = getFaceTexture(pal.skin, pal.hair, pal.main, 'normal', isVisor);
-    const faceShout  = getFaceTexture(pal.skin, pal.hair, pal.main, 'shout', isVisor);
-    const faceHurt   = getFaceTexture(pal.skin, pal.hair, pal.main, 'hurt', isVisor);
+    // Index 3: Curved Front Face Decal Patch with 5 Dynamic Expressions!
+    const isVisor = f.style.headGear === 'visor' && !pal.headGearOverride;
+    const faceNormal  = getFaceTexture(pal.skin, pal.hair, pal.main, 'normal', isVisor);
+    const faceBlink   = getFaceTexture(pal.skin, pal.hair, pal.main, 'blink', isVisor);
+    const faceShout   = getFaceTexture(pal.skin, pal.hair, pal.main, 'shout', isVisor);
+    const faceHurt    = getFaceTexture(pal.skin, pal.hair, pal.main, 'hurt', isVisor);
+    const faceVictory = getFaceTexture(pal.skin, pal.hair, pal.main, 'victory', isVisor);
     const faceMat = new THREE.MeshToonMaterial({
       map: faceNormal,
       gradientMap: grad,
@@ -1118,7 +1924,7 @@ export class Scene3D {
     faceDecal.scale.set(1.04, 0.96, 1.0);
     headGroup.add(faceDecal);
 
-    // Smooth Sculpted Base Hair Crown & Back Nape (for non-helmet styles)
+    // Index 4+: Smooth Sculpted Base Hair Crown & Back Nape (for non-helmet styles)
     if (f.style.headGear !== 'helmet') {
       const hairCap = new THREE.Mesh(new THREE.SphereGeometry(10.65, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), hairMat);
       hairCap.scale.set(1.05, 0.98, 1.03);
@@ -1128,7 +1934,6 @@ export class Scene3D {
       this._addOutline(hairCap, 1.052);
       headGroup.add(hairCap);
 
-      // Back hair coverage wrapping rear skull cleanly
       const hairBack = new THREE.Mesh(
         new THREE.SphereGeometry(10.55, 18, 12, Math.PI * 1.05, Math.PI * 0.9, Math.PI * 0.28, Math.PI * 0.52),
         hairMat
@@ -1137,7 +1942,6 @@ export class Scene3D {
       this._addOutline(hairBack, 1.055);
       headGroup.add(hairBack);
 
-      // Stylized Curved Anime Forehead Bangs
       const bangDefs = [
         { x: -4.8, y: 5.4, z: 8.6, rz: 0.34, rx: 0.32, r: 2.3, h: 6.4 },
         { x: -1.4, y: 5.8, z: 9.5, rz: 0.14, rx: 0.24, r: 2.5, h: 7.0 },
@@ -1159,13 +1963,10 @@ export class Scene3D {
     let ribbonSegments = [];
 
     if (f.style.headGear === 'headband') {
-      // FIGHTER: Dynamic Swept Multi-Layer Spiky Hair + Flowing Crimson Headband with Animated Twin Tails!
       const spikeDefs = [
-        // Upper crown layer
         { x:  0.0, y: 12.2, z:  1.2, rx: -0.35, rz:  0.0,  r: 3.9, h: 9.6 },
         { x: -4.8, y: 11.4, z:  0.4, rx: -0.38, rz:  0.34, r: 3.5, h: 8.8 },
         { x:  4.8, y: 11.4, z:  0.4, rx: -0.38, rz: -0.34, r: 3.5, h: 8.8 },
-        // Swept rear/side second layer
         { x: -7.8, y:  8.4, z: -2.4, rx: -0.62, rz:  0.58, r: 3.1, h: 8.2 },
         { x:  7.8, y:  8.4, z: -2.4, rx: -0.62, rz: -0.58, r: 3.1, h: 8.2 },
         { x: -3.2, y:  9.8, z: -5.2, rx: -0.82, rz:  0.22, r: 3.4, h: 8.6 },
@@ -1180,7 +1981,6 @@ export class Scene3D {
         headGroup.add(tuft);
       }
 
-      // Sculpted Crimson Headband wrapping forehead cleanly
       const bandMat = toon(0xef4444);
       const band = new THREE.Mesh(new THREE.TorusGeometry(10.35, 1.55, 10, 28), bandMat);
       band.rotation.x = Math.PI / 2;
@@ -1194,7 +1994,6 @@ export class Scene3D {
       this._addOutline(knot, 1.08);
       headGroup.add(knot);
 
-      // Animated Twin Flowing Headband Tails!
       ribbon = new THREE.Group();
       ribbon.position.set(0, 4.0, -11.0);
       for (const s of [-1, 1]) {
@@ -1214,7 +2013,6 @@ export class Scene3D {
       }
       headGroup.add(ribbon);
     } else if (f.style.headGear === 'scarf') {
-      // SPY: Sleek Ninja Cowl/Ponytail + Billowing Multi-Segment Crimson Scarf!
       const cowlBand = new THREE.Mesh(new THREE.TorusGeometry(10.35, 1.35, 10, 26), subMat);
       cowlBand.rotation.x = Math.PI / 2;
       cowlBand.scale.set(1.04, 1.02, 1.0);
@@ -1224,7 +2022,6 @@ export class Scene3D {
       this._addOutline(metalPlate, 1.08);
       headGroup.add(cowlBand, metalPlate);
 
-      // Swept ninja ponytail blades
       for (const s of [-0.22, 0.22]) {
         const plume = new THREE.Mesh(new THREE.ConeGeometry(3.8, 10.5, 8), hairMat);
         plume.position.set(s * 6, 9.6, -5.8);
@@ -1233,7 +2030,6 @@ export class Scene3D {
         headGroup.add(plume);
       }
 
-      // Plush Neck Scarf Collar
       const scarfMat = toon(0xf43f5e);
       const scarfCollar = new THREE.Mesh(new THREE.TorusGeometry(8.1, 2.65, 12, 24), scarfMat);
       scarfCollar.rotation.x = Math.PI / 2;
@@ -1241,7 +2037,6 @@ export class Scene3D {
       this._addOutline(scarfCollar, 1.06);
       headGroup.add(scarfCollar);
 
-      // Billowing 3-Segment Articulated Crimson Ninja Scarf!
       ribbon = new THREE.Group();
       ribbon.position.set(-2.2, -8.5, -7.8);
       let parentSeg = ribbon;
@@ -1260,14 +2055,12 @@ export class Scene3D {
       }
       headGroup.add(ribbon);
     } else if (f.style.headGear === 'visor') {
-      // ESPER: Sleek Stylized Hair + Glowing Cyan Wrap-Around Cyber Visor + Glowing Headphones!
       const ahoge = new THREE.Mesh(new THREE.ConeGeometry(2.4, 7.6, 8), hairMat);
       ahoge.position.set(1.4, 12.2, 0.8);
       ahoge.rotation.set(-0.22, 0, -0.35);
       this._addOutline(ahoge, 1.08);
       headGroup.add(ahoge);
 
-      // Swept side cyber hair locks
       for (const s of [-1, 1]) {
         const lock = new THREE.Mesh(new THREE.ConeGeometry(2.5, 8.2, 8), hairMat);
         lock.position.set(s * 8.6, 2.2, 4.6);
@@ -1276,7 +2069,6 @@ export class Scene3D {
         headGroup.add(lock);
       }
 
-      // 3D Curved Glowing Cyan Sci-Fi Wrap-Around Cyber Visor
       const visorGlass = new THREE.Mesh(
         new THREE.CylinderGeometry(11.15, 11.15, 4.2, 24, 1, true, -Math.PI * 0.36, Math.PI * 0.72),
         new THREE.MeshBasicMaterial({
@@ -1290,7 +2082,6 @@ export class Scene3D {
       visorGlass.position.set(0, 0.6, 0.15);
       headGroup.add(visorGlass);
 
-      // Sleek top/bottom dark metallic visor frame arcs
       for (const vy of [2.7, -1.5]) {
         const vFrame = new THREE.Mesh(
           new THREE.TorusGeometry(11.1, 0.48, 8, 24, Math.PI * 0.74),
@@ -1302,7 +2093,6 @@ export class Scene3D {
         headGroup.add(vFrame);
       }
 
-      // Glowing Cyber Headphones + Overhead Arch
       const hpArch = new THREE.Mesh(new THREE.TorusGeometry(11.0, 1.15, 8, 24, Math.PI), glossy(0x1e293b, 0.75, 0.22));
       hpArch.position.set(0, 0.8, 0);
       this._addOutline(hpArch, 1.07);
@@ -1321,7 +2111,6 @@ export class Scene3D {
         headGroup.add(cup, ledRing);
       }
     } else if (f.style.headGear === 'helmet') {
-      // ARMOR: Rounded Mecha Knight Helmet + Glowing Golden V-Crest!
       const helmMat = glossy(pal.main, 0.65, 0.22);
       const dome = new THREE.Mesh(new THREE.SphereGeometry(11.15, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.62), helmMat);
       dome.scale.set(1.05, 1.0, 1.04);
@@ -1331,7 +2120,6 @@ export class Scene3D {
       this._addOutline(dome, 1.055);
       headGroup.add(dome);
 
-      // Sculpted Armored Cheek Guards framing the anime face
       for (const s of [-1, 1]) {
         const cheek = new THREE.Mesh(new THREE.BoxGeometry(3.2, 8.6, 8.4), helmMat);
         cheek.position.set(s * 10.2, -2.2, 2.2);
@@ -1340,14 +2128,12 @@ export class Scene3D {
         headGroup.add(cheek);
       }
 
-      // Dorsal Knight Helmet Fin Crest
       const crestFin = new THREE.Mesh(new THREE.BoxGeometry(2.6, 6.2, 13.5), trimMat);
       crestFin.position.set(0, 11.4, -0.8);
       crestFin.rotation.x = -0.12;
       this._addOutline(crestFin, 1.08);
       headGroup.add(crestFin);
 
-      // Iconic Glowing Golden Mecha V-Crest!
       const vGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.35, 1.95, 0.42) });
       const jewel = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 2.0, 2.6) }));
       jewel.position.set(0, 6.0, 11.3);
@@ -1362,23 +2148,27 @@ export class Scene3D {
       }
     }
 
-    // Attach held Giant Hammer + Ice/Mega Head-Bomb from items.js!
+    // Attach held Giant Hammer onto rForearm (adjusting y offset by +5.2 from shoulder -> elbow) + Ice/Mega Head-Bomb!
     const extraHeld = buildHeldItemMeshes(THREE);
-    if (extraHeld.hammer) { rArm.add(extraHeld.hammer); rArm.userData.hammer = extraHeld.hammer; }
+    if (extraHeld.hammer) {
+      extraHeld.hammer.position.set(0.6, -6.0, 2.4);
+      rForearm.add(extraHeld.hammer);
+      rArm.userData.hammer = extraHeld.hammer;
+      rForearm.userData.hammer = extraHeld.hammer;
+    }
     const headBomb2 = buildHeldHeadBomb(THREE);
     headBomb2.position.set(0, 34 * sc.h, 2);
     body.add(headBomb2);
-    heldBomb.visible = false;
 
-    // Anime-Inspired Skin Headgear / Flowing Hero Cape / Energy Aura override (Straw Hat, Super Spikes, Bald+Cape, Shinobi Plate!)
+    // Anime-Inspired Skin Headgear / Flowing Hero Cape / Energy Aura override (all 12 anime skins!)
     let animeCape = null, animeAura = null;
     if (pal.headGearOverride || pal.capeColor || pal.auraColor) {
       if (pal.headGearOverride) {
-        // Clear style hair/headgear extras while keeping base head sphere, ears, and face decal (children 0..4)
-        for (let ci = headGroup.children.length - 1; ci >= 0; ci--) {
-          const ch = headGroup.children[ci];
-          if (ch !== headSphere && ch !== faceDecal && ci >= 4) headGroup.remove(ch);
+        // Clear style hair/headgear extras while keeping [headSphere, earL, earR, faceDecal] at indices 0..3
+        for (let ci = headGroup.children.length - 1; ci >= 4; ci--) {
+          headGroup.remove(headGroup.children[ci]);
         }
+        ribbonSegments = [];
       }
       const res = buildAnimeHeadgear(THREE, headGroup, body, f.style.headGear, pal, hairMat, toon, glossy);
       if (res) {
@@ -1391,16 +2181,28 @@ export class Scene3D {
     body.add(headGroup);
 
     // =========================================================================
-    // 5. 3D ATTACK SLASH TRAIL MESH (Blooms on Attacks & Specials!)
+    // 5. DUAL-LAYER 3D ANIME ATTACK SLASH TRAIL (Crisp White Core + HDR Edge!)
     // =========================================================================
-    const slashGeo = new THREE.RingGeometry(24, 48, 28, 1, 0, Math.PI * 1.15);
+    const slashPivot = new THREE.Group();
+    slashPivot.position.set(0, 4, 10);
+
+    const slashGeo = new THREE.RingGeometry(23, 50, 32, 1, 0, Math.PI * 1.2);
     slashGeo.rotateX(-Math.PI / 2);
     const slashMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(2.2, 1.4, 0.3), transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false
     });
     const slashMesh = new THREE.Mesh(slashGeo, slashMat);
-    slashMesh.position.set(0, 4, 14);
-    body.add(slashMesh);
+
+    const slashCoreGeo = new THREE.RingGeometry(33, 44, 28, 1, 0.14, Math.PI * 0.92);
+    slashCoreGeo.rotateX(-Math.PI / 2);
+    const slashCoreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(2.6, 2.55, 2.35), transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false
+    });
+    const slashCoreMesh = new THREE.Mesh(slashCoreGeo, slashCoreMat);
+    slashCoreMesh.position.y = 0.6;
+
+    slashPivot.add(slashMesh, slashCoreMesh);
+    body.add(slashPivot);
 
     // =========================================================================
     // 6. ENERGY GUARD SPHERE & AMPED GOLDEN AURA RING
@@ -1420,23 +2222,949 @@ export class Scene3D {
 
     this.entitiesGroup.add(root);
     return {
-      root, body, lLeg, rLeg, lArm, rArm, headGroup, faceMat,
-      faces: { normal: faceNormal, shout: faceShout, hurt: faceHurt },
+      root, body, headGroup, faceMat,
+      lLeg, lKnee, lShin,
+      rLeg, rKnee, rShin,
+      lArm, lElbow, lForearm,
+      rArm, rElbow, rForearm,
+      faces: { normal: faceNormal, blink: faceBlink, shout: faceShout, hurt: faceHurt, victory: faceVictory },
       ribbon, ribbonSegments, cape: animeCape, aura: animeAura,
-      wingsL, wingsR, heldBomb: headBomb2, slashMesh, slashMat, guardSphere, ampRing,
-      flashMaterials: [mainMat, torsoMat, subMat, skinMat]
+      wingsL, wingsR, shadowCloak, dragonSpirit, frostRings, accKatana, accKunai,
+      heldBomb: headBomb2,
+      slashPivot, slashMesh, slashMat, slashCoreMesh, slashCoreMat,
+      guardSphere, ampRing,
+      flashMaterials: [mainMat, torsoMat, subMat, skinMat],
+      // Per-rig martial-arts animation & VFX state
+      anim: {
+        bob: 0, bp: 0, br: 0, by: 0,
+        hp: 0, hy: 0,
+        lap: -0.35, lar: 0.22, lep: -1.15,
+        rap: -0.35, rar: -0.22, rep: -1.15,
+        llp: -0.15, llr: 0, lkp: 0.32,
+        rlp: 0.15, rlr: 0, rkp: 0.32,
+        landSq: 1.0,
+        deadDrop: 0
+      },
+      blinkTimer: 2.6 + Math.random() * 1.6,
+      blinkActive: 0,
+      prevState: f.state,
+      prevAttackType: f.attackType,
+      prevOnGround: f.onGround,
+      prevFlashTimer: 0,
+      specialVfxFired: false
     };
   }
 
+  // =========================================================================
+  // AUTHENTIC MARTIAL-ARTS KEYFRAME ANIMATION ENGINE
+  // =========================================================================
+  _animateFighterRig(rig, f, game, dt) {
+    const a = rig.anim;
+    const t = f.animTime || game.time;
+    const isLobby = game.phase === 'lobby';
+    const isVictory = f.state === 'victory' || (game.phase === 'gameover' && !f.eliminated && f.state !== 'dead');
+    const isLobbyPosing = isLobby && f.isPlayer && this.lobbyPoseTimer > 0;
+    const isHeadCarry = !!(f.weapon && (f.weapon.type === 'bomb' || f.weapon.type === 'iceOrb'));
+    const isDrinking = f.attackType === 'drink' || f.state === 'drink';
+
+    // Snappy martial-arts anticipation -> whip impact -> recovery curve
+    const easeSnap = (p) => {
+      if (p < 0.20) return -(p / 0.20) * 0.32;
+      if (p < 0.48) return Math.sin(((p - 0.20) / 0.28) * (Math.PI * 0.5));
+      return Math.cos(((p - 0.48) / 0.52) * (Math.PI * 0.5));
+    };
+
+    // Detect landing from air / knocked -> juicy squash-and-stretch impulse!
+    if (!rig.prevOnGround && f.onGround) {
+      a.landSq = (rig.prevState === 'knocked' || f.attackType === 'airHeavy') ? 0.68 : 0.84;
+    }
+    a.landSq += (1.0 - a.landSq) * Math.min(1, dt * 11);
+
+    // Default: Springy Fighting-Game Idle Bounce & Boxing Guard Sway!
+    const idlePulse = Math.sin(t * 5.6);
+    const sway = Math.sin(t * 2.8);
+    let bob = idlePulse * 2.1 - 0.6;
+    let bp = 0.06 + idlePulse * 0.03;
+    let br = sway * 0.05;
+    let by = -0.18 + sway * 0.14;
+    let hp = -0.04;
+    let hy = -by * 0.55;
+
+    let lap = -0.52 + Math.sin(t * 5.6 + 0.5) * 0.10;
+    let lar = 0.24;
+    let lep = -1.32 + Math.sin(t * 5.6) * 0.12;
+    let rap = -0.42 - Math.sin(t * 5.6 + 0.5) * 0.10;
+    let rar = -0.24;
+    let rep = -1.42 - Math.sin(t * 5.6) * 0.12;
+
+    let llp = -0.22 + idlePulse * 0.05;
+    let llr = 0.06;
+    let lkp = 0.36 - idlePulse * 0.08;
+    let rlp = 0.16 - idlePulse * 0.05;
+    let rlr = -0.06;
+    let rkp = 0.28 + idlePulse * 0.08;
+
+    let immediatePitch = false;
+    let immediateYaw = false;
+    let lerpRate = 20;
+
+    // ── PRIORITY 1: LOBBY SHOWCASE TAUNT / POSE ─────────────────────────────
+    if (isLobbyPosing) {
+      const p = 1 - this.lobbyPoseTimer / Math.max(0.01, this.lobbyPoseDur);
+      const sw = easeSnap(p);
+      if (this.lobbyPoseName === 'uppercut') {
+        bob = Math.sin(p * Math.PI) * 14 - (p < 0.22 ? 5 : 0);
+        bp = -0.34 * Math.max(0, sw);
+        by = p * Math.PI * 2;
+        immediateYaw = true;
+        rap = -2.85 * Math.max(0, sw) - 0.35;
+        rep = -0.25;
+        lap = 0.45;
+        lep = -1.1;
+        rlp = -1.25 * Math.sin(p * Math.PI);
+        rkp = 1.25 * Math.sin(p * Math.PI);
+      } else if (this.lobbyPoseName === 'roundhouse') {
+        bob = Math.sin(p * Math.PI) * 5;
+        by = p * Math.PI * 2;
+        immediateYaw = true;
+        bp = -0.22 * Math.sin(p * Math.PI);
+        br = -0.42 * Math.sin(p * Math.PI);
+        const kickExt = Math.sin(p * Math.PI);
+        rlp = -1.78 * kickExt;
+        rlr = -0.38 * kickExt;
+        rkp = p < 0.32 ? 1.35 : 0.06;
+        llp = 0.12;
+        lkp = 0.28;
+        lap = -0.65; lep = -1.3;
+        rap = 0.35; rep = -1.1;
+      } else if (this.lobbyPoseName === 'victory') {
+        const pump = Math.sin(p * Math.PI * 3) * 0.22;
+        bob = Math.abs(Math.sin(p * Math.PI * 2)) * 4.5;
+        bp = -0.10;
+        by = 0.25;
+        rap = -2.75; rar = -0.22; rep = -0.35 + pump;
+        lap = -0.35; lar = 0.55; lep = -1.45;
+        hp = -0.14;
+      } else {
+        // 'special' dramatic aura charge taunt
+        const s = Math.sin(p * Math.PI);
+        bob = -4.5 * s;
+        bp = -0.22 * s;
+        lap = -1.1 * s; lar = 0.85 * s; lep = -0.95;
+        rap = -1.1 * s; rar = -0.85 * s; rep = -0.95;
+        llp = -0.45 * s; lkp = 0.72 * s;
+        rlp = -0.45 * s; rkp = 0.72 * s;
+      }
+      lerpRate = 26;
+    }
+    // ── PRIORITY 2: DEAD (DRAMATIC KO COLLAPSE!) ────────────────────────────
+    else if (f.state === 'dead') {
+      a.deadDrop = Math.min(1, a.deadDrop + dt * 4.6);
+      const d = 1 - Math.pow(1 - a.deadDrop, 2.2);
+      bob = -13.5 * d;
+      bp = (Math.PI * 0.52) * d;
+      br = 0.28 * d;
+      by = 0.35 * d;
+      lap = -0.45 * d; lar = 1.18 * d; lep = -0.35;
+      rap = -0.25 * d; rar = -1.25 * d; rep = -0.42;
+      llp = 0.28 * d; llr = 0.26 * d; lkp = 0.38;
+      rlp = -0.18 * d; rlr = -0.32 * d; rkp = 0.52;
+      hp = 0.32 * d;
+      lerpRate = 18;
+    }
+    // ── PRIORITY 3: VICTORY (HEROIC FIST-PUMP FLEX!) ────────────────────────
+    else if (isVictory) {
+      a.deadDrop = 0;
+      const pump = Math.sin(t * 7.5);
+      bob = Math.abs(Math.sin(t * 4.2)) * 3.8;
+      bp = -0.09;
+      br = Math.sin(t * 3.2) * 0.06;
+      by = 0.22;
+      hp = -0.14 + Math.sin(t * 4.2) * 0.05;
+      hy = -0.15;
+      // Right fist pumps skyward heroically, left arm flexed strong at side!
+      rap = -2.72 + pump * 0.16;
+      rar = -0.26;
+      rep = -0.42 + pump * 0.24;
+      lap = -0.45;
+      lar = 0.58;
+      lep = -1.52;
+      llp = -0.18; llr = 0.12; lkp = 0.25;
+      rlp = 0.14; rlr = -0.12; rkp = 0.22;
+      lerpRate = 16;
+    }
+    // ── PRIORITY 4: CHARGING SMASH ──────────────────────────────────────────
+    else if (f.chargingSmash > 0.05) {
+      const vib = Math.sin(t * 52) * 0.05 * f.chargingSmash;
+      bob = -5.4 - f.chargingSmash * 2.0;
+      bp = -0.26 + vib;
+      by = -0.78 - f.chargingSmash * 0.25;
+      hy = 0.65;
+      rap = -2.15; rar = -0.45; rep = -1.15;
+      lap = -1.05; lar = 0.35; lep = -1.35;
+      llp = -0.68; lkp = 1.05;
+      rlp = 0.32; rkp = 0.65;
+      lerpRate = 24;
+    }
+    // ── PRIORITY 5: DODGE ROLL (FULL 360° FORWARD SOMERSAULT!) ──────────────
+    else if (f.state === 'roll') {
+      const p = 1 - f.stateTimer / 0.30;
+      bob = -4.5 + Math.sin(p * Math.PI) * 5.0;
+      bp = p * Math.PI * 2;
+      immediatePitch = true;
+      by = 0; br = 0;
+      lap = -1.25; lar = 0.12; lep = -1.55;
+      rap = -1.25; rar = -0.12; rep = -1.55;
+      llp = -1.35; lkp = 1.85;
+      rlp = -1.35; rkp = 1.85;
+      hp = 0.52;
+      lerpRate = 32;
+    }
+    // ── PRIORITY 6: KNOCKED (SPINNING AIRBORNE TUMBLE!) ─────────────────────
+    else if (f.state === 'knocked') {
+      bp = f.tumbleAngle || (t * 11);
+      immediatePitch = true;
+      br = Math.sin(t * 9) * 0.38;
+      by = Math.cos(t * 7) * 0.28;
+      lap = -0.85; lar = 1.05; lep = -0.45;
+      rap = -0.85; rar = -1.05; rep = -0.45;
+      llp = 0.55; llr = 0.24; lkp = 0.95;
+      rlp = -0.65; rlr = -0.24; rkp = 0.72;
+      hp = -0.35;
+      lerpRate = 30;
+    }
+    // ── PRIORITY 7: HURT (IMPACT STAGGER RECOIL!) ───────────────────────────
+    else if (f.state === 'hurt') {
+      bob = -1.8;
+      bp = -0.48;
+      br = Math.sin(t * 36) * 0.12;
+      by = 0;
+      hp = -0.38;
+      lap = -0.78; lar = 0.72; lep = -0.52;
+      rap = -0.78; rar = -0.72; rep = -0.52;
+      llp = -0.28; lkp = 0.55;
+      rlp = 0.32; rkp = 0.48;
+      lerpRate = 28;
+    }
+    // ── PRIORITY 8: GUARD (CROSSED FOREARMS X-BRACE!) ───────────────────────
+    else if (f.state === 'guard') {
+      bob = -4.2;
+      bp = 0.18;
+      by = 0;
+      hp = 0.12;
+      lap = -1.18; lar = -0.62; lep = -1.42;
+      rap = -1.18; rar = 0.62; rep = -1.42;
+      llp = -0.52; llr = 0.18; lkp = 0.86;
+      rlp = -0.22; rlr = -0.18; rkp = 0.72;
+      lerpRate = 26;
+    }
+    // ── PRIORITY 9: ATTACKS, COMBOS, GRABS, DRINK & SPECIALS ────────────────
+    else if (f.state === 'attack' || f.state === 'special' || isDrinking) {
+      const p = Math.max(0, Math.min(1, 1 - f.stateTimer / Math.max(0.01, f.attackDur || 0.35)));
+      const sw = easeSnap(p);
+      const at = f.attackType || (isDrinking ? 'drink' : 'light1');
+      lerpRate = 28;
+
+      if (at === 'drink') {
+        // Tilt head back + bend elbow to raise green potion bottle to mouth with gulp bob!
+        const gulp = Math.sin(p * Math.PI * 5) * 0.08;
+        bob = 1.6 + Math.sin(p * Math.PI * 5) * 0.9;
+        bp = -0.26;
+        by = 0.16;
+        hp = -0.52 + gulp;
+        rap = -1.62 + gulp; rar = 0.36; rep = -1.55;
+        lap = 0.22; lar = 0.44; lep = -1.18;
+        llp = -0.12; lkp = 0.25;
+        rlp = 0.14; rkp = 0.22;
+      } else if (at === 'light1') {
+        // Combo Hit 1: Crisp Snap Right Jab (elbow whips from chambered -> razor straight!)
+        const ext = Math.max(0, sw);
+        bob = -1.2;
+        bp = 0.18 * ext;
+        by = -0.68 * sw;
+        hy = 0.48 * sw;
+        rap = -1.68 * ext - 0.22;
+        rar = -0.14;
+        rep = -1.42 * (1 - ext) - 0.04;
+        lap = -0.62; lar = 0.28; lep = -1.55;
+        llp = -0.45 * ext; lkp = 0.58 * ext + 0.22;
+        rlp = 0.42 * ext; rkp = 0.36;
+      } else if (at === 'light2') {
+        // Combo Hit 2: Explosive Torso-Twist Left Cross Punch!
+        const ext = Math.max(0, sw);
+        bob = -1.6;
+        bp = 0.22 * ext;
+        by = 0.78 * sw;
+        hy = -0.55 * sw;
+        lap = -1.78 * ext - 0.22;
+        lar = 0.16;
+        lep = -1.48 * (1 - ext) - 0.04;
+        rap = 0.48 * ext; rar = -0.35; rep = -1.25;
+        rlp = -0.52 * ext; rkp = 0.65 * ext + 0.22;
+        llp = 0.48 * ext; lkp = 0.38;
+      } else if (at === 'light3') {
+        // Combo Hit 3: Spinning High Roundhouse Kick (hip drives high + knee snaps straight!)
+        const peak = Math.sin(p * Math.PI);
+        bob = 3.2 * peak;
+        by = p * Math.PI * 2;
+        immediateYaw = true;
+        bp = -0.26 * peak;
+        br = -0.48 * peak;
+        rlp = -1.82 * peak;
+        rlr = -0.42 * peak;
+        // Chamber knee early, then whip shin razor-straight at peak impact!
+        rkp = p < 0.28 ? 1.45 : (p < 0.68 ? 0.06 : 1.05);
+        llp = 0.14; lkp = 0.34;
+        lap = -0.75; lar = 0.55; lep = -1.35;
+        rap = 0.38; rar = -0.65; rep = -1.05;
+      } else if (at === 'light4') {
+        // Combo Hit 4: Leaping Dragon Uppercut / Tornado Finisher!
+        const peak = Math.sin(p * Math.PI);
+        bob = (p < 0.18 ? -5.5 * (p / 0.18) : 14.5 * peak);
+        by = p * Math.PI * 3.5;
+        immediateYaw = true;
+        bp = -0.32 * peak;
+        rap = -2.92 * peak - 0.35; rar = -0.18; rep = -0.22;
+        lap = 0.55 * peak; lar = 0.65; lep = -1.25;
+        rlp = -1.35 * peak; rkp = 1.38 * peak;
+        llp = 0.42 * peak; lkp = 0.22;
+        hp = -0.28 * peak;
+      } else if (at === 'sweep') {
+        // Low Leg-Sweep Crouch!
+        const peak = Math.sin(p * Math.PI);
+        bob = -9.6 * peak;
+        bp = 0.46 * peak;
+        by = p * Math.PI * 2;
+        immediateYaw = true;
+        rlp = -1.55 * peak; rlr = -0.55 * peak; rkp = 0.08;
+        llp = -0.85 * peak; lkp = 1.65 * peak;
+        lap = -0.95 * peak; lar = 0.72; lep = -0.35;
+        rap = -0.65 * peak; rar = -0.85; rep = -0.45;
+      } else if (at === 'launcher') {
+        // Deep coiled dip -> Rising Dragon Uppercut Launcher!
+        const ext = Math.max(0, sw);
+        bob = p < 0.22 ? -6.5 * (p / 0.22) : 8.5 * ext;
+        bp = -0.44 * sw;
+        by = -0.65 * sw;
+        rap = -2.95 * ext - 0.2; rar = -0.12; rep = -0.28 * (1 - ext) - 0.15;
+        lap = 0.52 * ext; lar = 0.48; lep = -1.35;
+        rlp = -1.18 * ext; rkp = 1.25 * ext;
+        llp = 0.35 * ext; lkp = 0.18;
+        hp = -0.34 * ext;
+      } else if (at === 'grab') {
+        // Two-Hand Clinch Grab Lunge!
+        const reach = Math.sin(p * Math.PI);
+        bob = -2.2 * reach;
+        bp = 0.36 * reach;
+        lap = -1.52 * reach - 0.25; lar = -0.22 * reach; lep = -0.45;
+        rap = -1.52 * reach - 0.25; rar = 0.22 * reach; rep = -0.45;
+        llp = -0.48 * reach; lkp = 0.65;
+        rlp = 0.38 * reach; rkp = 0.45;
+      } else if (at === 'suplex') {
+        // Two-Hand Grab + Dramatic Overhead Suplex Arch & Slam!
+        if (p < 0.35) {
+          const sp = p / 0.35;
+          bob = -4.5 * sp;
+          bp = 0.42 * sp;
+          lap = -1.45; lar = -0.25; lep = -0.85;
+          rap = -1.45; rar = 0.25; rep = -0.85;
+        } else if (p < 0.72) {
+          const sp = (p - 0.35) / 0.37;
+          bob = 7.5 * Math.sin(sp * Math.PI);
+          bp = 0.42 - sp * 1.95; // Dramatic backward bridge arch overhead!
+          lap = -2.85; lar = -0.15; lep = -0.35;
+          rap = -2.85; rar = 0.15; rep = -0.35;
+          llp = -0.55; lkp = 0.75;
+          rlp = -0.55; rkp = 0.75;
+        } else {
+          const sp = (p - 0.72) / 0.28;
+          bob = -5.5 * (1 - sp);
+          bp = -1.53 * (1 - sp) + 0.3 * sp;
+          lap = -2.1; lep = -0.6;
+          rap = -2.1; rep = -0.6;
+        }
+        immediatePitch = true;
+      } else if (at === 'throw') {
+        const ext = Math.max(0, sw);
+        bp = 0.28 * ext;
+        by = -0.82 * sw;
+        rap = -2.25 * sw - 0.2; rar = -0.22; rep = -0.25 * (1 - ext);
+        lap = 0.45 * ext; lep = -1.1;
+      } else if (at === 'pistol') {
+        const recoil = Math.sin(p * Math.PI);
+        bp = -0.14 * recoil;
+        by = -0.35;
+        hy = 0.32;
+        rap = -1.58 - recoil * 0.35; rar = -0.06; rep = -0.08;
+        lap = -0.75; lar = 0.35; lep = -1.35;
+      } else if (['heavy', 'batLight', 'batHeavy', 'hammerLight', 'hammerHeavy', 'chargeSmash', 'counter'].includes(at)) {
+        const ext = Math.max(0, sw);
+        const isBat = at === 'batLight' || at === 'batHeavy';
+        const isHammer = at === 'hammerLight' || at === 'hammerHeavy';
+        if (isBat) {
+          // Baseball Homerun Full-Torso Horizontal Swing!
+          bob = -2.5 * ext;
+          bp = 0.22 * ext;
+          by = -1.35 + p * 2.75;
+          rap = -1.45; rar = -0.78 + p * 1.45; rep = -0.15;
+          lap = -1.25; lar = 0.55; lep = -0.95;
+        } else if (isHammer) {
+          // Giant Hammer Overhead Two-Hand Earth-Slam!
+          const lift = p < 0.30 ? -(p / 0.30) : Math.sin(((p - 0.30) / 0.70) * Math.PI);
+          bob = p < 0.30 ? 3.5 : -6.5 * Math.max(0, lift);
+          bp = p < 0.30 ? -0.38 : 0.65 * Math.max(0, lift);
+          rap = p < 0.30 ? -3.05 : -1.15; rep = p < 0.30 ? -0.55 : -0.12;
+          lap = p < 0.30 ? -2.85 : -1.05; lep = -0.45;
+          llp = -0.55; lkp = 0.85;
+          rlp = 0.35; rkp = 0.55;
+        } else {
+          // Heavy / Charge Smash / Counter Haymaker!
+          bob = -3.2 * ext;
+          bp = 0.44 * sw;
+          by = -0.95 * sw;
+          rap = -2.45 * sw - 0.2; rar = -0.28; rep = -0.12;
+          lap = -1.55 * ext; lar = 0.45; lep = -0.95;
+          llp = -0.58 * ext; lkp = 0.78;
+          rlp = 0.52 * ext; rkp = 0.42;
+        }
+      } else if (at === 'dashLight') {
+        bp = 0.62;
+        by = -0.55;
+        rap = -1.72; rar = -0.14; rep = -0.06;
+        lap = 0.82; lar = 0.36; lep = -0.85;
+        llp = -0.62; lkp = 0.58;
+        rlp = 0.72; rkp = 0.78;
+      } else if (at === 'dashHeavy') {
+        // Low Sliding Kick!
+        bob = -8.2;
+        bp = -0.62;
+        rlp = -1.72; rkp = 0.06;
+        llp = 0.45; lkp = 1.48;
+        lap = 0.55; lar = 0.65; lep = -0.35;
+        rap = -0.55; rar = -0.65; rep = -0.95;
+      } else if (at === 'airLight1') {
+        // Classic Flying Jump-Kick!
+        bp = -0.32;
+        rlp = -1.68; rkp = 0.06;
+        llp = 0.38; lkp = 1.55;
+        lap = -0.75; lar = 0.58; lep = -1.25;
+        rap = 0.45; rar = -0.65; rep = -1.05;
+      } else if (at === 'airLight2') {
+        // Spinning Double Air-Kick!
+        by = p * Math.PI * 2;
+        immediateYaw = true;
+        bp = -0.22;
+        rlp = -1.72; rkp = 0.08;
+        llp = 0.65; lkp = 1.25;
+        lap = -0.55; lar = 0.85; lep = -0.85;
+        rap = -0.55; rar = -0.85; rep = -0.85;
+      } else if (at === 'airHeavy') {
+        // METEOR DIVE SLAM!
+        bp = 0.86;
+        bob = -2.0;
+        lap = -2.42; lar = -0.18; lep = -0.35;
+        rap = -2.42; rar = 0.18; rep = -0.35;
+        llp = -0.85; lkp = 1.48;
+        rlp = -0.75; rkp = 1.48;
+      } else if (at === 'special_blaze') {
+        by = p * Math.PI * 6;
+        immediateYaw = true;
+        bp = 0.18;
+        lap = -0.65; lar = 1.38; lep = -0.25;
+        rap = -0.65; rar = -1.38; rep = -0.25;
+        llp = -0.45; lkp = 0.88;
+        rlp = 0.35; rkp = 0.88;
+      } else if (at === 'special_katana') {
+        // Thunder Iaido Dash Draw-Slash!
+        bp = 0.54;
+        by = -1.1 + p * 2.4;
+        rap = -1.85; rar = -1.1 + p * 2.1; rep = -0.08;
+        lap = 0.65; lar = 0.55; lep = -0.95;
+        llp = -0.72; lkp = 0.88;
+        rlp = 0.68; rkp = 0.45;
+      } else if (at === 'special_cannon') {
+        const kick = Math.sin(p * Math.PI);
+        bp = -0.24 * kick;
+        by = -0.45;
+        rap = -1.58 - kick * 0.25; rar = -0.05; rep = -0.04;
+        lap = -1.15; lar = 0.48; lep = -1.25;
+        llp = -0.55; lkp = 0.78;
+        rlp = 0.48; rkp = 0.42;
+      } else if (at === 'special_wings') {
+        by = p * Math.PI * 4.5;
+        immediateYaw = true;
+        bp = -0.22;
+        lap = -2.45; lar = 0.65; lep = -0.35;
+        rap = -2.45; rar = -0.65; rep = -0.35;
+        llp = -1.05; lkp = 1.25;
+        rlp = 0.42; rkp = 0.35;
+      } else if (at === 'special_frost') {
+        // Cross-claw windup -> Explosive Glacier Slash!
+        if (p < 0.32) {
+          const cp = p / 0.32;
+          bob = -4.2 * cp;
+          bp = -0.22 * cp;
+          lap = -1.45; lar = -0.65; lep = -1.25;
+          rap = -1.45; rar = 0.65; rep = -1.25;
+        } else {
+          const sp = (p - 0.32) / 0.68;
+          const burst = Math.sin(sp * Math.PI);
+          bob = -3.0 * burst;
+          bp = 0.45 * burst;
+          lap = -1.55; lar = 1.15 * burst; lep = -0.15;
+          rap = -1.55; rar = -1.15 * burst; rep = -0.15;
+          llp = -0.55; lkp = 0.85;
+          rlp = 0.45; rkp = 0.52;
+        }
+      } else if (at === 'special_giant') {
+        // Giant Titan Leap -> Two-Fist Earthquake Ground Pound!
+        if (p < 0.34) {
+          const lp = p / 0.34;
+          bob = 11.5 * Math.sin(lp * Math.PI * 0.5);
+          bp = -0.38 * lp;
+          lap = -2.95 * lp; lar = 0.25; lep = -0.45;
+          rap = -2.95 * lp; rar = -0.25; rep = -0.45;
+          llp = -0.65 * lp; lkp = 1.15 * lp;
+          rlp = -0.65 * lp; rkp = 1.15 * lp;
+        } else {
+          const sp = Math.min(1, (p - 0.34) / 0.32);
+          bob = -8.5 * sp;
+          bp = 0.78 * sp;
+          lap = -1.35; lar = 0.15; lep = -0.12;
+          rap = -1.35; rar = -0.15; rep = -0.12;
+          llp = -0.78; lkp = 1.25;
+          rlp = -0.45; rkp = 1.05;
+        }
+      } else if (at === 'special_shadow') {
+        // Shinobi Hand-Seal -> Phantom Teleport Spin Slash!
+        if (p < 0.28) {
+          bob = -5.5;
+          bp = 0.32;
+          lap = -1.15; lar = -0.48; lep = -1.45;
+          rap = -1.15; rar = 0.48; rep = -1.45;
+        } else {
+          const sp = (p - 0.28) / 0.72;
+          by = sp * Math.PI * 4;
+          immediateYaw = true;
+          bp = 0.46;
+          rap = -1.68; rar = -0.95; rep = -0.15;
+          lap = 0.75; lar = 0.85; lep = -0.45;
+        }
+      } else if (at === 'special_dragon') {
+        // Iconic Two-Hand Dragon Kamehameha Charge -> Explosive Beam Thrust!
+        if (p < 0.30) {
+          const cp = p / 0.30;
+          bob = -4.6 * cp;
+          bp = 0.16 * cp;
+          by = -0.92 * cp;
+          hy = 0.78 * cp;
+          rap = -0.55; rar = 0.32; rep = -1.45;
+          lap = -0.95; lar = -0.48; lep = -1.35;
+          llp = -0.62; lkp = 0.95;
+          rlp = 0.35; rkp = 0.65;
+        } else {
+          const vib = Math.sin(t * 58) * 0.04;
+          bob = -3.8;
+          bp = 0.22 + vib;
+          by = 0;
+          hy = 0;
+          lap = -1.58 + vib; lar = -0.24; lep = -0.12;
+          rap = -1.58 - vib; rar = 0.24; rep = -0.12;
+          llp = -0.58; lkp = 0.82;
+          rlp = 0.55; rkp = 0.48;
+        }
+      } else {
+        // Generic clean martial strike fallback
+        const ext = Math.max(0, sw);
+        rap = -1.72 * ext - 0.15;
+        rep = -1.2 * (1 - ext) - 0.08;
+        by = -0.55 * sw;
+      }
+    }
+    // ── PRIORITY 10: AIRBORNE (JUMP / FALL) ─────────────────────────────────
+    else if (!f.onGround) {
+      const rising = (f.vy || 0) > 35;
+      bob = 1.2;
+      bp = rising ? -0.12 : 0.16;
+      by = 0;
+      lap = rising ? -1.45 : -0.95; lar = 0.55; lep = -0.75;
+      rap = rising ? -1.45 : -0.95; rar = -0.55; rep = -0.75;
+      llp = rising ? -0.92 : -0.45; lkp = rising ? 1.35 : 0.85;
+      rlp = rising ? 0.38 : 0.25; rkp = rising ? 0.62 : 0.55;
+      lerpRate = 18;
+    }
+    // ── PRIORITY 11: LEAN-FORWARD ANIME SPRINT & ATHLETIC RUN ───────────────
+    else if (f.state === 'move' || f.state === 'dash') {
+      a.deadDrop = 0;
+      const isDash = f.state === 'dash';
+      const spd = isDash ? 17.5 : 11.8;
+      const stride = isDash ? 1.18 : 0.74;
+      const ph = t * spd;
+      const s = Math.sin(ph);
+      const c = Math.cos(ph);
+
+      bob = Math.abs(s) * (isDash ? 4.8 : 3.2) - (isDash ? 2.2 : 0.8);
+      bp = isDash ? 0.48 : 0.18;
+      br = s * (isDash ? 0.11 : 0.05);
+      by = -s * (isDash ? 0.28 : 0.16); // Subtle athletic torso counter-twist!
+      hp = isDash ? -0.34 : -0.10;
+      hy = -by * 0.6;
+
+      // Dynamic elbow-pumping arms!
+      lap = s * (isDash ? 1.05 : 0.68) - (isDash ? 0.15 : 0.25);
+      rap = -s * (isDash ? 1.05 : 0.68) - (isDash ? 0.15 : 0.25);
+      lar = isDash ? 0.26 : 0.20;
+      rar = isDash ? -0.26 : -0.20;
+      lep = isDash ? (-1.55 + Math.max(0, -s) * 0.45) : (-1.15 + Math.max(0, -s) * 0.35);
+      rep = isDash ? (-1.55 + Math.max(0, s) * 0.45) : (-1.15 + Math.max(0, s) * 0.35);
+
+      // Authentic knee flexion cycle (knee folds high on recovery swing, snaps near-straight on drive!)
+      llp = -s * stride;
+      rlp = s * stride;
+      lkp = Math.max(0.10, (isDash ? 0.78 : 0.52) + c * (isDash ? 0.75 : 0.46));
+      rkp = Math.max(0.10, (isDash ? 0.78 : 0.52) - c * (isDash ? 0.75 : 0.46));
+      lerpRate = 22;
+    } else {
+      a.deadDrop = 0;
+    }
+
+    // Override arms upward cleanly when carrying Bomb or Ice Orb overhead!
+    if (isHeadCarry && f.state !== 'dead' && f.state !== 'knocked' && f.state !== 'roll') {
+      lap = -2.85; lar = -0.18; lep = -0.38;
+      rap = -2.85; rar = 0.18; rep = -0.38;
+    }
+
+    // Smooth spring-damped joint interpolation
+    const k = Math.min(1, dt * lerpRate);
+    const lerp = (cur, target) => cur + (target - cur) * k;
+
+    a.bob = lerp(a.bob, bob);
+    a.bp  = immediatePitch ? bp : lerp(a.bp, bp);
+    a.br  = lerp(a.br, br);
+    a.by  = immediateYaw ? by : lerp(a.by, by);
+    a.hp  = lerp(a.hp, hp);
+    a.hy  = lerp(a.hy, hy);
+
+    a.lap = lerp(a.lap, lap); a.lar = lerp(a.lar, lar); a.lep = lerp(a.lep, lep);
+    a.rap = lerp(a.rap, rap); a.rar = lerp(a.rar, rar); a.rep = lerp(a.rep, rep);
+    a.llp = lerp(a.llp, llp); a.llr = lerp(a.llr, llr); a.lkp = lerp(a.lkp, lkp);
+    a.rlp = lerp(a.rlp, rlp); a.rlr = lerp(a.rlr, rlr); a.rkp = lerp(a.rkp, rkp);
+
+    // Apply Transform to Articulated Multi-Joint Skeleton!
+    const poseSq = (f.pose && f.pose.sqY) ? f.pose.sqY : 1.0;
+    const finalSqY = poseSq * a.landSq;
+    const sqXZ = 1 / Math.sqrt(Math.max(0.55, finalSqY));
+
+    const facingYaw = (isLobby && f.isPlayer && this.lobbyYawOverride) ? this.lobbyYaw : f.facing;
+    rig.root.position.set(f.x, f.y, f.z);
+    rig.body.position.y = 20 + a.bob;
+    rig.body.rotation.set(a.bp, facingYaw + a.by, a.br, 'YXZ');
+    rig.body.scale.set(sqXZ, finalSqY, sqXZ);
+
+    rig.headGroup.rotation.set(a.hp, a.hy, 0, 'YXZ');
+
+    rig.lArm.rotation.set(a.lap, 0, a.lar);
+    rig.lElbow.rotation.x = a.lep;
+    rig.rArm.rotation.set(a.rap, 0, a.rar);
+    rig.rElbow.rotation.x = a.rep;
+
+    rig.lLeg.rotation.set(a.llp, 0, a.llr);
+    rig.lKnee.rotation.x = a.lkp;
+    rig.rLeg.rotation.set(a.rlp, 0, a.rlr);
+    rig.rKnee.rotation.x = a.rkp;
+
+    // ── DYNAMIC FACIAL EXPRESSIONS (normal / blink / shout / hurt / victory) ─
+    rig.blinkTimer -= dt;
+    if (rig.blinkTimer <= 0) {
+      rig.blinkActive = 0.14;
+      rig.blinkTimer = 2.8 + Math.random() * 1.6;
+    }
+    if (rig.blinkActive > 0) rig.blinkActive -= dt;
+
+    let expr = 'normal';
+    if (f.state === 'hurt' || f.state === 'knocked' || f.state === 'dead') {
+      expr = 'hurt';
+    } else if (isVictory || (isLobbyPosing && this.lobbyPoseName === 'victory')) {
+      expr = 'victory';
+    } else if (((f.state === 'attack' || f.state === 'special') && !isDrinking) || f.chargingSmash > 0.1 || isLobbyPosing) {
+      expr = 'shout';
+    } else if (rig.blinkActive > 0 && !isDrinking) {
+      expr = 'blink';
+    }
+    if (rig.faceMat.map !== rig.faces[expr]) {
+      rig.faceMat.map = rig.faces[expr];
+      rig.faceMat.needsUpdate = true;
+    }
+
+    // ── SECONDARY ACCESSORY & CLOTH PHYSICS ──────────────────────────────────
+    if (rig.ribbonSegments && rig.ribbonSegments.length) {
+      const waveSpd = (f.state === 'dash' || !f.onGround) ? 18 : 11;
+      for (const seg of rig.ribbonSegments) {
+        seg.mesh.rotation.x = seg.baseX + Math.sin(t * waveSpd + seg.phase) * seg.amp;
+        seg.mesh.rotation.z = Math.cos(t * (waveSpd * 0.7) + seg.phase) * (seg.amp * 0.45);
+      }
+    } else if (rig.ribbon) {
+      rig.ribbon.rotation.x = Math.sin(t * 12) * 0.35;
+    }
+
+    if (rig.wingsL && rig.wingsR) {
+      const flapSpd = (!f.onGround || f.state === 'special') ? 19 : 10;
+      const flapAmp = (!f.onGround || f.state === 'special') ? 0.48 : 0.28;
+      const fl = Math.sin(t * flapSpd) * flapAmp;
+      rig.wingsL.rotation.y = -0.34 + fl;
+      rig.wingsR.rotation.y = 0.34 - fl;
+      rig.wingsL.rotation.z = fl * 0.22;
+      rig.wingsR.rotation.z = -fl * 0.22;
+    }
+
+    if (rig.cape) {
+      const moveBoost = (f.state === 'dash' || !f.onGround) ? 0.45 : (f.state === 'move' ? 0.24 : 0.08);
+      rig.cape.rotation.x = moveBoost + Math.sin(t * 11) * 0.14;
+    }
+
+    if (rig.shadowCloak) {
+      const cloakBoost = (f.state === 'dash' || !f.onGround || f.state === 'special') ? 0.52 : (f.state === 'move' ? 0.26 : 0.08);
+      rig.shadowCloak.rotation.x = cloakBoost + Math.sin(t * 12.5) * 0.15;
+    }
+
+    if (rig.dragonSpirit) {
+      const ds = rig.dragonSpirit;
+      const bp0 = ds.userData.basePos;
+      const excited = (f.state === 'attack' || f.state === 'special' || f.chargingSmash > 0.1 || isLobbyPosing);
+      const orbitSpd = excited ? 7.5 : 2.6;
+      ds.position.set(
+        bp0.x + Math.cos(t * 2.1) * 2.6,
+        bp0.y + Math.sin(t * 3.4) * 3.2,
+        bp0.z + Math.sin(t * 2.1) * 2.4
+      );
+      ds.userData.orbitA.rotation.z += dt * orbitSpd;
+      ds.userData.orbitA.rotation.y += dt * (orbitSpd * 0.55);
+      ds.userData.orbitB.rotation.x -= dt * (orbitSpd * 0.85);
+      const pulse = (excited ? 1.24 : 1.0) + Math.sin(t * 10) * 0.08;
+      ds.scale.setScalar(pulse);
+    }
+
+    if (rig.frostRings && rig.frostRings.length) {
+      for (let i = 0; i < rig.frostRings.length; i++) {
+        rig.frostRings[i].rotation.z = t * (i === 0 ? 4.5 : -4.5);
+      }
+    }
+
+    if (rig.aura) {
+      rig.aura.rotation.y = game.time * 2.6;
+      const ap = 1 + Math.sin(game.time * 12) * 0.07;
+      rig.aura.scale.set(ap, 1 + Math.sin(game.time * 9) * 0.1, ap);
+    }
+
+    // ── WEAPONS & ACCESSORY HAND VISIBILITY ──────────────────────────────────
+    const wType = f.weapon ? f.weapon.type : null;
+    rig.heldBomb.visible = isHeadCarry;
+    if (isHeadCarry && rig.heldBomb.userData?.setType) rig.heldBomb.userData.setType(wType);
+    if (rig.rArm.userData.bat) rig.rArm.userData.bat.visible = wType === 'bat';
+    if (rig.rArm.userData.hammer) rig.rArm.userData.hammer.visible = wType === 'hammer';
+    if (rig.rArm.userData.pistol) rig.rArm.userData.pistol.visible = wType === 'pistol';
+    if (rig.rArm.userData.bottle) rig.rArm.userData.bottle.visible = wType === 'bottle';
+    if (rig.rArm.userData.emptyBottle) rig.rArm.userData.emptyBottle.visible = wType === 'emptyBottle';
+    const hasHandWeapon = !!(wType && !isHeadCarry);
+    if (rig.accKatana) rig.accKatana.visible = !hasHandWeapon;
+    if (rig.accKunai) rig.accKunai.visible = !hasHandWeapon;
+
+    // ── DUAL-LAYER 3D ANIME SLASH TRAIL (Tilted dynamically per move!) ───────
+    const showSlash = ((f.state === 'attack' || f.state === 'special') && !isDrinking && f.attackType !== 'grab' && f.attackType !== 'pistol')
+                   || (isLobbyPosing && (this.lobbyPoseName === 'uppercut' || this.lobbyPoseName === 'roundhouse'));
+    if (showSlash) {
+      const prog = isLobbyPosing
+        ? (1 - this.lobbyPoseTimer / Math.max(0.01, this.lobbyPoseDur))
+        : (1 - f.stateTimer / Math.max(0.01, f.attackDur));
+      if (prog > 0.12 && prog < 0.88) {
+        const alpha = Math.sin(((prog - 0.12) / 0.76) * Math.PI);
+        const isSp = f.state === 'special';
+        const at = isLobbyPosing ? this.lobbyPoseName : f.attackType;
+        const isHv = ['heavy', 'batHeavy', 'hammerHeavy', 'light3', 'light4', 'sweep', 'dashHeavy', 'chargeSmash', 'counter', 'launcher', 'uppercut', 'roundhouse'].includes(at);
+        const scSlash = isSp ? 1.6 : (isHv ? 1.24 : 0.92);
+
+        // Dynamic slash plane tilt per martial-arts move!
+        let tiltX = 0, tiltZ = 0;
+        if (at === 'launcher' || at === 'light4' || at === 'uppercut' || at === 'hammerHeavy' || at === 'airHeavy') {
+          tiltZ = Math.PI * 0.44;
+        } else if (at === 'light1') {
+          tiltZ = 0.28;
+        } else if (at === 'light2') {
+          tiltZ = -0.32;
+        } else if (at === 'sweep') {
+          tiltX = 0.12;
+        }
+
+        rig.slashPivot.rotation.set(tiltX, 0, tiltZ);
+        rig.slashPivot.position.y = at === 'sweep' ? -8 : 5;
+        rig.slashMesh.scale.set(scSlash, 1, scSlash);
+        rig.slashCoreMesh.scale.set(scSlash, 1, scSlash);
+        const spinAng = prog * (isSp ? 8.5 : 4.6);
+        rig.slashMesh.rotation.y = spinAng;
+        rig.slashCoreMesh.rotation.y = spinAng;
+
+        rig.slashMat.opacity = alpha * 0.92;
+        rig.slashCoreMat.opacity = alpha * 0.95;
+        const baseCol = isSp
+          ? f.accessory.color
+          : (at === 'counter' ? '#fde047' : (f.trailColor || (isHv ? '#f97316' : '#fef08a')));
+        rig.slashMat.color.set(baseCol).multiplyScalar(1.9);
+      } else {
+        rig.slashMat.opacity = 0;
+        rig.slashCoreMat.opacity = 0;
+      }
+    } else {
+      rig.slashMat.opacity = 0;
+      rig.slashCoreMat.opacity = 0;
+    }
+
+    // ── AUTO-TRIGGERED 3D ANIME VFX ON COMBAT EVENTS ─────────────────────────
+    if (f.state !== rig.prevState || f.attackType !== rig.prevAttackType) {
+      rig.specialVfxFired = false;
+    }
+
+    // 1. Hit impact starburst + shockwave dome on newly received hits!
+    if (f.flashTimer > 0.11 && rig.prevFlashTimer <= 0.11) {
+      const hitCol = f.state === 'knocked' ? '#f97316' : '#fde047';
+      this.spawnImpactStarburst(f.x, f.y + 24, f.z, hitCol, f.state === 'knocked' ? 1.25 : 0.85);
+      if (f.state === 'knocked') {
+        this.spawnShockwaveDome(f.x, f.y + 22, f.z, '#f97316', 68);
+      }
+    }
+
+    // 2. Signature Special & Finisher 3D VFX at active strike frame!
+    if ((f.state === 'special' || f.state === 'attack') && !rig.specialVfxFired) {
+      const prog = 1 - f.stateTimer / Math.max(0.01, f.attackDur);
+      if (prog >= 0.28) {
+        const at = f.attackType;
+        if (at === 'special_frost') {
+          this.spawnSpecialVfx('frost', f.x, f.y, f.z, f.facing, f.accessory?.color);
+          rig.specialVfxFired = true;
+        } else if (at === 'special_dragon') {
+          this.spawnSpecialVfx('dragon', f.x, f.y, f.z, f.facing, f.accessory?.color);
+          rig.specialVfxFired = true;
+        } else if (at === 'special_shadow') {
+          this.spawnSpecialVfx('shadow', f.x, f.y, f.z, f.facing, f.accessory?.color);
+          rig.specialVfxFired = true;
+        } else if (at === 'special_giant') {
+          this.spawnSpecialVfx('giant', f.x, f.y, f.z, f.facing, f.accessory?.color);
+          rig.specialVfxFired = true;
+        } else if (['light4', 'chargeSmash', 'hammerHeavy', 'airHeavy', 'special_blaze'].includes(at)) {
+          const fx = Math.sin(f.facing), fz = Math.cos(f.facing);
+          this.spawnShockwaveDome(f.x + fx * 22, f.y + 18, f.z + fz * 22, at === 'special_blaze' ? '#ff5722' : '#fb923c', at === 'special_blaze' ? 98 : 74);
+          rig.specialVfxFired = true;
+        }
+      }
+    }
+
+    // 3. Dramatic KO Shockwave Dome + brief KO zoom-in on player's kill!
+    if (f.state === 'dead' && rig.prevState !== 'dead' && game.phase === 'playing') {
+      this.spawnShockwaveDome(f.x, Math.max(10, f.y + 22), f.z, '#ef4444', 112);
+      this.spawnImpactStarburst(f.x, Math.max(16, f.y + 26), f.z, '#fde047', 1.65);
+      if (f.lastHitBy && f.lastHitBy.isPlayer && !this.dramaZoom.active) {
+        this.setDramaZoom(f.x, Math.max(10, f.y + 20), f.z, 0.48, 0.58);
+      }
+    }
+
+    rig.prevState = f.state;
+    rig.prevAttackType = f.attackType;
+    rig.prevOnGround = f.onGround;
+    rig.prevFlashTimer = f.flashTimer;
+  }
+
+  // =========================================================================
+  // MAIN SYNC & RENDER PIPELINE
+  // =========================================================================
   syncAndRender(game, camState, stage) {
     this.buildStage(stage);
 
+    // Accurate per-frame dt (freezes cleanly when paused)
+    let dt = game.time - this._lastGameTime;
+    if (this._lastGameTime === 0 && dt > 0.1) dt = 0.016;
+    dt = Math.max(0, Math.min(0.05, dt));
+    this._lastGameTime = game.time;
+
+    // Lobby 360° Turntable inertia & showcase pose timer
+    if (game.phase === 'lobby') {
+      if (this.lobbyYawOverride && Math.abs(this.lobbyYawVel) > 0.001) {
+        this.lobbyYaw += this.lobbyYawVel * dt;
+        this.lobbyYawVel *= Math.pow(0.04, dt);
+      }
+      if (this.lobbyPoseTimer > 0) {
+        this.lobbyPoseTimer = Math.max(0, this.lobbyPoseTimer - dt);
+      }
+    } else {
+      this.lobbyPoseTimer = 0;
+    }
+
+    // Update Dramatic Zoom timer & smooth blend factor
+    if (this.dramaZoom.active) {
+      this.dramaZoom.timer -= dt;
+      if (this.dramaZoom.timer <= 0) this.dramaZoom.active = false;
+    }
+    const targetDrama = this.dramaZoom.active ? this.dramaZoom.strength : 0;
+    this.dramaZoom.curStrength += (targetDrama - this.dramaZoom.curStrength) * Math.min(1, dt * 10);
+
+    // Compute Final Camera Transform (Normal -> Dramatic KO Zoom -> Victory Podium Orbit!)
+    let cx = camState.x + camState.shakeX;
+    let cy = camState.y + camState.shakeY;
+    let cz = camState.z;
+    let tx = camState.tx;
+    let ty = camState.ty;
+    let tz = camState.tz;
+
+    if (game.phase === 'gameover') {
+      // Heroic Victory Podium Camera Orbit around the winning survivor!
+      this.victoryOrbitAngle += dt * 0.62;
+      const winner = game.fighters.find((x) => !x.eliminated && x.state !== 'dead' && x.isPlayer)
+                  || game.fighters.find((x) => !x.eliminated && x.state !== 'dead')
+                  || game.fighters[0];
+      if (winner) {
+        const orbitR = this.height > this.width ? 195 : 170;
+        const wx = winner.x;
+        const wy = winner.y + 24;
+        const wz = winner.z;
+        const targetCamX = wx + Math.sin(this.victoryOrbitAngle) * orbitR;
+        const targetCamY = wy + 62;
+        const targetCamZ = wz + Math.cos(this.victoryOrbitAngle) * orbitR;
+        cx = cx + (targetCamX - cx) * 0.72;
+        cy = cy + (targetCamY - cy) * 0.72;
+        cz = cz + (targetCamZ - cz) * 0.72;
+        tx = wx;
+        ty = wy;
+        tz = wz;
+      }
+    } else {
+      this.victoryOrbitAngle = 0;
+    }
+
+    if (this.dramaZoom.curStrength > 0.005) {
+      const ds = this.dramaZoom.curStrength;
+      tx = tx + (this.dramaZoom.x - tx) * ds;
+      ty = ty + ((this.dramaZoom.y + 18) - ty) * ds;
+      tz = tz + (this.dramaZoom.z - tz) * ds;
+      // Pull camera closer + subtly lower angle for punchy anime KO drama!
+      const dx = cx - tx;
+      const dy = cy - ty;
+      const dz = cz - tz;
+      const pull = 1 - 0.44 * ds;
+      cx = tx + dx * pull;
+      cy = ty + dy * (1 - 0.50 * ds);
+      cz = tz + dz * pull;
+    }
+
+    const desiredFov = this._baseFov - 7.5 * this.dramaZoom.curStrength;
+    if (Math.abs(this.camera.fov - desiredFov) > 0.05) {
+      this.camera.fov = desiredFov;
+      this.camera.updateProjectionMatrix();
+    }
+
     // Camera Update + Keep Shadow Frustum Centered on Action
-    this.camera.position.set(camState.x + camState.shakeX, camState.y + camState.shakeY, camState.z);
-    this.camera.lookAt(camState.tx, camState.ty, camState.tz);
+    this.camera.position.set(cx, cy, cz);
+    this.camera.lookAt(tx, ty, tz);
     this.camera.updateMatrixWorld();
-    this.sunLight.position.set(camState.tx + 260, 520, camState.tz + 260);
-    this.sunLight.target.position.set(camState.tx, 0, camState.tz);
+    this.sunLight.position.set(tx + 260, 520, tz + 260);
+    this.sunLight.target.position.set(tx, 0, tz);
     this.sunLight.target.updateMatrixWorld();
 
     // Animate Background Clouds, Torches & Architectural Landmarks
@@ -1464,113 +3192,39 @@ export class Scene3D {
       }
     }
 
-    // Sync Fighter Rigs
+    // Sync Fighter Rigs & Run Authentic Martial-Arts Articulated Animations!
     const aliveIds = new Set();
     let playerRef = null, lockRef = null;
+    const ringOutY = stage.ringOutY ?? -195;
     for (const f of game.fighters) {
       const key = `${f.id}_${f.style.id}_${f.accessory.id}_${f.palette.id}`;
       aliveIds.add(key);
       if (!this.fighterMeshes.has(key)) this.fighterMeshes.set(key, this._createFighterRig(f));
       const rig = this.fighterMeshes.get(key);
 
-      const visible = !f.eliminated && f.state !== 'dead' && !(f.invuln > 0 && f.state !== 'roll' && Math.floor(game.time * 18) % 2 === 0);
+      // Show dramatic KO collapse on stage while state === 'dead' & above ringOut chasm!
+      const isCollapsedOnStage = f.state === 'dead' && f.y > ringOutY + 25 && f.stateTimer > 0.22;
+      const blinkOut = f.invuln > 0 && f.state !== 'roll' && Math.floor(game.time * 18) % 2 === 0;
+      const deadBlinkOut = isCollapsedOnStage && f.stateTimer < 0.6 && Math.floor(game.time * 16) % 2 === 0;
+      const visible = (!f.eliminated || isCollapsedOnStage) && (f.state !== 'dead' || isCollapsedOnStage) && !blinkOut && !deadBlinkOut;
       rig.root.visible = visible;
-      if (!visible) continue;
+      if (!visible) {
+        rig.prevState = f.state;
+        continue;
+      }
 
       if (f.isPlayer) playerRef = f;
       if (f.id === game.lockedTargetId) lockRef = f;
 
-      const p = f.pose;
-      rig.root.position.set(f.x, f.y, f.z);
-      const sqX = 1 / Math.sqrt(p.sqY);
-      rig.body.position.y = 20 + p.bob;
-      rig.body.rotation.set(p.bp, f.facing + p.by, p.br, 'YXZ');
-      rig.body.scale.set(sqX, p.sqY, sqX);
+      // Full multi-joint articulated martial-arts animation + secondary physics + expressions + VFX!
+      this._animateFighterRig(rig, f, game, dt);
 
-      rig.lLeg.rotation.x = p.llp;
-      rig.rLeg.rotation.x = p.rlp;
-      rig.lArm.rotation.set(p.lap, 0, p.lar);
-      rig.rArm.rotation.set(p.rap, 0, p.rar);
-
-      // Head tilt back when drinking potion bottle (`f.attackType === 'drink'`)!
-      const isDrinking = f.attackType === 'drink' || f.state === 'drink';
-      const targetHeadPitch = isDrinking ? -0.42 : 0;
-      rig.headGroup.rotation.x += (targetHeadPitch - rig.headGroup.rotation.x) * 0.28;
-
-      // Dynamic Anime Facial Expression Swap
-      const expr = (f.state === 'hurt' || f.state === 'knocked') ? 'hurt'
-                 : ((f.state === 'attack' && !isDrinking) || f.state === 'special' || f.chargingSmash > 0.1) ? 'shout' : 'normal';
-      if (rig.faceMat.map !== rig.faces[expr]) {
-        rig.faceMat.map = rig.faces[expr];
-        rig.faceMat.needsUpdate = true;
-      }
-
-      // Flash white on hit / charging glow
+      // Flash white on hit / charging glow / AMPED golden sheen
       const emissiveHex = f.flashTimer > 0 ? 0xffffff : (f.chargingSmash > 0.1 ? 0xef4444 : (f.ampedTimer > 0 ? 0x92400e : 0x000000));
       for (const m of rig.flashMaterials) {
         m.emissive.setHex(emissiveHex);
         m.emissiveIntensity = f.flashTimer > 0 ? 0.9 : (f.chargingSmash > 0.1 ? f.chargingSmash * 0.9 : (f.ampedTimer > 0 ? 0.35 : 0));
       }
-
-      // Animate Headband Twin Tails & Multi-Segment Ninja Scarf
-      if (rig.ribbonSegments && rig.ribbonSegments.length) {
-        const waveSpd = (f.state === 'dash' || !f.onGround) ? 18 : 11;
-        for (const seg of rig.ribbonSegments) {
-          seg.mesh.rotation.x = seg.baseX + Math.sin(f.animTime * waveSpd + seg.phase) * seg.amp;
-          seg.mesh.rotation.z = Math.cos(f.animTime * (waveSpd * 0.7) + seg.phase) * (seg.amp * 0.45);
-        }
-      } else if (rig.ribbon) {
-        rig.ribbon.rotation.x = Math.sin(f.animTime * 12) * 0.35;
-      }
-
-      // Dynamic Aero-Wing Flapping (faster in air or during special!)
-      if (rig.wingsL && rig.wingsR) {
-        const flapSpd = (!f.onGround || f.state === 'special') ? 18 : 10;
-        const flapAmp = (!f.onGround || f.state === 'special') ? 0.46 : 0.28;
-        const fl = Math.sin(f.animTime * flapSpd) * flapAmp;
-        rig.wingsL.rotation.y = -0.34 + fl;
-        rig.wingsR.rotation.y =  0.34 - fl;
-        rig.wingsL.rotation.z = fl * 0.22;
-        rig.wingsR.rotation.z = -fl * 0.22;
-      }
-
-      // Animate Flowing Hero Cape & Golden Energy Aura (Caped Baldy, Turtle Master Gi, Golden Champion!)
-      if (rig.cape) {
-        const moveBoost = (f.state === 'dash' || !f.onGround) ? 0.42 : (f.state === 'move' ? 0.22 : 0.08);
-        rig.cape.rotation.x = moveBoost + Math.sin(f.animTime * 11) * 0.14;
-      }
-      if (rig.aura) {
-        rig.aura.rotation.y = game.time * 2.6;
-        const ap = 1 + Math.sin(game.time * 12) * 0.07;
-        rig.aura.scale.set(ap, 1 + Math.sin(game.time * 9) * 0.1, ap);
-      }
-
-      // Weapons & Held Bottle Visibility
-      const isHeadCarry = !!(f.weapon && (f.weapon.type === 'bomb' || f.weapon.type === 'iceOrb'));
-      rig.heldBomb.visible = isHeadCarry;
-      if (isHeadCarry && rig.heldBomb.userData?.setType) rig.heldBomb.userData.setType(f.weapon.type);
-      if (rig.rArm.userData.bat) rig.rArm.userData.bat.visible = !!(f.weapon && f.weapon.type === 'bat');
-      if (rig.rArm.userData.hammer) rig.rArm.userData.hammer.visible = !!(f.weapon && f.weapon.type === 'hammer');
-      if (rig.rArm.userData.pistol) rig.rArm.userData.pistol.visible = !!(f.weapon && f.weapon.type === 'pistol');
-      if (rig.rArm.userData.bottle) rig.rArm.userData.bottle.visible = !!(f.weapon && f.weapon.type === 'bottle');
-      if (rig.rArm.userData.emptyBottle) rig.rArm.userData.emptyBottle.visible = !!(f.weapon && f.weapon.type === 'emptyBottle');
-
-      // 3D Blooming Attack Slash Arc (suppressed during drink animation!)
-      if ((f.state === 'attack' || f.state === 'special') && !isDrinking) {
-        const prog = 1 - f.stateTimer / Math.max(0.01, f.attackDur);
-        if (prog > 0.14 && prog < 0.86) {
-          const a = Math.sin(((prog - 0.14) / 0.72) * Math.PI);
-          const isSp = f.state === 'special';
-          const isHv = ['heavy', 'batHeavy', 'hammerHeavy', 'light3', 'light4', 'sweep', 'dashHeavy', 'chargeSmash', 'counter', 'launcher'].includes(f.attackType);
-          const scSlash = isSp ? 1.55 : (isHv ? 1.2 : 0.88);
-          rig.slashMesh.scale.set(scSlash, 1, scSlash);
-          rig.slashMesh.rotation.y = prog * (isSp ? 8 : 4.2);
-          rig.slashMat.opacity = a * 0.92;
-          const baseCol = isSp ? f.accessory.color : (f.attackType === 'counter' ? '#fde047' : (f.trailColor || (isHv ? '#f97316' : '#fef08a')));
-          const col = new THREE.Color(baseCol);
-          rig.slashMat.color.copy(col).multiplyScalar(1.85);
-        } else rig.slashMat.opacity = 0;
-      } else rig.slashMat.opacity = 0;
 
       // Guard Bubble & AMPED Ring
       rig.guardSphere.visible = f.state === 'guard';
@@ -1591,7 +3245,7 @@ export class Scene3D {
     }
 
     // Floor Reticle Rings
-    if (playerRef && game.phase !== 'lobby') {
+    if (playerRef && game.phase !== 'lobby' && playerRef.state !== 'dead') {
       this.playerRing.visible = true;
       this.playerRing.position.set(playerRef.x, Math.max(1.2, playerRef.y > -5 ? 1.5 : -999), playerRef.z);
       const pulse = 1 + Math.sin(game.time * 7) * 0.06;
@@ -1614,22 +3268,96 @@ export class Scene3D {
       this.lockRing.rotation.y = game.time * 3;
     } else this.lockRing.visible = false;
 
-    // Sync Arena Items (All 7 GetAmped Items via items.js!)
+    // Sync Arena Items (All 7 GetAmped Items + Glowing Animated 2-Tile Ground Pickup Radius Ring!)
     const activeItems = new Set();
     for (const it of game.items) {
       activeItems.add(it);
       if (!this.itemMeshes.has(it)) {
         const g = buildArenaItemMesh(THREE, it);
         g.userData.spinner = g.children[0];
+
+        // 2-Tile Ground Pickup Radius Ring (visual cue for 1-2 tile generous pickup range!)
+        const itemCol = new THREE.Color(it.color || '#facc15');
+        const zoneGroup = new THREE.Group();
+        const outerMat = new THREE.MeshBasicMaterial({
+          color: itemCol.clone().multiplyScalar(1.75),
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        const outerRing = new THREE.Mesh(this._vfxGeo.pickupOuter, outerMat);
+
+        const innerMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(2.2, 2.2, 1.8),
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        const innerRing = new THREE.Mesh(this._vfxGeo.pickupInner, innerMat);
+
+        zoneGroup.add(outerRing, innerRing);
+        zoneGroup.userData = { outerRing, innerRing, outerMat, innerMat, intensity: 0 };
+        g.add(zoneGroup);
+        g.userData.pickupZone = zoneGroup;
+
         this.entitiesGroup.add(g);
         this.itemMeshes.set(it, g);
       }
       const g = this.itemMeshes.get(it);
-      g.position.set(it.x, it.y + 12 + Math.sin(game.time * 4 + it.rot) * 4, it.z);
+      const bobY = Math.sin(game.time * 4 + it.rot) * 4;
+      g.position.set(it.x, it.y + 12 + bobY, it.z);
       if (g.userData.spinner) g.userData.spinner.rotation.y = it.rot;
+
+      // Animate 2-Tile Ground Pickup Radius Ring when a fighter (especially player!) is close!
+      const pz = g.userData.pickupZone;
+      if (pz) {
+        // Keep ring hugging the arena deck right beneath the floating item
+        pz.position.y = -(18.2 + bobY);
+
+        let minDist = 9999;
+        if (playerRef && !playerRef.eliminated && playerRef.state !== 'dead' && !playerRef.weapon) {
+          minDist = Math.hypot(it.x - playerRef.x, it.z - playerRef.z);
+        } else {
+          for (const f of game.fighters) {
+            if (f.eliminated || f.state === 'dead' || f.weapon) continue;
+            const d = Math.hypot(it.x - f.x, it.z - f.z);
+            if (d < minDist) minDist = d;
+          }
+        }
+
+        const inPickupRange = minDist <= 140 && Math.abs(it.y - (playerRef ? playerRef.y : 0)) < 75;
+        const nearPreview = minDist <= 210;
+        const targetInt = inPickupRange ? 1.0 : (nearPreview ? 0.28 : 0.0);
+        pz.userData.intensity += (targetInt - pz.userData.intensity) * Math.min(1, dt * 10);
+        const iv = pz.userData.intensity;
+
+        pz.visible = iv > 0.02;
+        if (pz.visible) {
+          const pulse = 1.0 + Math.sin(game.time * 8.5 + it.rot) * 0.045;
+          const wave = (game.time * 1.6 + it.rot) % 1;
+          pz.userData.outerRing.scale.set(pulse, 1, pulse);
+          pz.userData.outerRing.rotation.y = game.time * 1.4;
+          pz.userData.outerMat.opacity = iv * (0.48 + Math.sin(game.time * 8.5) * 0.16);
+
+          const innerSc = 0.52 + wave * 0.56;
+          pz.userData.innerRing.scale.set(innerSc, 1, innerSc);
+          pz.userData.innerRing.rotation.y = -game.time * 2.4;
+          pz.userData.innerMat.opacity = iv * (1 - wave) * 0.72;
+        }
+      }
     }
     for (const [it, g] of this.itemMeshes.entries()) {
-      if (!activeItems.has(it)) { this.entitiesGroup.remove(g); this.itemMeshes.delete(it); }
+      if (!activeItems.has(it)) {
+        const pz = g.userData?.pickupZone;
+        if (pz?.userData) {
+          pz.userData.outerMat?.dispose();
+          pz.userData.innerMat?.dispose();
+        }
+        this.entitiesGroup.remove(g);
+        this.itemMeshes.delete(it);
+      }
     }
 
     // Sync Projectiles (Nova Buster, Plasma Lasers, Spinning Empty Bottles, Hammers, Frost Bombs!)
@@ -1672,10 +3400,14 @@ export class Scene3D {
       if (!activeProjs.has(p)) { this.entitiesGroup.remove(m); this.projMeshes.delete(p); }
     }
 
-    // Sync 3D Shockwave Rings
+    // Sync 3D Shockwave Rings (+ Auto-spawn 3D Shockwave Dome on big explosions / AMP bursts!)
     let rIdx = 0;
     for (const pt of game.particles) {
       if (pt.type !== 'ring') continue;
+      if (pt.maxRadius >= 92 && !pt._domeSpawned) {
+        pt._domeSpawned = true;
+        this.spawnShockwaveDome(pt.x, pt.y + 6, pt.z, pt.color, pt.maxRadius);
+      }
       if (rIdx >= this.ringMeshes.length) {
         const rm = this._makeGlowRing(0.76, 1.0, 0xffffff, 0.9);
         this.vfxGroup.add(rm);
@@ -1685,20 +3417,23 @@ export class Scene3D {
       rm.visible = true;
       rm.position.set(pt.x, pt.y + 2, pt.z);
       rm.scale.set(pt.radius, 1, pt.radius);
-      rm.material.color.set(pt.color).multiplyScalar(1.6);
+      rm.material.color.set(pt.color).multiplyScalar(1.65);
       rm.material.opacity = Math.max(0, pt.life / pt.maxLife) * 0.9;
     }
     for (let i = rIdx; i < this.ringMeshes.length; i++) this.ringMeshes[i].visible = false;
 
-    // Render Scene (Composer with Selective HDR Bloom in HD mode, Direct Renderer in Lite mode)
+    // Update all dynamic 3D anime VFX (Starbursts, Shockwave Domes, Frost Spikes, Dragon Beams, Shadow Smoke, Earthquake)
+    this._updateDynamicVfx(dt);
+
+    // Render Scene (Composer with Selective HDR Bloom threshold 1.05 in HD mode, Direct Renderer in Lite mode)
     if (this.highQuality) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
   }
 
   projectToScreen(wx, wy, wz) {
-    const v = new THREE.Vector3(wx, wy, wz).project(this.camera);
+    const v = this._tmpVec.set(wx, wy, wz).project(this.camera);
     if (v.z > 1) return null;
-    const dist = this.camera.position.distanceTo(new THREE.Vector3(wx, wy, wz));
+    const dist = this.camera.position.distanceTo(this._tmpVec2.set(wx, wy, wz));
     return {
       x: (v.x * 0.5 + 0.5) * this.width,
       y: (-v.y * 0.5 + 0.5) * this.height,

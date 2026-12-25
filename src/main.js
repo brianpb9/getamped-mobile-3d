@@ -3,9 +3,10 @@ import { Scene3D } from './scene3d.js';
 import { AudioEngine } from './audio.js';
 import { STAGES } from './arenas.js';
 import { ANIME_SKINS } from './skins.js';
+import { ACCESSORIES } from './accessories.js';
 import { ITEM_MAP, pickRandomItemDef } from './items.js';
 import { COMBAT_ICONS, getPunchIconSvg, getSkillIconSvg } from './icons.js';
-import { TRAILS, recordMatchResult } from './store.js';
+import { TRAILS, recordMatchResult, syncGlobalLeaderboard } from './store.js';
 import { mp } from './multiplayer.js';
 import { initBrawlKuyUI } from './ui.js';
 
@@ -39,13 +40,6 @@ const STYLES = {
   }
 };
 
-const ACCESSORIES = {
-  blaze:  { id: 'blaze',  name: 'Blaze Gauntlets', short: 'Blaze',  mpCost: 48, specialName: 'Inferno Cyclone', specialDesc: 'Spin api AoE dorong musuh keluar ring', color: '#ff5722', accent: '#fde047' },
-  katana: { id: 'katana', name: 'Volt Katana',     short: 'Katana', mpCost: 45, specialName: 'Thunder Iaido',   specialDesc: 'Dash tebasan petir menembus musuh',     color: '#38bdf8', accent: '#e0f2fe' },
-  cannon: { id: 'cannon', name: 'Gravity Cannon',  short: 'Cannon', mpCost: 52, specialName: 'Nova Buster',     specialDesc: 'Bola plasma raksasa berdaya ledak',     color: '#a855f7', accent: '#f472b6' },
-  wings:  { id: 'wings',  name: 'Wind Wings',      short: 'Wings',  mpCost: 42, specialName: 'Tempest Upper',   specialDesc: 'Tornado ke atas (recovery ring-out!)',  color: '#10b981', accent: '#a7f3d0' }
-};
-
 const PALETTES = ANIME_SKINS;
 
 // =========================================================================
@@ -71,13 +65,14 @@ window.addEventListener('orientationchange', () => setTimeout(resizeAll, 120));
 resizeAll();
 
 const Cam = { x: 0, y: 290, z: 455, tx: 0, ty: 10, tz: 0, shake: 0, shakeX: 0, shakeY: 0 };
-const Config = { style: 'fighter', accessory: 'blaze', palette: 'crimson', trail: 'gold', title: 'Rookie Brawler', nickname: 'Fighter', stage: 'colosseum', mode: 'ffa', difficulty: 'normal' };
+const Config = { style: 'fighter', accessory: 'blaze', palette: 'crimson', trail: 'gold', title: 'Rookie Brawler', nickname: 'Fighter', stage: 'colosseum', mode: 'ffa', difficulty: 'normal', camShake: true, gfxQuality: 'high' };
 const Game = {
   phase: 'lobby', timer: 120, countdown: 2.4, hitstop: 0, time: 0,
+  slowMoTimer: 0, timeScale: 1, climaxStarted: false, bottlesShattered: 0,
   isOnline: false, mpSyncAccum: 0, maxCombo: 0,
   lobbySpin: 0, lobbyAutoSpin: true,
   fighters: [], items: [], projectiles: [], particles: [], popups: [], killFeed: [],
-  itemSpawnTimer: 4.5, comboDisplay: { count: 0, timer: 0, moveName: '' }, lockedTargetId: null
+  itemSpawnTimer: 4.5, comboDisplay: { count: 0, dmg: 0, timer: 0, moveName: '', rank: '' }, lockedTargetId: null
 };
 
 // =========================================================================
@@ -94,7 +89,7 @@ document.addEventListener('touchstart', (e) => {
 }, { passive: false });
 
 // =========================================================================
-// MULTI-TOUCH MOBILE CONTROLS (MLBB ARC + SMART GRD/ROLL + INPUT BUFFER)
+// MULTI-TOUCH MOBILE CONTROLS (WILD RIFT ARC + SMART GRD/ROLL + INPUT BUFFER)
 // =========================================================================
 const Input = {
   joyX: 0, joyZ: 0, joyMag: 0, joyPointerId: null, joyOriginX: 0, joyOriginY: 0,
@@ -125,7 +120,7 @@ const JOY_RADIUS = 50;
 
 function resetJoystickVisual() {
   joyBase.style.left = ''; joyBase.style.top = ''; joyBase.style.bottom = '';
-  joyBase.classList.remove('sprinting');
+  joyBase.classList.remove('sprinting', 'active');
   joyKnob.style.transform = 'translate3d(0px, 0px, 0)';
   Input.joyX = 0; Input.joyZ = 0; Input.joyMag = 0; Input.joyPointerId = null;
 }
@@ -133,6 +128,7 @@ function resetJoystickVisual() {
 joyZone.addEventListener('pointerdown', (e) => {
   if (Input.joyPointerId !== null) return;
   e.preventDefault(); joyZone.setPointerCapture(e.pointerId); Input.joyPointerId = e.pointerId;
+  joyBase.classList.add('active');
   const rect = joyZone.getBoundingClientRect();
   const lx = Math.max(64, Math.min(rect.width - 64, e.clientX - rect.left));
   const ly = Math.max(64, Math.min(rect.height - 64, e.clientY - rect.top));
@@ -378,6 +374,99 @@ function activateAmpedOverdrive(f) {
   }
 }
 
+// =========================================================================
+// AAA ESPORTS DRAMA HUD HELPERS (IMPACT FLASH, KO BANNER, COMBO STYLE RANK)
+// =========================================================================
+const impactFlashEl = document.getElementById('impactFlash');
+const koBannerEl = document.getElementById('koBanner'), koBannerMainEl = document.getElementById('koBannerMain'), koBannerSubEl = document.getElementById('koBannerSub');
+const comboWidgetEl = document.getElementById('comboRankWidget'), comboBadgeEl = document.getElementById('comboRankBadge');
+const comboHitCountEl = document.getElementById('comboHitCount'), comboMoveLblEl = document.getElementById('comboMoveLbl');
+const comboDmgTxtEl = document.getElementById('comboDmgTxt'), comboTimerFillEl = document.getElementById('comboTimerFill');
+let flashTimerId = null, bannerTimerId = null;
+
+function triggerImpactFlash(variant = 'flash-gold') {
+  if (!impactFlashEl) return;
+  impactFlashEl.className = `impact-flash ${variant} active`;
+  clearTimeout(flashTimerId);
+  flashTimerId = setTimeout(() => impactFlashEl.classList.remove('active'), 170);
+}
+
+function showEsportsBanner(title, sub = '', variant = 'ko', durationMs = 1350) {
+  if (!koBannerEl || !koBannerMainEl) return;
+  koBannerMainEl.textContent = title;
+  if (koBannerSubEl) koBannerSubEl.textContent = sub;
+  koBannerEl.className = `ko-banner ${variant}`;
+  clearTimeout(bannerTimerId);
+  bannerTimerId = setTimeout(() => koBannerEl.classList.add('hidden'), durationMs);
+}
+
+function getComboStyleRank(hits) {
+  if (hits >= 12) return 'SSS';
+  if (hits >= 9) return 'SS';
+  if (hits >= 6) return 'S';
+  if (hits >= 5) return 'A';
+  if (hits >= 4) return 'B';
+  if (hits >= 3) return 'C';
+  return 'D';
+}
+
+function syncComboRankHUD() {
+  if (!comboWidgetEl) return;
+  const cd = Game.comboDisplay;
+  if (Game.phase !== 'playing' || cd.count < 2 || cd.timer <= 0) {
+    comboWidgetEl.classList.add('hidden');
+    return;
+  }
+  const rank = getComboStyleRank(cd.count);
+  comboWidgetEl.classList.remove('hidden');
+  comboWidgetEl.classList.toggle('rank-sss-glow', rank === 'SSS');
+  if (comboBadgeEl) {
+    comboBadgeEl.textContent = rank;
+    comboBadgeEl.dataset.rank = rank;
+    comboBadgeEl.className = `combo-rank-badge rank-${rank.toLowerCase()}`;
+  }
+  if (comboHitCountEl) comboHitCountEl.textContent = `${cd.count} HIT`;
+  if (comboMoveLblEl) comboMoveLblEl.textContent = cd.moveName || 'COMBO';
+  if (comboDmgTxtEl) comboDmgTxtEl.textContent = `${Math.round(cd.dmg)} DMG`;
+  if (comboTimerFillEl) comboTimerFillEl.style.width = `${Math.max(0, Math.min(100, (cd.timer / 2.2) * 100))}%`;
+}
+
+// =========================================================================
+// GETAMPED GRAB & SUPLEX (BANTING) — BREAKS GUARD & SENDS ENEMIES FLYING!
+// =========================================================================
+function findGrabbableTarget(f, maxDist = 76) {
+  let best = null, bestD = maxDist;
+  for (const t of Game.fighters) {
+    if (t === f || t.eliminated || t.state === 'dead' || t.invuln > 0 || t.team === f.team) continue;
+    if (Math.abs(t.y - f.y) > 42) continue;
+    const d = Math.hypot(t.x - f.x, t.z - f.z);
+    const vulnerable = t.state === 'guard' || t.state === 'hurt' || t.freezeTimer > 0 || d < 54;
+    if (vulnerable && d < bestD) { bestD = d; best = t; }
+  }
+  return best;
+}
+
+function startGrabSuplex(f, target) {
+  f.facing = Math.atan2(target.x - f.x, target.z - f.z);
+  const fx = Math.sin(f.facing), fz = Math.cos(f.facing);
+  f.state = 'attack'; f.attackType = 'suplex'; f.attackDur = 0.50; f.stateTimer = 0.50; f.attackHitDone = true;
+  f.invuln = Math.max(f.invuln, 0.35); f.dashing = false; f.vx *= 0.2; f.vz *= 0.2;
+  target.x = f.x + fx * 26; target.z = f.z + fz * 26; target.y = f.y + 18;
+  target.state = 'knocked'; target.stateTimer = 0.72; target.guardStamina = Math.max(0, target.guardStamina - 50);
+  AudioEngine.grab?.();
+  AudioEngine.suplex?.();
+  triggerImpactFlash('flash-gold');
+  scene3d.spawnImpactStarburst?.(target.x, target.y + 20, target.z, '#fde047', 1.45);
+  scene3d.spawnShockwaveDome?.(target.x, target.y + 12, target.z, '#fb923c', 96);
+  spawnRingBurst(target.x, target.y + 10, target.z, '#fde047', 88);
+  spawnPopup(f.x, f.y + 72, f.z, 'BANTING SUPLEX!', '#fde047', 1.32);
+  if (f.isPlayer) Game.comboDisplay.moveName = 'BANTING SUPLEX!';
+  applyHit3D(f, target, Math.round(28 * f.style.str), fx * 480, fz * 480, 290, true, '#fde047', true, true);
+  if (Game.isOnline && mp.inRoom && f.isPlayer) {
+    mp.sendEvent({ type: 'grab_suplex', targetId: target.id, x: target.x, z: target.z });
+  }
+}
+
 function startDodgeRoll(f) {
   if (f.rollCd > 0 || f.state === 'dead' || f.state === 'hurt' || f.state === 'knocked' || f.state === 'roll') return;
   f.state = 'roll'; f.stateTimer = 0.30; f.rollCd = 0.72; f.invuln = Math.max(f.invuln, 0.28); f.dashing = true;
@@ -389,12 +478,12 @@ function startDodgeRoll(f) {
 
 function startAttack(f, kind, chargeRatio = 0) {
   if (f.state === 'hurt' || f.state === 'knocked' || f.state === 'dead' || f.state === 'roll' || f.state === 'attack' || f.state === 'special') return;
-  if (f.isPlayer) applyAutoAim(f, kind === 'special' ? 260 : 185);
+  if (f.isPlayer) applyAutoAim(f, kind === 'special' ? 280 : 185);
 
   if (f.counterWindow > 0 && (kind === 'light' || kind === 'heavy')) {
     f.counterWindow = 0; f.state = 'attack'; f.attackType = 'counter'; f.attackDur = 0.34; f.stateTimer = 0.34; f.attackHitDone = false;
     f.invuln = Math.max(f.invuln, 0.25); const fx = Math.sin(f.facing), fz = Math.cos(f.facing);
-    f.vx = fx * 260; f.vz = fz * 260; AudioEngine.special();
+    f.vx = fx * 260; f.vz = fz * 260; AudioEngine.special(); triggerImpactFlash('flash-gold');
     spawnPopup(f.x, f.y + 66, f.z, 'COUNTER STRIKE!', '#fde047', 1.25); return;
   }
 
@@ -430,6 +519,12 @@ function startAttack(f, kind, chargeRatio = 0) {
     }
   }
 
+  // Contextual GetAmped GRAB & SUPLEX when pressing SMASH close to guarding/stunned/adjacent enemy!
+  if (kind === 'heavy' && f.onGround && !f.dashing && f.comboWindow <= 0 && !f.weapon) {
+    const grabT = findGrabbableTarget(f, 76);
+    if (grabT) { startGrabSuplex(f, grabT); return; }
+  }
+
   if (kind === 'special') {
     if (f.skillCd > 0) {
       if (f.isPlayer) spawnPopup(f.x, f.y + 56, f.z, `Recharge ${f.skillCd.toFixed(1)}s`, '#a78bfa', 0.88);
@@ -438,13 +533,54 @@ function startAttack(f, kind, chargeRatio = 0) {
     const cost = f.ampedTimer > 0 ? Math.round(f.accessory.mpCost * 0.72) : f.accessory.mpCost;
     if (f.mp < cost) { if (f.isPlayer) spawnPopup(f.x, f.y + 56, f.z, 'Energi Kurang!', '#60a5fa', 0.9); return; }
     f.mp -= cost;
-    f.skillCd = f.ampedTimer > 0 ? 3.5 : f.skillMaxCd;
+    const baseCd = f.accessory.cd || f.skillMaxCd || 5.5;
+    f.skillMaxCd = baseCd;
+    f.skillCd = f.ampedTimer > 0 ? Math.max(2.6, baseCd * 0.58) : baseCd;
     f.state = 'special'; f.attackType = 'special_' + f.accessory.id; f.attackHitDone = false; f.dashing = false;
-    AudioEngine.special(f.accessory.id); spawnPopup(f.x, f.y + 68, f.z, f.accessory.specialName + '!', f.accessory.accent, 1.18);
-    if (f.accessory.id === 'blaze') { f.attackDur = 0.56; f.stateTimer = 0.56; f.vy = Math.max(f.vy, 165); spawnParticles(f.x, f.y + 25, f.z, '#ff5722', 18, 220, 9, 0.5, 160); }
-    else if (f.accessory.id === 'katana') { f.attackDur = 0.42; f.stateTimer = 0.42; const fx = Math.sin(f.facing), fz = Math.cos(f.facing); f.vx = fx*580; f.vz = fz*580; spawnParticles(f.x, f.y + 25, f.z, '#38bdf8', 16, 180, 7, 0.35, 60); }
-    else if (f.accessory.id === 'cannon') { f.attackDur = 0.44; f.stateTimer = 0.44; f.vx *= 0.2; f.vz *= 0.2; }
-    else if (f.accessory.id === 'wings') { f.attackDur = 0.55; f.stateTimer = 0.55; f.vy = 490; f.onGround = false; const fx = Math.sin(f.facing), fz = Math.cos(f.facing); f.vx = fx*225; f.vz = fz*225; spawnParticles(f.x, f.y + 14, f.z, '#34d399', 18, 190, 8, 0.45, 80); }
+    AudioEngine.special(f.accessory.id);
+    AudioEngine.shout?.('special', 0.85);
+    spawnPopup(f.x, f.y + 68, f.z, (f.accessory.specialName || f.accessory.skill) + '!', f.accessory.accent || f.accessory.color, 1.2);
+    const fx = Math.sin(f.facing), fz = Math.cos(f.facing);
+    const aid = f.accessory.id;
+    if (aid === 'blaze') {
+      f.attackDur = 0.56; f.stateTimer = 0.56; f.vy = Math.max(f.vy, 165);
+      spawnParticles(f.x, f.y + 25, f.z, '#ff5722', 18, 220, 9, 0.5, 160);
+    } else if (aid === 'katana') {
+      f.attackDur = 0.42; f.stateTimer = 0.42; f.vx = fx*590; f.vz = fz*590;
+      spawnParticles(f.x, f.y + 25, f.z, '#38bdf8', 16, 180, 7, 0.35, 60);
+    } else if (aid === 'cannon') {
+      f.attackDur = 0.44; f.stateTimer = 0.44; f.vx *= 0.2; f.vz *= 0.2;
+    } else if (aid === 'wings') {
+      f.attackDur = 0.55; f.stateTimer = 0.55; f.vy = 495; f.onGround = false; f.vx = fx*225; f.vz = fz*225;
+      spawnParticles(f.x, f.y + 14, f.z, '#34d399', 18, 190, 8, 0.45, 80);
+    } else if (aid === 'frost') {
+      f.attackDur = 0.52; f.stateTimer = 0.52; f.vx *= 0.25; f.vz *= 0.25;
+      scene3d.spawnSpecialVfx?.('frost', f.x, f.y, f.z, f.facing, '#67e8f9');
+      spawnParticles(f.x, f.y + 22, f.z, '#67e8f9', 22, 230, 8, 0.55, 120);
+    } else if (aid === 'giant') {
+      f.attackDur = 0.58; f.stateTimer = 0.58; f.vy = 230; f.onGround = false; f.vx = fx*175; f.vz = fz*175;
+      scene3d.spawnSpecialVfx?.('giant', f.x + fx*28, f.y, f.z + fz*28, f.facing, '#f59e0b');
+    } else if (aid === 'shadow') {
+      f.attackDur = 0.44; f.stateTimer = 0.44; f.invuln = Math.max(f.invuln, 0.32);
+      scene3d.spawnSpecialVfx?.('shadow', f.x, f.y + 18, f.z, f.facing, '#a78bfa');
+      const blinkTarget = findLockTarget(f, 270);
+      if (blinkTarget) {
+        const bfx = Math.sin(blinkTarget.facing), bfz = Math.cos(blinkTarget.facing);
+        f.x = blinkTarget.x - bfx * 42; f.z = blinkTarget.z - bfz * 42; f.y = Math.max(f.y, blinkTarget.y);
+        f.facing = Math.atan2(blinkTarget.x - f.x, blinkTarget.z - f.z);
+        scene3d.spawnSpecialVfx?.('shadow', f.x, f.y + 18, f.z, f.facing, '#c084fc');
+      } else {
+        f.x += fx * 150; f.z += fz * 150;
+      }
+      f.vx = Math.sin(f.facing) * 210; f.vz = Math.cos(f.facing) * 210;
+    } else if (aid === 'dragon') {
+      f.attackDur = 0.64; f.stateTimer = 0.64; f.vx *= 0.12; f.vz *= 0.12;
+      triggerImpactFlash('flash-cyan');
+      scene3d.spawnSpecialVfx?.('dragon', f.x, f.y + 24, f.z, f.facing, '#facc15');
+    }
+    if (Game.isOnline && mp.inRoom && f.isPlayer) {
+      mp.sendEvent({ type: 'special_vfx', kind: aid, x: f.x, y: f.y, z: f.z, facing: f.facing });
+    }
     return;
   }
 
@@ -462,7 +598,8 @@ function startAttack(f, kind, chargeRatio = 0) {
   if (kind === 'chargeSmash') {
     f.attackType = 'chargeSmash'; f.attackDur = 0.44; f.comboStep = 0;
     f.vx = fx*(240 + chargeRatio*140); f.vz = fz*(240 + chargeRatio*140); f.stateTimer = f.attackDur;
-    AudioEngine.special(); spawnPopup(f.x, f.y + 66, f.z, 'SUPER SMASH!', '#ef4444', 1.25);
+    AudioEngine.special(); AudioEngine.shout?.('heavy', 0.75);
+    spawnPopup(f.x, f.y + 66, f.z, 'SUPER SMASH!', '#ef4444', 1.25);
     if (f.isPlayer) Game.comboDisplay.moveName = 'SUPER SMASH';
     return;
   }
@@ -498,6 +635,7 @@ function startAttack(f, kind, chargeRatio = 0) {
     // Branch 2: P -> P -> SMASH = Uppercut Launcher (sets up Air Juggle!)
     f.attackType = 'launcher'; f.attackDur = 0.36; f.comboStep = 0; f.comboWindow = 0;
     f.vx = fx*155*lungeBoost; f.vz = fz*155*lungeBoost; f.vy = 240; f.onGround = false; f.airComboStep = 0;
+    AudioEngine.shout?.('heavy', 0.65);
     spawnPopup(f.x, f.y + 64, f.z, 'UPPERCUT LAUNCH!', '#fb923c', 1.18);
     if (f.isPlayer) Game.comboDisplay.moveName = 'UPPERCUT LAUNCH!';
   } else if (kind === 'light') {
@@ -508,6 +646,7 @@ function startAttack(f, kind, chargeRatio = 0) {
     f.comboWindow = 0.68;
     const stepSpd = f.comboStep === 4 ? 230 : (f.comboStep === 3 ? 175 : 135);
     f.vx = fx * stepSpd * lungeBoost; f.vz = fz * stepSpd * lungeBoost;
+    if (f.comboStep === 4) AudioEngine.shout?.('heavy', 0.72);
     if (f.isPlayer) {
       Game.comboDisplay.moveName = f.comboStep === 4 ? 'DRAGON FINISHER!' : (f.comboStep === 3 ? 'SPIN KICK' : (f.comboStep === 2 ? 'CROSS HOOK' : 'JAB'));
       if (f.comboStep === 4) spawnPopup(f.x, f.y + 64, f.z, 'FINISHER!', '#fde047', 1.16);
@@ -535,6 +674,8 @@ function applyHit3D(attacker, target, rawDmg, kbX, kbZ, kbY, isHeavy, color = '#
     if (target.guardTime <= 0.24 && !guardBreaker) {
       AudioEngine.justGuard(); target.mp = Math.min(target.maxMp, target.mp + 20); target.amp = Math.min(100, target.amp + 18);
       target.guardStamina = 100; target.counterWindow = 0.75;
+      triggerImpactFlash('flash-cyan');
+      scene3d.spawnImpactStarburst?.(target.x, target.y + 28, target.z, '#fde047', 1.35);
       spawnRingBurst(target.x, target.y + 28, target.z, '#fde047', 68);
       spawnParticles(target.x, target.y + 28, target.z, '#fde047', 16, 220, 7, 0.35, 100);
       spawnPopup(target.x, target.y + 64, target.z, 'JUST GUARD!', '#fde047', 1.28);
@@ -544,9 +685,11 @@ function applyHit3D(attacker, target, rawDmg, kbX, kbZ, kbY, isHeavy, color = '#
     }
     if (guardBreaker || target.guardStamina <= (isHeavy ? 42 : 18)) {
       AudioEngine.guardBreak(); target.guardStamina = 0; target.state = 'hurt'; target.stateTimer = 0.74;
+      triggerImpactFlash('flash-break');
+      scene3d.spawnShockwaveDome?.(target.x, target.y + 26, target.z, '#ef4444', 92);
       spawnRingBurst(target.x, target.y + 26, target.z, '#ef4444', 76);
       spawnPopup(target.x, target.y + 72, target.z, 'GUARD BREAK!', '#ef4444', 1.3);
-      Cam.shake = Math.max(Cam.shake, 10); Game.hitstop = Math.max(Game.hitstop, 0.068);
+      Cam.shake = Math.max(Cam.shake, 11); Game.hitstop = Math.max(Game.hitstop, 0.072);
     } else {
       AudioEngine.guard(); target.hp = Math.max(1, target.hp - Math.max(1, Math.round(rawDmg * 0.16)));
       target.guardStamina -= isHeavy ? 38 : 18; target.vx += kbX*0.24; target.vz += kbZ*0.24;
@@ -561,7 +704,21 @@ function applyHit3D(attacker, target, rawDmg, kbX, kbZ, kbY, isHeavy, color = '#
     target.lastHitBy = attacker; target.lastHitTime = Game.time; attacker.damageDealt += finalDmg;
     attacker.mp = Math.min(attacker.maxMp, attacker.mp + (isHeavy ? 10 : 6));
     if (attacker.ampedTimer <= 0) attacker.amp = Math.min(100, attacker.amp + (isHeavy ? 12 : 7));
-    if (attacker.isPlayer) { Game.comboDisplay.count++; Game.comboDisplay.timer = 2.0; }
+    if (attacker.isPlayer) {
+      const prevRank = getComboStyleRank(Game.comboDisplay.count);
+      if (Game.comboDisplay.timer <= 0) Game.comboDisplay.dmg = 0;
+      Game.comboDisplay.count++;
+      Game.comboDisplay.dmg += finalDmg;
+      Game.comboDisplay.timer = 2.2;
+      const newRank = getComboStyleRank(Game.comboDisplay.count);
+      if (newRank !== prevRank && ['S', 'SS', 'SSS'].includes(newRank)) {
+        AudioEngine.comboRankUp?.(newRank);
+        comboWidgetEl?.classList.remove('pop');
+        void comboWidgetEl?.offsetWidth;
+        comboWidgetEl?.classList.add('pop');
+      }
+      syncComboRankHUD();
+    }
   }
   target.mp = Math.min(target.maxMp, target.mp + 6);
   if (target.ampedTimer <= 0) target.amp = Math.min(100, target.amp + 10);
@@ -574,12 +731,16 @@ function applyHit3D(attacker, target, rawDmg, kbX, kbZ, kbY, isHeavy, color = '#
   if (isHeavy || Math.hypot(kbX, kbZ) > 260) {
     target.state = 'knocked'; target.stateTimer = 0.58; AudioEngine.hitHeavy();
     Cam.shake = Math.max(Cam.shake, guardBreaker ? 12 : 8.5); Game.hitstop = Math.max(Game.hitstop, guardBreaker ? 0.075 : 0.055);
+    triggerImpactFlash(guardBreaker ? 'flash-break' : 'flash-gold');
+    scene3d.spawnImpactStarburst?.(target.x, target.y + 26, target.z, color, guardBreaker ? 1.45 : 1.15);
+    if (guardBreaker || finalDmg >= 24) scene3d.spawnShockwaveDome?.(target.x, target.y + 24, target.z, color, 88);
     spawnRingBurst(target.x, target.y + 26, target.z, color, 66);
     spawnParticles(target.x, target.y + 26, target.z, color, 15, 250, 8, 0.42, 360);
     spawnPopup(target.x, target.y + 58, target.z, `-${finalDmg}!`, '#facc15', 1.25);
   } else {
     target.state = 'hurt'; target.stateTimer = 0.27; AudioEngine.hitLight();
     Cam.shake = Math.max(Cam.shake, 3.5); Game.hitstop = Math.max(Game.hitstop, 0.026);
+    scene3d.spawnImpactStarburst?.(target.x, target.y + 26, target.z, color, 0.72);
     spawnParticles(target.x, target.y + 26, target.z, color, 7, 160, 6, 0.28, 320);
     spawnPopup(target.x, target.y + 52, target.z, `-${finalDmg}`, '#ffffff', 0.98);
   }
@@ -592,7 +753,23 @@ function runAttackHitCheck3D(f) {
     Game.projectiles.push({ kind: 'nova', owner: f, x: f.x + fx*30, y: f.y + 30, z: f.z + fz*30, vx: fx*410, vy: 0, vz: fz*410, radius: 28, life: 1.6, color: '#c084fc' });
     spawnParticles(f.x + fx*28, f.y + 30, f.z + fz*28, '#f472b6', 14, 150, 7, 0.35, 0); return;
   }
-  let reach = 42, radius = 34, dmg = 11, kb = 165, kbY = 120, heavy = false, isSpecial = false, gb = false, groundBounce = false, color = '#fbbf24';
+  // Piercing Dragon Spirit Beam (330-unit wide golden-cyan energy beam!)
+  if (t === 'special_dragon') {
+    let hitAny = false;
+    for (const target of Game.fighters) {
+      if (target === f || target.eliminated || target.state === 'dead' || target.invuln > 0 || target.team === f.team) continue;
+      const dx = target.x - f.x, dz = target.z - f.z;
+      const along = dx * fx + dz * fz;
+      const perp = Math.abs(dx * fz - dz * fx);
+      if (along > -10 && along < 340 && perp < 54 && Math.abs((target.y + 24) - (f.y + 24)) < 68) {
+        applyHit3D(f, target, Math.round(34 * f.style.tec), fx * 540, fz * 540, 290, true, '#facc15', true, false);
+        hitAny = true;
+      }
+    }
+    if (hitAny) Cam.shake = Math.max(Cam.shake, 12);
+    return;
+  }
+  let reach = 42, radius = 34, dmg = 11, kb = 165, kbY = 120, heavy = false, isSpecial = false, gb = false, groundBounce = false, freezeDur = 0, color = '#fbbf24';
   if (t === 'light1')       { reach = 38; radius = 34; dmg = 8;  kb = 85;  kbY = 55; }
   else if (t === 'light2')  { reach = 40; radius = 34; dmg = 10; kb = 95;  kbY = 70; }
   else if (t === 'light3')  { reach = 44; radius = 38; dmg = 13; kb = 125; kbY = 125; color = '#fbbf24'; }
@@ -614,16 +791,24 @@ function runAttackHitCheck3D(f) {
   else if (t === 'special_blaze')  { reach = 0; radius = 92; dmg = 28; kb = 445; kbY = 320; heavy = true; isSpecial = true; color = '#ff5722'; spawnRingBurst(f.x, f.y + 20, f.z, '#ff5722', 105); }
   else if (t === 'special_katana') { reach = 36; radius = 64; dmg = 27; kb = 415; kbY = 245; heavy = true; isSpecial = true; color = '#38bdf8'; spawnRingBurst(f.x, f.y + 24, f.z, '#38bdf8', 86); }
   else if (t === 'special_wings')  { reach = 0; radius = 78; dmg = 23; kb = 295; kbY = 415; heavy = true; isSpecial = true; color = '#34d399'; spawnRingBurst(f.x, f.y + 24, f.z, '#34d399', 90); }
+  else if (t === 'special_frost')  { reach = 0; radius = 108; dmg = 24; kb = 260; kbY = 180; heavy = true; isSpecial = true; freezeDur = 1.65; color = '#67e8f9'; spawnRingBurst(f.x, f.y + 16, f.z, '#67e8f9', 112); }
+  else if (t === 'special_giant')  { reach = 28; radius = 112; dmg = 34; kb = 520; kbY = 345; heavy = true; isSpecial = true; gb = true; groundBounce = true; color = '#f59e0b'; spawnRingBurst(f.x + fx*24, f.y + 8, f.z + fz*24, '#f59e0b', 118); }
+  else if (t === 'special_shadow') { reach = 36; radius = 58; dmg = 31; kb = 460; kbY = 260; heavy = true; isSpecial = true; gb = true; color = '#a78bfa'; spawnRingBurst(f.x + fx*28, f.y + 24, f.z + fz*28, '#a78bfa', 82); }
 
   const hx = f.x + fx*reach, hz = f.z + fz*reach;
   let landed = false;
   for (const target of Game.fighters) {
     if (target === f || target.eliminated || target.state === 'dead' || target.invuln > 0 || target.team === f.team) continue;
-    if (Math.hypot(target.x - hx, target.z - hz) <= radius + 19 && Math.abs((target.y + 24) - (f.y + 24)) <= 54) {
+    if (Math.hypot(target.x - hx, target.z - hz) <= radius + 19 && Math.abs((target.y + 24) - (f.y + 24)) <= 58) {
       let dirX = target.x - f.x, dirZ = target.z - f.z, dl = Math.hypot(dirX, dirZ) || 1;
       dirX = (dirX/dl)*0.55 + fx*0.45; dirZ = (dirZ/dl)*0.55 + fz*0.45;
       const dl2 = Math.hypot(dirX, dirZ) || 1;
       applyHit3D(f, target, Math.round(dmg * (isSpecial ? f.style.tec : f.style.str)), (dirX/dl2)*kb, (dirZ/dl2)*kb, kbY, heavy, color, gb, groundBounce);
+      if (freezeDur > 0) {
+        target.freezeTimer = Math.max(target.freezeTimer || 0, freezeDur);
+        target.vx *= 0.25; target.vz *= 0.25;
+        spawnPopup(target.x, target.y + 72, target.z, 'BEKU!', '#67e8f9', 1.24);
+      }
       landed = true;
     }
   }
@@ -635,22 +820,42 @@ function runAttackHitCheck3D(f) {
 function handleKO(f, isRingOut) {
   if (f.state === 'dead' || f.eliminated) return;
   f.lives = Math.max(0, f.lives - 1); f.state = 'dead'; f.stateTimer = 1.65; f.weapon = null; f.hp = 0; f.ampedTimer = 0;
-  Cam.shake = 14; Game.hitstop = 0.085;
+  Cam.shake = 15; Game.hitstop = 0.095;
   const killer = (f.lastHitBy && (Game.time - f.lastHitTime) < 6.0) ? f.lastHitBy : null;
   if (killer && killer !== f) {
     killer.kos++; if (isRingOut) killer.ringOuts++; killer.amp = Math.min(100, killer.amp + 22);
     addKillFeed(`${killer.name} KO ${f.name}${isRingOut ? ' [RING OUT!]' : ''}`, isRingOut ? '#f97316' : '#ef4444');
   } else addKillFeed(`${f.name} jatuh! [RING OUT]`, '#94a3b8');
 
+  const isElimination = f.lives <= 0;
+  if (isElimination || (killer && killer.isPlayer)) {
+    Game.slowMoTimer = isElimination ? 0.68 : 0.36;
+    Game.timeScale = isElimination ? 0.22 : 0.42;
+    scene3d.setDramaZoom?.(f.x, Math.max(10, f.y + 24), f.z, isElimination ? 0.78 : 0.45, isElimination ? 0.85 : 0.45);
+    triggerImpactFlash('flash-ko');
+    AudioEngine.slowMoKO?.();
+    showEsportsBanner(
+      isRingOut ? 'RING OUT!' : 'K.O.!',
+      killer ? `${killer.name} • ${isElimination ? 'ELIMINATED!' : 'TAKEDOWN!'}` : `${f.name} OUT!`,
+      isRingOut ? 'ringout' : 'ko',
+      isElimination ? 1450 : 1000
+    );
+  } else if (isRingOut) {
+    AudioEngine.ringOut();
+  } else {
+    AudioEngine.ko();
+  }
+
+  scene3d.spawnShockwaveDome?.(f.x, Math.max(12, f.y + 24), f.z, isRingOut ? '#f97316' : '#ef4444', 120);
   if (isRingOut) {
-    AudioEngine.ringOut(); spawnPopup(f.x, 45, f.z, 'RING OUT!', '#f97316', 1.65);
+    spawnPopup(f.x, 45, f.z, 'RING OUT!', '#f97316', 1.65);
     spawnParticles(f.x, 10, f.z, '#f97316', 24, 280, 10, 0.7, 220);
     Game.particles.push({ type: 'pillar', x: f.x, y: -120, z: f.z, color: f.palette.main, life: 0.65, maxLife: 0.65 });
   } else {
-    AudioEngine.ko(); spawnPopup(f.x, f.y + 62, f.z, 'K.O.!', '#ef4444', 1.65);
+    spawnPopup(f.x, f.y + 62, f.z, 'K.O.!', '#ef4444', 1.65);
     spawnParticles(f.x, f.y + 24, f.z, '#ef4444', 24, 260, 10, 0.65, 320);
   }
-  if (f.lives <= 0) { f.eliminated = true; checkMatchEnd(); }
+  if (isElimination) { f.eliminated = true; checkMatchEnd(); }
 }
 
 function respawnFighter(f) {
@@ -745,7 +950,7 @@ if (guardIconSlotEl) guardIconSlotEl.innerHTML = COMBAT_ICONS.shield;
 if (smashIconSlotEl) smashIconSlotEl.innerHTML = COMBAT_ICONS.smash;
 if (jumpIconSlotEl) jumpIconSlotEl.innerHTML = COMBAT_ICONS.jump;
 if (punchIconSlotEl) punchIconSlotEl.innerHTML = COMBAT_ICONS.fist;
-let lastPunchIconKey = '', lastSkillAccId = '';
+let lastPunchIconKey = '', lastSkillAccId = '', lastSmashGrab = false;
 
 function syncMobileButtons(f) {
   if (!f) return;
@@ -802,8 +1007,15 @@ function syncMobileButtons(f) {
   else if (f.comboWindow > 0 && f.comboStep >= 1) punchSubEl.textContent = `HIT ${f.comboStep + 1}`;
   else punchSubEl.textContent = 'PUNCH';
 
+  const grabReady = f.onGround && !f.dashing && f.comboWindow <= 0 && !f.weapon && f.chargingSmash <= 0.12 && !!findGrabbableTarget(f, 76);
   actSmashEl.classList.toggle('charging', f.chargingSmash > 0.12);
+  actSmashEl.classList.toggle('grab-ready', grabReady);
+  if (smashIconSlotEl && grabReady !== lastSmashGrab) {
+    lastSmashGrab = grabReady;
+    smashIconSlotEl.innerHTML = grabReady ? COMBAT_ICONS.grab : COMBAT_ICONS.smash;
+  }
   if (f.chargingSmash > 0.12) smashSubEl.textContent = f.weapon ? 'LEMPAR' : 'LEPAS!';
+  else if (grabReady) smashSubEl.textContent = 'BANTING';
   else if (wType === 'emptyBottle' || wType === 'bomb' || wType === 'iceOrb') smashSubEl.textContent = 'LEMPAR';
   else if (wType === 'hammer') smashSubEl.textContent = 'SLAM!';
   else if (wType === 'bat') smashSubEl.textContent = 'HOMERUN';
@@ -1094,6 +1306,7 @@ function updateItemsAndProjectiles(dt) {
         if (p.kind === 'bomb' || p.kind === 'iceOrb' || p.kind === 'nova') detonateProjectile(p);
         else if (p.kind === 'emptyBottle') {
           AudioEngine.bottleShatter();
+          if (p.owner?.isPlayer) Game.bottlesShattered++;
           spawnParticles(p.x, p.y, p.z, '#bae6fd', 18, 260, 7, 0.45, 360);
           spawnParticles(p.x, p.y, p.z, '#ffffff', 10, 210, 5, 0.35, 300);
           spawnPopup(f.x, f.y + 68, f.z, 'PRANG! BOTTLE!', '#bae6fd', 1.15);
@@ -1265,15 +1478,7 @@ function drawHUD() {
     uiCtx.strokeText('AWAS RING OUT! LOMPAT KE TENGAH!', canvasW/2, hudBottom + 16);
     uiCtx.fillText('AWAS RING OUT! LOMPAT KE TENGAH!', canvasW/2, hudBottom + 16); uiCtx.restore();
   }
-  if (Game.comboDisplay.count >= 2 && Game.comboDisplay.timer > 0) {
-    uiCtx.save(); uiCtx.font = '900 22px system-ui, sans-serif'; uiCtx.textAlign = 'left'; uiCtx.lineWidth = 4; uiCtx.strokeStyle = 'rgba(15,23,42,0.9)';
-    const txt = `${Game.comboDisplay.count} HIT COMBO!`; uiCtx.strokeText(txt, 12, hudBottom + 24); uiCtx.fillStyle = '#facc15'; uiCtx.fillText(txt, 12, hudBottom + 24);
-    if (Game.comboDisplay.moveName) {
-      uiCtx.font = '800 12px system-ui, sans-serif'; uiCtx.lineWidth = 3;
-      uiCtx.strokeText(Game.comboDisplay.moveName, 14, hudBottom + 40); uiCtx.fillStyle = '#38bdf8'; uiCtx.fillText(Game.comboDisplay.moveName, 14, hudBottom + 40);
-    }
-    uiCtx.restore();
-  }
+  // Combo counter is rendered by the esports #comboRankWidget (D -> SSS Style Meter)
   // Off-screen Enemy Edge Indicators so you never lose enemies in the big GetAmped arena!
   if (p1 && !p1.eliminated) {
     for (const f of Game.fighters) {
@@ -1490,6 +1695,16 @@ mp.on('p_hit', (msg) => {
     applyHit3D(attacker, target, msg.dmg || 12, msg.kbX || 0, msg.kbZ || 0, msg.kbY || 140, !!msg.isHeavy, msg.color || '#fbbf24', !!msg.gb, !!msg.groundBounce);
   }
 });
+mp.on('p_event', (msg) => {
+  if (!Game.isOnline || !msg.event) return;
+  const ev = msg.event;
+  if (ev.type === 'special_vfx' && ev.kind) {
+    scene3d.spawnSpecialVfx?.(ev.kind, ev.x || 0, ev.y || 0, ev.z || 0, ev.facing || 0);
+  } else if (ev.type === 'grab_suplex') {
+    scene3d.spawnShockwaveDome?.(ev.x || 0, 14, ev.z || 0, '#fb923c', 90);
+    AudioEngine.suplex?.();
+  }
+});
 
 let uiController = null;
 
@@ -1500,16 +1715,23 @@ function checkMatchEnd() {
 }
 
 function finishMatch() {
-  Game.phase = 'gameover'; AudioEngine.setBgmMode('victory'); resetJoystickVisual(); Input.guardHeld = false; Input.smashHeld = false;
+  Game.phase = 'gameover'; Game.slowMoTimer = 0; Game.timeScale = 1; Game.climaxStarted = false;
+  AudioEngine.setBgmIntensity?.(false);
+  AudioEngine.setBgmMode('victory');
+  scene3d.clearDramaZoom?.();
+  comboWidgetEl?.classList.add('hidden');
+  resetJoystickVisual(); Input.guardHeld = false; Input.smashHeld = false;
   const ranked = [...Game.fighters].sort((a, b) => (b.lives - a.lives) || (b.kos - a.kos) || (b.damageDealt - a.damageDealt));
   const player = Game.fighters[0], won = (player.team === ranked[0].team) && (!player.eliminated || Config.mode === '2v2');
   if (won) AudioEngine.victory();
 
-  // Record match progression, Coins, XP, Rank Points & Daily Quests!
+  // Record match progression, Coins, XP, Rank Points, Achievements & sync Global Leaderboard!
   const res = recordMatchResult({
     mode: Config.mode, stage: getStage().name, won,
-    kos: player.kos, ringOuts: player.ringOuts, maxCombo: Game.maxCombo
+    kos: player.kos, ringOuts: player.ringOuts, maxCombo: Game.maxCombo,
+    bottlesShattered: Game.bottlesShattered, isOnline: Game.isOnline
   });
+  syncGlobalLeaderboard().catch(() => {});
   if (uiController) uiController.refreshDashboard();
 
   document.getElementById('resultBadge').textContent = won ? 'VICTORY!' : 'MATCH SELESAI';
@@ -1539,8 +1761,12 @@ function finishMatch() {
 }
 
 function returnToLobby() {
-  Game.phase = 'lobby'; Game.isOnline = false;
+  Game.phase = 'lobby'; Game.isOnline = false; Game.slowMoTimer = 0; Game.timeScale = 1; Game.climaxStarted = false;
+  AudioEngine.setBgmIntensity?.(false);
   AudioEngine.setBgmMode('lobby');
+  scene3d.clearDramaZoom?.();
+  comboWidgetEl?.classList.add('hidden');
+  koBannerEl?.classList.add('hidden');
   resetJoystickVisual(); Input.guardHeld = false; Input.smashHeld = false;
   buildLobbyPreview();
   document.getElementById('dashboardOverlay').classList.remove('hidden');
@@ -1554,7 +1780,7 @@ function returnToLobby() {
 
 function togglePause(pause) {
   if (pause && Game.phase === 'playing') { Game.phase = 'paused'; AudioEngine.setBgmMode('none'); resetJoystickVisual(); Input.guardHeld = false; document.getElementById('pauseOverlay').classList.remove('hidden'); }
-  else if (!pause && Game.phase === 'paused') { Game.phase = 'playing'; AudioEngine.setBgmMode('battle'); document.getElementById('pauseOverlay').classList.add('hidden'); }
+  else if (!pause && Game.phase === 'paused') { Game.phase = 'playing'; AudioEngine.setBgmMode(Game.climaxStarted ? 'climax' : 'battle'); document.getElementById('pauseOverlay').classList.add('hidden'); }
 }
 
 // =========================================================================
@@ -1564,20 +1790,41 @@ let lastTs = performance.now(), lastCountdownStep = 3;
 function tick(now) {
   const rawDt = Math.min(0.05, (now - lastTs) / 1000); lastTs = now;
   if (Game.phase !== 'paused') {
-    Game.time += rawDt;
+    if (Game.slowMoTimer > 0) {
+      Game.slowMoTimer -= rawDt;
+      if (Game.slowMoTimer <= 0) { Game.slowMoTimer = 0; Game.timeScale = 1; }
+    } else {
+      Game.timeScale = 1;
+    }
+    const dt = rawDt * Game.timeScale;
+    Game.time += dt;
     if (Game.hitstop > 0) Game.hitstop -= rawDt;
     else {
       if (Game.phase === 'countdown') {
         Game.countdown -= rawDt;
         const step = Math.ceil(Game.countdown);
-        if (step !== lastCountdownStep && step > 0) { lastCountdownStep = step; AudioEngine.beep(false); }
-        if (Game.countdown <= 0) { Game.phase = 'playing'; AudioEngine.beep(true); }
+        if (step !== lastCountdownStep && step > 0) {
+          lastCountdownStep = step;
+          AudioEngine.fightAnnounce ? AudioEngine.fightAnnounce(step) : AudioEngine.beep(false);
+        }
+        if (Game.countdown <= 0) {
+          Game.phase = 'playing'; Game.climaxStarted = false; Game.bottlesShattered = 0;
+          AudioEngine.setBgmIntensity?.(false);
+          AudioEngine.fightAnnounce ? AudioEngine.fightAnnounce('FIGHT') : AudioEngine.beep(true);
+          showEsportsBanner('FIGHT!', `${getStage().name.toUpperCase()} • ${Config.mode.toUpperCase()}`, 'fight', 1100);
+        }
         updateFighters(rawDt);
       } else if (Game.phase === 'playing') {
-        Game.timer -= rawDt;
+        Game.timer -= dt;
+        if (!Game.climaxStarted && Game.timer <= 30) {
+          Game.climaxStarted = true;
+          AudioEngine.setBgmIntensity?.(true);
+          showEsportsBanner('FINAL 30s!', 'CLIMAX OVERDRIVE!', 'finish', 1200);
+        }
         if (Game.comboDisplay.count > Game.maxCombo) Game.maxCombo = Game.comboDisplay.count;
         if (Game.timer <= 0) { Game.timer = 0; finishMatch(); }
-        else { updateFighters(rawDt); updateItemsAndProjectiles(rawDt); }
+        else { updateFighters(dt); updateItemsAndProjectiles(dt); }
+        syncComboRankHUD();
       } else if (Game.phase === 'gameover') {
         for (const f of Game.fighters) {
           if (!f.eliminated && f.state !== 'dead') {
@@ -1587,8 +1834,9 @@ function tick(now) {
           }
         }
       } else if (Game.phase === 'lobby' && Game.fighters[0]) Game.fighters[0].animTime += rawDt;
-      updateVfx(rawDt);
+      updateVfx(dt);
     }
+    if (!Config.camShake) Cam.shake = 0;
     updateCamera(rawDt);
   }
   scene3d.syncAndRender(Game, Cam, getStage());

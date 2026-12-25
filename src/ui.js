@@ -1,7 +1,9 @@
 import {
   TRAILS, SHOP_CATEGORIES, SHOP_CATALOG,
   loadProfile, setNickname, buyShopItem, equipItem, claimQuest,
-  getRankInfo, getLevelInfo, getLeaderboard, isOwned
+  getRankInfo, getLevelInfo, getLeaderboard, isOwned,
+  getSettings, updateSettings, getAchievements, claimAchievement,
+  hasClaimableRewards, fetchGlobalLeaderboard
 } from './store.js';
 import { mp } from './multiplayer.js';
 
@@ -26,7 +28,7 @@ export function initBrawlKuyUI(ctx) {
   }
 
   function openModal(id) {
-    ['waitingModal', 'openRoomsModal', 'friendsModal', 'matchSettingsModal', 'shopModal', 'profileModal', 'ranksModal', 'dailyModal', 'comboModal'].forEach((m) => {
+    ['waitingModal', 'openRoomsModal', 'friendsModal', 'matchSettingsModal', 'shopModal', 'profileModal', 'ranksModal', 'dailyModal', 'comboModal', 'settingsModal'].forEach((m) => {
       if (m !== id) $(m)?.classList.add('hidden');
     });
     $(id)?.classList.remove('hidden');
@@ -35,6 +37,17 @@ export function initBrawlKuyUI(ctx) {
   function closeModal(id) {
     $(id)?.classList.add('hidden');
   }
+
+  function applySettings(s = getSettings()) {
+    AudioEngine.setBgmVolume?.(s.bgmVol);
+    AudioEngine.setSfxVolume?.(s.sfxVol);
+    document.body.classList.toggle('hud-sm', s.hudScale === 'sm');
+    document.body.classList.toggle('hud-lg', s.hudScale === 'lg');
+    Config.camShake = s.camShake !== false;
+    Config.gfxQuality = s.gfxQuality || 'high';
+    scene3d.setQuality?.(s.gfxQuality !== 'fast');
+  }
+  applySettings();
 
   function syncProfileToConfig() {
     const p = loadProfile();
@@ -73,8 +86,7 @@ export function initBrawlKuyUI(ctx) {
     const stg = STAGES[Config.stage] || STAGES.colosseum;
     if ($('dashModeSummary')) $('dashModeSummary').textContent = `${modeLabels[Config.mode] || '4P FFA'} · ${stg.short}`;
 
-    const hasClaimable = (p.daily?.quests || []).some((q) => !q.claimed && q.progress >= q.target);
-    $('dailyDot')?.classList.toggle('hidden', !hasClaimable);
+    $('dailyDot')?.classList.toggle('hidden', !hasClaimableRewards(p));
 
     if (Game.phase === 'lobby') buildLobbyPreview();
   }
@@ -240,17 +252,20 @@ export function initBrawlKuyUI(ctx) {
         const owned = btn.dataset.owned === 'true';
         if (owned && btn.dataset.gkind && btn.dataset.gid) {
           equipItem(btn.dataset.gkind, btn.dataset.gid);
+          AudioEngine.uiClick?.();
           refreshDashboard();
           renderShop();
+          scene3d.triggerLobbyPose?.();
           showToast('Item dipakai di karakter 3D!');
           return;
         }
         const res = buyShopItem(btn.dataset.shopId);
         if (res.ok) {
           if (res.item?.grantKind && res.item?.grantId) equipItem(res.item.grantKind, res.item.grantId);
-          AudioEngine.pickup();
+          AudioEngine.uiBuy?.() || AudioEngine.pickup();
           refreshDashboard();
           renderShop();
+          scene3d.triggerLobbyPose?.('victory');
           showToast(res.message || 'Berhasil dibeli!');
         } else {
           showToast(res.message || 'Belum bisa dibeli');
@@ -260,7 +275,7 @@ export function initBrawlKuyUI(ctx) {
   }
 
   // =========================================================================
-  // PROFILE, RANKS & DAILY MODALS
+  // PROFILE, LIVE GLOBAL RANKS, DAILY & ACHIEVEMENTS, SETTINGS MODALS
   // =========================================================================
   function openProfile() {
     const p = loadProfile();
@@ -289,17 +304,17 @@ export function initBrawlKuyUI(ctx) {
         </div>
       </div>
       <div class="choice-grid-2" style="margin-bottom:10px;">
-        <button id="profEditBtn" type="button" class="mini-gold-btn" style="height:40px;">🎨 Avatar Studio</button>
-        <button id="profCopyIdBtn" type="button" class="sec-btn" style="height:40px;">📋 Copy ID</button>
+        <button id="profEditBtn" type="button" class="mini-gold-btn" style="height:40px;">Avatar Studio</button>
+        <button id="profCopyIdBtn" type="button" class="sec-btn" style="height:40px;">Copy ID</button>
       </div>
       <div class="sec-lbl">Riwayat Match Terakhir</div>
       ${p.history.length === 0 ? '<div class="empty-state">Belum ada riwayat match. Ayo tarung dulu!</div>' : p.history.slice(0, 5).map((h) => `
         <div class="quest-row">
           <div>
-            <div style="font-size:12px;font-weight:800;color:${h.won ? '#4ade80' : '#f87171'};">${h.won ? '🏆 MENANG' : '⚔️ SELESAI'} • ${h.mode.toUpperCase()}</div>
+            <div style="font-size:12px;font-weight:800;color:${h.won ? '#4ade80' : '#f87171'};">${h.won ? 'MENANG' : 'SELESAI'} • ${h.mode.toUpperCase()}</div>
             <div style="font-size:10px;color:#94a3b8;">${h.stage} • KO: ${h.kos} • RO: ${h.ringOuts}</div>
           </div>
-          <div style="font-size:12px;font-weight:900;color:#fde047;">+${h.coinsEarned} 🪙</div>
+          <div style="font-size:12px;font-weight:900;color:#fde047;">+${h.coinsEarned} C</div>
         </div>`).join('')}
     `;
     $('profEditBtn').onclick = () => { closeModal('profileModal'); openAvatarStudio(); };
@@ -310,43 +325,54 @@ export function initBrawlKuyUI(ctx) {
     openModal('profileModal');
   }
 
-  function openRanks() {
-    const p = loadProfile();
+  function renderRankRows(p, lb, isLive) {
     const rk = getRankInfo(p.rankPoints);
-    const lb = getLeaderboard(p);
     $('ranksBody').innerHTML = `
       <div class="prof-card" style="margin-bottom:10px;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <div>
-            <div style="font-size:11px;color:#94a3b8;">Rank Kamu Saat Ini</div>
-            <div style="font-size:18px;font-weight:900;color:${rk.color};">${rk.icon} ${rk.name} (${p.rankPoints} RP)</div>
+            <div style="font-size:11px;color:#94a3b8;">Rank Kamu Saat Ini ${isLive ? '<span style="color:#4ade80;font-weight:900;">• LIVE GLOBAL</span>' : ''}</div>
+            <div style="font-size:18px;font-weight:900;color:${rk.color};">${rk.name} (${p.rankPoints} RP)</div>
           </div>
           <div style="font-size:11px;color:#fde047;text-align:right;">${rk.nextTier ? `${rk.rpToNext} RP ke ${rk.nextTier}` : 'Tier Tertinggi!'}</div>
         </div>
       </div>
-      ${lb.map((row) => `
+      ${lb.map((row) => {
+        const ri = row.rankInfo || getRankInfo(row.rankPoints || 0);
+        return `
         <div class="rank-row ${row.isPlayer ? 'me' : ''}">
           <div style="display:flex;align-items:center;gap:10px;">
-            <b style="width:24px;color:${row.rank <= 3 ? '#fde047' : '#94a3b8'};">#${row.rank}</b>
+            <b style="width:26px;color:${row.rank <= 3 ? '#fde047' : '#94a3b8'};">#${row.rank}</b>
             <div>
-              <div style="font-size:13px;font-weight:800;color:#fff;">${row.name}${row.isPlayer ? ' (Kamu)' : ''}</div>
-              <div style="font-size:10px;color:#94a3b8;">${row.rankInfo.icon} ${row.rankInfo.name} • ${row.wins} Wins</div>
+              <div style="font-size:13px;font-weight:800;color:#fff;">${row.name || row.nickname}${row.isPlayer ? ' (Kamu)' : ''}</div>
+              <div style="font-size:10px;color:#94a3b8;">${ri.name} • ${row.wins || 0} Wins</div>
             </div>
           </div>
           <b style="font-size:13px;color:#fde047;">${row.rankPoints} RP</b>
-        </div>`).join('')}
+        </div>`;
+      }).join('')}
     `;
+  }
+
+  function openRanks() {
+    const p = loadProfile();
+    renderRankRows(p, getLeaderboard(p), false);
     openModal('ranksModal');
+    fetchGlobalLeaderboard(p).then((res) => {
+      if (res && res.ok && Array.isArray(res.entries) && res.entries.length > 0 && !$('ranksModal').classList.contains('hidden')) {
+        renderRankRows(p, res.entries, !res.offline);
+      }
+    }).catch(() => {});
   }
 
   function openDaily() {
     const p = loadProfile();
-    $('dailyBody').innerHTML = (p.daily?.quests || []).map((q) => {
+    const questsHtml = (p.daily?.quests || []).map((q) => {
       const done = q.progress >= q.target;
       const btn = q.claimed
         ? '<span style="font-size:11px;color:#4ade80;font-weight:800;">Diklaim ✓</span>'
         : (done
-          ? `<button type="button" class="mini-gold-btn" data-claim="${q.id}">Klaim +${q.reward} 🪙</button>`
+          ? `<button type="button" class="mini-gold-btn" data-claim="${q.id}">Klaim +${q.reward} C</button>`
           : `<span style="font-size:11px;color:#94a3b8;font-weight:700;">${q.progress}/${q.target}</span>`);
       return `
         <div class="quest-row">
@@ -357,13 +383,110 @@ export function initBrawlKuyUI(ctx) {
           ${btn}
         </div>`;
     }).join('');
+
+    const achs = getAchievements(p);
+    const achHtml = achs.map((a) => {
+      const done = a.progress >= a.target;
+      const rewardTxt = `+${a.rewardCoins} C${a.rewardGems ? ` +${a.rewardGems} G` : ''}`;
+      const btn = a.claimed
+        ? '<span style="font-size:11px;color:#4ade80;font-weight:800;">Diklaim ✓</span>'
+        : (done
+          ? `<button type="button" class="mini-gold-btn" data-ach="${a.id}">Klaim</button>`
+          : `<span style="font-size:11px;color:#94a3b8;font-weight:700;">${a.progress}/${a.target}</span>`);
+      return `
+        <div class="quest-row">
+          <div>
+            <div style="font-size:13px;font-weight:800;color:#fff;">${a.title}</div>
+            <div style="font-size:10px;color:#94a3b8;">${a.desc} • <span style="color:#38bdf8;">${rewardTxt}</span></div>
+          </div>
+          ${btn}
+        </div>`;
+    }).join('');
+
+    $('dailyBody').innerHTML = `
+      <div class="sec-lbl">Misi Harian</div>
+      ${questsHtml}
+      <div class="sec-lbl" style="margin-top:12px;">Achievements &amp; Hadiah Gems</div>
+      ${achHtml}
+    `;
     $('dailyBody').querySelectorAll('[data-claim]').forEach((b) => {
       b.onclick = () => {
         const res = claimQuest(b.dataset.claim);
-        if (res.ok) { AudioEngine.pickup(); refreshDashboard(); openDaily(); showToast(`+${res.reward} Koin diklaim!`); }
+        if (res.ok) { AudioEngine.uiBuy?.() || AudioEngine.pickup(); refreshDashboard(); openDaily(); showToast(`+${res.reward} Koin diklaim!`); }
+      };
+    });
+    $('dailyBody').querySelectorAll('[data-ach]').forEach((b) => {
+      b.onclick = () => {
+        const res = claimAchievement(b.dataset.ach);
+        if (res.ok) { AudioEngine.uiBuy?.() || AudioEngine.pickup(); refreshDashboard(); openDaily(); showToast(`Achievement diklaim! +${res.rewardCoins} C${res.rewardGems ? ` +${res.rewardGems} G` : ''}`); }
       };
     });
     openModal('dailyModal');
+  }
+
+  function openSettings() {
+    const s = getSettings();
+    $('settingsBody').innerHTML = `
+      <div class="settings-slider-row">
+        <div class="settings-row-top"><span class="settings-lbl">Volume Musik (BGM)</span><span id="valBgmVol" class="settings-val">${Math.round(s.bgmVol * 100)}%</span></div>
+        <input id="setBgmVol" type="range" class="settings-range" min="0" max="100" value="${Math.round(s.bgmVol * 100)}" />
+      </div>
+      <div class="settings-slider-row">
+        <div class="settings-row-top"><span class="settings-lbl">Volume Efek (SFX)</span><span id="valSfxVol" class="settings-val">${Math.round(s.sfxVol * 100)}%</span></div>
+        <input id="setSfxVol" type="range" class="settings-range" min="0" max="100" value="${Math.round(s.sfxVol * 100)}" />
+      </div>
+      <div class="settings-slider-row">
+        <div class="settings-row-top"><span class="settings-lbl">Ukuran Tombol HUD</span></div>
+        <div class="settings-pills" id="setHudPills">
+          <button type="button" class="settings-pill ${s.hudScale === 'sm' ? 'active' : ''}" data-hud="sm">Kecil</button>
+          <button type="button" class="settings-pill ${s.hudScale === 'normal' ? 'active' : ''}" data-hud="normal">Normal</button>
+          <button type="button" class="settings-pill ${s.hudScale === 'lg' ? 'active' : ''}" data-hud="lg">Besar</button>
+        </div>
+      </div>
+      <div class="settings-slider-row">
+        <div class="settings-row-top"><span class="settings-lbl">Kualitas Grafis 3D</span></div>
+        <div class="settings-pills" id="setGfxPills">
+          <button type="button" class="settings-pill ${s.gfxQuality === 'fast' ? 'active' : ''}" data-gfx="fast">FAST</button>
+          <button type="button" class="settings-pill ${s.gfxQuality === 'high' ? 'active' : ''}" data-gfx="high">HIGH</button>
+          <button type="button" class="settings-pill ${s.gfxQuality === 'ultra' ? 'active' : ''}" data-gfx="ultra">ULTRA</button>
+        </div>
+      </div>
+      <div class="settings-toggle-row">
+        <span class="settings-lbl">Getar Kamera (Camera Shake)</span>
+        <button id="setCamShakeBtn" type="button" class="settings-switch ${s.camShake ? 'active' : ''}"></button>
+      </div>
+    `;
+    $('setBgmVol').oninput = (e) => {
+      const v = Number(e.target.value) / 100;
+      $('valBgmVol').textContent = `${e.target.value}%`;
+      applySettings(updateSettings({ bgmVol: v }));
+    };
+    $('setSfxVol').oninput = (e) => {
+      const v = Number(e.target.value) / 100;
+      $('valSfxVol').textContent = `${e.target.value}%`;
+      applySettings(updateSettings({ sfxVol: v }));
+    };
+    $('setHudPills').querySelectorAll('button').forEach((b) => {
+      b.onclick = () => {
+        AudioEngine.uiClick?.();
+        applySettings(updateSettings({ hudScale: b.dataset.hud }));
+        openSettings();
+      };
+    });
+    $('setGfxPills').querySelectorAll('button').forEach((b) => {
+      b.onclick = () => {
+        AudioEngine.uiClick?.();
+        applySettings(updateSettings({ gfxQuality: b.dataset.gfx }));
+        openSettings();
+      };
+    });
+    $('setCamShakeBtn').onclick = () => {
+      AudioEngine.uiClick?.();
+      const cur = getSettings();
+      applySettings(updateSettings({ camShake: !cur.camShake }));
+      openSettings();
+    };
+    openModal('settingsModal');
   }
 
   // =========================================================================
@@ -573,6 +696,51 @@ export function initBrawlKuyUI(ctx) {
   $('navRanks').onclick = openRanks;
   $('btnDaily').onclick = openDaily;
   $('navCombo').onclick = () => openModal('comboModal');
+  if ($('dashSettingsBtn')) $('dashSettingsBtn').onclick = () => { AudioEngine.uiClick?.(); openSettings(); };
+
+  // 360° Lobby Turntable Swipe & Tap Pose Interaction on 3D Hero Showcase
+  const heroZone = $('dashHeroZone');
+  if (heroZone) {
+    heroZone.style.pointerEvents = 'auto';
+    let dragActive = false, dragStartX = 0, dragLastX = 0, dragMoved = 0;
+    heroZone.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      dragActive = true; dragStartX = e.clientX; dragLastX = e.clientX; dragMoved = 0;
+      heroZone.setPointerCapture?.(e.pointerId);
+    });
+    heroZone.addEventListener('pointermove', (e) => {
+      if (!dragActive) return;
+      const dx = e.clientX - dragLastX;
+      dragLastX = e.clientX;
+      dragMoved += Math.abs(dx);
+      if (dragMoved > 4) {
+        Game.lobbyAutoSpin = false;
+        Game.lobbySpin += dx * 0.014;
+        scene3d.addLobbyYaw?.(dx * 0.014);
+        $('lobbyDragHint')?.classList.add('fade-out');
+      }
+    });
+    const endHeroDrag = () => {
+      if (!dragActive) return;
+      dragActive = false;
+      if (dragMoved < 10 && Game.phase === 'lobby') {
+        scene3d.triggerLobbyPose?.();
+        AudioEngine.swing?.();
+        $('lobbyDragHint')?.classList.add('fade-out');
+      }
+    };
+    heroZone.addEventListener('pointerup', endHeroDrag);
+    heroZone.addEventListener('pointercancel', endHeroDrag);
+  }
+
+  // Live Ping Indicator Pill
+  mp.on('pong', (ev) => {
+    const pill = $('dashPingPill');
+    if (!pill || typeof ev?.pingMs !== 'number') return;
+    pill.classList.remove('hidden');
+    pill.textContent = `${Math.round(ev.pingMs)}ms`;
+    pill.style.color = ev.pingMs < 90 ? '#4ade80' : (ev.pingMs < 180 ? '#facc15' : '#f87171');
+  });
 
   // Shared Audio (BGM + SFX) & Quality toggles
   const syncTopUtil = () => {
@@ -617,5 +785,5 @@ export function initBrawlKuyUI(ctx) {
   renderMatchSettings();
   syncTopUtil();
 
-  return { refreshDashboard, showToast };
+  return { refreshDashboard, showToast, applySettings };
 }

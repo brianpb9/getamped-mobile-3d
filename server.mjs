@@ -26,14 +26,392 @@ const MIME = {
 };
 
 // =========================================================================
-// HTTP STATIC FILE SERVER (dist/)
+// LIVE GLOBAL LEADERBOARD (In-Memory + /tmp/brawl_amped_lb.json Persistence)
+// Zero external DB dependencies for instant single-instance Cloud Run!
 // =========================================================================
-const server = http.createServer((req, res) => {
+const LEADERBOARD_FILE = '/tmp/brawl_amped_lb.json';
+const LEADERBOARD_MAX_ENTRIES = 200;
+const LEADERBOARD_TOP_LIMIT = 30;
+const LEADERBOARD_MAX_BODY_BYTES = 8 * 1024;
+
+const SEED_CHAMPIONS = [
+  {
+    id: 'BK-9F4A2C11',
+    name: 'KuyRajaRingOut',
+    rankPoints: 2640,
+    wins: 118,
+    kos: 386,
+    skin: 'goldking',
+    style: 'fighter',
+    acc: 'dragon',
+    title: 'Arena Legend',
+    country: 'ID',
+    flag: '🇮🇩',
+    isSeed: true,
+    updatedAt: 1735000000000,
+  },
+  {
+    id: 'BK-7E18B0D4',
+    name: 'KazumaJP',
+    rankPoints: 2210,
+    wins: 96,
+    kos: 312,
+    skin: 'reaper',
+    style: 'spy',
+    acc: 'katana',
+    title: 'Combo Master',
+    country: 'JP',
+    flag: '🇯🇵',
+    isSeed: true,
+    updatedAt: 1735000000000,
+  },
+  {
+    id: 'BK-4C82D39A',
+    name: 'SundaBlitz',
+    rankPoints: 1850,
+    wins: 78,
+    kos: 254,
+    skin: 'shinobi',
+    style: 'esper',
+    acc: 'shadow',
+    title: 'Ring-Out King',
+    country: 'ID',
+    flag: '🇮🇩',
+    isSeed: true,
+    updatedAt: 1735000000000,
+  },
+  {
+    id: 'BK-1A95F62E',
+    name: 'SeoulStriker',
+    rankPoints: 1460,
+    wins: 61,
+    kos: 198,
+    skin: 'saiyan',
+    style: 'fighter',
+    acc: 'blaze',
+    title: 'Combo Master',
+    country: 'KR',
+    flag: '🇰🇷',
+    isSeed: true,
+    updatedAt: 1735000000000,
+  },
+  {
+    id: 'BK-6B04E81C',
+    name: 'GarudaVolt',
+    rankPoints: 980,
+    wins: 42,
+    kos: 134,
+    skin: 'pirate',
+    style: 'armor',
+    acc: 'giant',
+    title: 'Ring-Out King',
+    country: 'ID',
+    flag: '🇮🇩',
+    isSeed: true,
+    updatedAt: 1735000000000,
+  },
+  {
+    id: 'BK-8D31A57F',
+    name: 'MerlionAce',
+    rankPoints: 540,
+    wins: 22,
+    kos: 71,
+    skin: 'slayer',
+    style: 'esper',
+    acc: 'frost',
+    title: 'Rookie Brawler',
+    country: 'SG',
+    flag: '🇸🇬',
+    isSeed: true,
+    updatedAt: 1735000000000,
+  },
+];
+
+/** @type {Map<string, object>} playerId -> LeaderboardEntry */
+const leaderboard = new Map();
+let lbSaveTimer = null;
+let lbSaving = false;
+let lbDirty = false;
+
+function clampInt(val, min = 0, max = 999_999, fallback = 0) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(n)));
+}
+
+function sanitizeLbId(raw) {
+  const s = String(raw ?? '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36);
+  return s.length >= 3 ? s : '';
+}
+
+function sanitizeLbText(raw, maxLen, fallback = '') {
+  const cleaned = String(raw ?? '')
+    .replace(/[\u0000-\u001f\u007f<>]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, maxLen);
+  return cleaned || fallback;
+}
+
+function sanitizeLbSlug(raw, maxLen = 24, fallback = '') {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '')
+    .slice(0, maxLen);
+  return cleaned || fallback;
+}
+
+function normalizeLeaderboardEntry(raw, { isSeed = false } = {}) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = sanitizeLbId(raw.id);
+  const name = sanitizeLbText(raw.name ?? raw.nickname, 18, '');
+  if (!id || !name) return null;
+
+  const country = String(raw.country ?? 'ID')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+    .slice(0, 2) || 'ID';
+  const flag = sanitizeLbText(raw.flag, 8, country === 'ID' ? '🇮🇩' : '🌐');
+
+  return {
+    id,
+    name,
+    rankPoints: clampInt(raw.rankPoints, 0, 999_999, 0),
+    wins: clampInt(raw.wins, 0, 999_999, 0),
+    kos: clampInt(raw.kos, 0, 999_999, 0),
+    skin: sanitizeLbSlug(raw.skin ?? raw.palette, 24, 'crimson'),
+    style: sanitizeLbSlug(raw.style, 24, 'fighter'),
+    acc: sanitizeLbSlug(raw.acc ?? raw.accessory, 24, 'blaze'),
+    title: sanitizeLbText(raw.title, 32, 'Rookie Brawler'),
+    country,
+    flag,
+    isSeed: Boolean(isSeed || raw.isSeed),
+    updatedAt: clampInt(raw.updatedAt, 0, Number.MAX_SAFE_INTEGER, Date.now()),
+  };
+}
+
+function getSortedLeaderboardEntries() {
+  return Array.from(leaderboard.values()).sort((a, b) => {
+    if (b.rankPoints !== a.rankPoints) return b.rankPoints - a.rankPoints;
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    if (b.kos !== a.kos) return b.kos - a.kos;
+    if (a.isSeed !== b.isSeed) return a.isSeed ? 1 : -1;
+    return (b.updatedAt || 0) - (a.updatedAt || 0);
+  });
+}
+
+function trimLeaderboard() {
+  if (leaderboard.size <= LEADERBOARD_MAX_ENTRIES) return;
+  const sorted = getSortedLeaderboardEntries();
+  const keep = sorted.slice(0, LEADERBOARD_MAX_ENTRIES);
+  leaderboard.clear();
+  for (const entry of keep) {
+    leaderboard.set(entry.id, entry);
+  }
+}
+
+function getTopLeaderboard(limit = LEADERBOARD_TOP_LIMIT) {
+  return getSortedLeaderboardEntries()
+    .slice(0, limit)
+    .map((entry, idx) => ({
+      ...entry,
+      rank: idx + 1,
+    }));
+}
+
+function persistLeaderboardNow() {
+  if (lbSaving) {
+    lbDirty = true;
+    return;
+  }
+  lbSaving = true;
+  lbDirty = false;
+  const payload = JSON.stringify({
+    version: 1,
+    updatedAt: Date.now(),
+    entries: getSortedLeaderboardEntries().slice(0, LEADERBOARD_MAX_ENTRIES),
+  });
+  const tmpFile = `${LEADERBOARD_FILE}.tmp`;
+  fs.promises
+    .writeFile(tmpFile, payload, 'utf8')
+    .then(() => fs.promises.rename(tmpFile, LEADERBOARD_FILE))
+    .catch(() => fs.promises.writeFile(LEADERBOARD_FILE, payload, 'utf8').catch(() => {}))
+    .finally(() => {
+      lbSaving = false;
+      if (lbDirty) persistLeaderboardNow();
+    });
+}
+
+function scheduleLeaderboardSave() {
+  lbDirty = true;
+  if (lbSaveTimer) return;
+  lbSaveTimer = setTimeout(() => {
+    lbSaveTimer = null;
+    persistLeaderboardNow();
+  }, 120);
+  lbSaveTimer.unref?.();
+}
+
+function initLeaderboard() {
+  // Always seed day-1 rival champions first so the board is never empty
+  for (const seed of SEED_CHAMPIONS) {
+    const clean = normalizeLeaderboardEntry(seed, { isSeed: true });
+    if (clean) leaderboard.set(clean.id, clean);
+  }
+
+  // Merge any persisted real players from /tmp/brawl_amped_lb.json
+  try {
+    if (fs.existsSync(LEADERBOARD_FILE)) {
+      const raw = fs.readFileSync(LEADERBOARD_FILE, 'utf8');
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.entries) ? parsed.entries : [];
+      for (const item of list) {
+        const clean = normalizeLeaderboardEntry(item);
+        if (clean) leaderboard.set(clean.id, clean);
+      }
+      trimLeaderboard();
+    } else {
+      scheduleLeaderboardSave();
+    }
+  } catch {
+    // Ignore corrupt temp file and rewrite clean seeded state on next save
+    scheduleLeaderboardSave();
+  }
+}
+
+initLeaderboard();
+
+function sendApiJson(res, statusCode, body) {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+  });
+  res.end(JSON.stringify(body));
+}
+
+function readJsonBody(req, maxBytes = LEADERBOARD_MAX_BODY_BYTES) {
+  return new Promise((resolve, reject) => {
+    let total = 0;
+    const chunks = [];
+    let settled = false;
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
+    req.on('data', (chunk) => {
+      if (settled) return;
+      total += chunk.length;
+      if (total > maxBytes) {
+        fail(Object.assign(new Error('Payload too large'), { statusCode: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8').trim();
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(Object.assign(new Error('Invalid JSON payload'), { statusCode: 400 }));
+      }
+    });
+
+    req.on('error', () => fail(Object.assign(new Error('Stream error'), { statusCode: 400 })));
+  });
+}
+
+// =========================================================================
+// HTTP STATIC FILE SERVER (dist/) + API ROUTES
+// =========================================================================
+const server = http.createServer(async (req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
+  const method = (req.method || 'GET').toUpperCase();
 
   if (urlPath === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
-    res.end(JSON.stringify({ ok: true, rooms: rooms.size, clients: wss.clients.size }));
+    res.end(JSON.stringify({ ok: true, rooms: rooms.size, clients: wss.clients.size, leaderboard: leaderboard.size }));
+    return;
+  }
+
+  if (urlPath === '/api/leaderboard') {
+    if (method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Max-Age': '86400',
+      });
+      res.end();
+      return;
+    }
+
+    if (method === 'GET') {
+      const entries = getTopLeaderboard(LEADERBOARD_TOP_LIMIT);
+      sendApiJson(res, 200, {
+        ok: true,
+        entries,
+        total: leaderboard.size,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (method === 'POST') {
+      let body;
+      try {
+        body = await readJsonBody(req);
+      } catch (err) {
+        sendApiJson(res, err.statusCode || 400, { ok: false, error: err.message || 'Bad Request' });
+        return;
+      }
+
+      const entry = normalizeLeaderboardEntry(
+        { ...body, isSeed: false, updatedAt: Date.now() },
+        { isSeed: false }
+      );
+      if (!entry) {
+        sendApiJson(res, 400, {
+          ok: false,
+          error: 'Invalid leaderboard payload: valid id (>=3 chars) and name are required.',
+        });
+        return;
+      }
+
+      leaderboard.set(entry.id, entry);
+      trimLeaderboard();
+      scheduleLeaderboardSave();
+
+      const sorted = getSortedLeaderboardEntries();
+      const rankIdx = sorted.findIndex((e) => e.id === entry.id);
+      const topEntries = sorted.slice(0, LEADERBOARD_TOP_LIMIT).map((e, idx) => ({
+        ...e,
+        rank: idx + 1,
+      }));
+
+      sendApiJson(res, 200, {
+        ok: true,
+        entry: { ...entry, rank: rankIdx >= 0 ? rankIdx + 1 : null },
+        rank: rankIdx >= 0 ? rankIdx + 1 : null,
+        entries: topEntries,
+        total: leaderboard.size,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    sendApiJson(res, 405, { ok: false, error: 'Method Not Allowed' });
     return;
   }
 
@@ -71,8 +449,21 @@ const server = http.createServer((req, res) => {
 // =========================================================================
 // MULTIPLAYER WEBSOCKET SERVER (/ws)
 // =========================================================================
-const VALID_STAGES = new Set(['colosseum', 'rooftop', 'magma']);
+const VALID_STAGES = new Set(['colosseum', 'rooftop', 'magma', 'dojo', 'harbor', 'station']);
 const VALID_MODES = new Set(['ffa', '1v1', '2v2']);
+const PRIORITY_COMBAT_EVENTS = new Set([
+  'grab_suplex',
+  'special_vfx',
+  'ko_slowmo',
+  'ko',
+  'ringout',
+  'bottle_shatter',
+  'pickup',
+  'throw',
+  'amp_burst',
+  'emote',
+  'respawn',
+]);
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 const CODE_DIGITS = '23456789';
 const HEARTBEAT_MS = 20_000;
@@ -114,6 +505,8 @@ function sanitizeLoadout(loadout) {
     style: typeof src.style === 'string' ? src.style.slice(0, 24) : 'fighter',
     accessory: typeof src.accessory === 'string' ? src.accessory.slice(0, 24) : 'blaze',
     palette: typeof src.palette === 'string' ? src.palette.slice(0, 24) : 'crimson',
+    trail: typeof src.trail === 'string' ? src.trail.slice(0, 24) : 'gold',
+    title: typeof src.title === 'string' ? src.title.slice(0, 32) : 'Rookie Brawler',
   };
 }
 
@@ -588,11 +981,24 @@ function handleMessage(client, msg) {
       if (!room || room.status !== 'playing' || room.players.length < 2) return;
 
       const { type: _t, fromId: _f, playerId: _p, ...fields } = msg;
-      broadcastRoom(
-        room,
-        { type: 'p_event', fromId: client.playerId, playerId: client.playerId, ...fields },
-        client.playerId
-      );
+      const rawEvent = fields.event ?? fields.kind ?? fields.name;
+      const eventName = typeof rawEvent === 'string'
+        ? sanitizeLbSlug(rawEvent, 40, '')
+        : '';
+      const payload = {
+        ...fields,
+        type: 'p_event',
+        fromId: client.playerId,
+        playerId: client.playerId,
+        ts: Date.now(),
+      };
+      if (eventName) {
+        payload.event = eventName;
+        if (PRIORITY_COMBAT_EVENTS.has(eventName)) {
+          payload.priority = true;
+        }
+      }
+      broadcastRoom(room, payload, client.playerId);
       return;
     }
 

@@ -33,10 +33,10 @@ export function getToonGradient() {
   return tex;
 }
 
-// HD 512x512 Transparent Anime Chibi Face Decal Texture (normal / shout / hurt / visor)
+// HD 512x512 Transparent Anime Chibi Face Decal Texture (normal / blink / shout / hurt / victory)
 // Designed to composite seamlessly onto the curved front face patch of the sculpted chibi head sphere!
 export function getFaceTexture(skinHex, hairHex, eyeHex, expr = 'normal', isVisor = false) {
-  const key = `face_v2_${skinHex}_${hairHex}_${eyeHex}_${expr}_${isVisor}`;
+  const key = `face_v3_${skinHex}_${hairHex}_${eyeHex}_${expr}_${isVisor}`;
   if (cache.has(key)) return cache.get(key);
 
   const c = document.createElement('canvas');
@@ -44,6 +44,25 @@ export function getFaceTexture(skinHex, hairHex, eyeHex, expr = 'normal', isViso
   c.height = 512;
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, 512, 512);
+
+  // Helper to draw a crisp 4-point anime star-glint sparkle
+  const drawSparkleStar = (sx, sy, outerR, innerR, fillStyle) => {
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.fillStyle = fillStyle;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const a = (i * Math.PI) / 4 - Math.PI / 2;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
 
   // Subtle soft anime bangs shadow across top forehead
   const foreSh = ctx.createLinearGradient(0, 0, 0, 128);
@@ -53,19 +72,20 @@ export function getFaceTexture(skinHex, hairHex, eyeHex, expr = 'normal', isViso
   ctx.fillStyle = foreSh;
   ctx.fillRect(0, 0, 512, 128);
 
-  // Soft rosy anime chibi cheeks + cute diagonal blush marks
+  // Soft rosy anime chibi cheeks + cute diagonal blush marks (richer on victory/hurt!)
+  const blushBoost = expr === 'victory' ? 1.32 : (expr === 'hurt' ? 1.18 : 1.0);
   for (const cx of [106, 406]) {
-    const cg = ctx.createRadialGradient(cx, 326, 6, cx, 326, 56);
-    cg.addColorStop(0, 'rgba(244, 63, 94, 0.36)');
-    cg.addColorStop(0.6, 'rgba(244, 63, 94, 0.14)');
+    const cg = ctx.createRadialGradient(cx, 326, 6, cx, 326, 58);
+    cg.addColorStop(0, `rgba(244, 63, 94, ${(0.36 * blushBoost).toFixed(2)})`);
+    cg.addColorStop(0.6, `rgba(244, 63, 94, ${(0.14 * blushBoost).toFixed(2)})`);
     cg.addColorStop(1, 'rgba(244, 63, 94, 0)');
     ctx.fillStyle = cg;
     ctx.beginPath();
-    ctx.arc(cx, 326, 56, 0, Math.PI * 2);
+    ctx.arc(cx, 326, 58, 0, Math.PI * 2);
     ctx.fill();
 
     // Cute subtle anime blush hatch ticks
-    ctx.strokeStyle = 'rgba(244, 63, 94, 0.38)';
+    ctx.strokeStyle = `rgba(244, 63, 94, ${(0.38 * blushBoost).toFixed(2)})`;
     ctx.lineWidth = 4.5;
     ctx.lineCap = 'round';
     for (let i = -1; i <= 1; i++) {
@@ -85,10 +105,21 @@ export function getFaceTexture(skinHex, hairHex, eyeHex, expr = 'normal', isViso
     ctx.fill();
 
     const vg = ctx.createLinearGradient(52, 184, 460, 290);
-    vg.addColorStop(0, '#0284c7');
-    vg.addColorStop(0.45, '#38bdf8');
-    vg.addColorStop(0.75, '#7dd3fc');
-    vg.addColorStop(1, '#22d3ee');
+    if (expr === 'victory') {
+      vg.addColorStop(0, '#0284c7');
+      vg.addColorStop(0.45, '#38bdf8');
+      vg.addColorStop(0.75, '#fde047');
+      vg.addColorStop(1, '#38bdf8');
+    } else if (expr === 'hurt') {
+      vg.addColorStop(0, '#7f1d1d');
+      vg.addColorStop(0.5, '#ef4444');
+      vg.addColorStop(1, '#fb923c');
+    } else {
+      vg.addColorStop(0, '#0284c7');
+      vg.addColorStop(0.45, '#38bdf8');
+      vg.addColorStop(0.75, '#7dd3fc');
+      vg.addColorStop(1, '#22d3ee');
+    }
     ctx.fillStyle = vg;
     ctx.beginPath();
     ctx.roundRect(50, 186, 412, 100, 34);
@@ -104,6 +135,7 @@ export function getFaceTexture(skinHex, hairHex, eyeHex, expr = 'normal', isViso
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 10;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     if (expr === 'hurt') {
       ctx.beginPath();
       ctx.moveTo(128, 214); ctx.lineTo(174, 236); ctx.lineTo(128, 258);
@@ -111,11 +143,25 @@ export function getFaceTexture(skinHex, hairHex, eyeHex, expr = 'normal', isViso
       ctx.stroke();
     } else if (expr === 'shout') {
       ctx.beginPath();
-      ctx.moveTo(118, 224); ctx.lineTo(192, 244);
-      ctx.moveTo(394, 224); ctx.lineTo(320, 244);
+      ctx.moveTo(114, 218); ctx.lineTo(194, 246);
+      ctx.moveTo(398, 218); ctx.lineTo(318, 246);
       ctx.stroke();
+    } else if (expr === 'blink') {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.beginPath();
+      ctx.roundRect(122, 233, 68, 6, 3);
+      ctx.roundRect(322, 233, 68, 6, 3);
+      ctx.fill();
+    } else if (expr === 'victory') {
+      // Joyful ^ ^ cyber HUD arcs + star sparkles!
+      ctx.beginPath();
+      ctx.moveTo(122, 248); ctx.quadraticCurveTo(156, 206, 190, 248);
+      ctx.moveTo(322, 248); ctx.quadraticCurveTo(356, 206, 390, 248);
+      ctx.stroke();
+      drawSparkleStar(156, 232, 16, 5, '#fef08a');
+      drawSparkleStar(356, 232, 16, 5, '#fef08a');
     } else {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
       ctx.beginPath();
       ctx.roundRect(126, 224, 62, 18, 9);
       ctx.roundRect(324, 224, 62, 18, 9);
@@ -138,87 +184,141 @@ export function getFaceTexture(skinHex, hairHex, eyeHex, expr = 'normal', isViso
       ctx.translate(cx, 248);
 
       if (expr === 'hurt') {
-        // Crisp anime >< wince eyes
+        // Crisp anime >< impact wince eyes!
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 22;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.beginPath();
-        ctx.moveTo(-44 * flip, -36);
+        ctx.moveTo(-46 * flip, -36);
         ctx.lineTo(34 * flip, 0);
-        ctx.lineTo(-44 * flip, 36);
+        ctx.lineTo(-46 * flip, 36);
+        ctx.stroke();
+
+        // Inner white impact glint notch for comic readability
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-34 * flip, -26);
+        ctx.lineTo(14 * flip, -4);
+        ctx.stroke();
+      } else if (expr === 'blink') {
+        // Natural closed chibi eye-blink: sleek curved closed lash line + wing flick
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 17;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-50 * flip, 8);
+        ctx.quadraticCurveTo(0, 26, 48 * flip, 12);
+        ctx.stroke();
+
+        // Cute outer eyelash wing flick
+        ctx.lineWidth = 11;
+        ctx.beginPath();
+        ctx.moveTo(-46 * flip, 9);
+        ctx.lineTo(-60 * flip, -2);
+        ctx.stroke();
+
+        // Soft upper eyelid crease shadow
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.28)';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(-36 * flip, -12);
+        ctx.quadraticCurveTo(0, -2, 34 * flip, -10);
         ctx.stroke();
       } else {
+        const isShout = expr === 'shout';
+        const isVictory = expr === 'victory';
+
         // Pure white sclera
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.ellipse(0, 2, 54, 62, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 2, 54, isShout ? 56 : 62, 0, 0, Math.PI * 2);
         ctx.fill();
 
         // Clip interior details neatly inside sclera
         ctx.save();
         ctx.beginPath();
-        ctx.ellipse(0, 2, 53, 61, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 2, 53, isShout ? 55 : 61, 0, 0, Math.PI * 2);
         ctx.clip();
 
         // Subtle upper sclera shadow
-        const sclSh = ctx.createLinearGradient(0, -60, 0, -10);
-        sclSh.addColorStop(0, 'rgba(15, 23, 42, 0.24)');
+        const sclSh = ctx.createLinearGradient(0, -60, 0, -8);
+        sclSh.addColorStop(0, isShout ? 'rgba(15, 23, 42, 0.32)' : 'rgba(15, 23, 42, 0.24)');
         sclSh.addColorStop(1, 'rgba(15, 23, 42, 0)');
         ctx.fillStyle = sclSh;
         ctx.fillRect(-60, -62, 120, 56);
 
         // Rich multi-stop anime iris
         const ix = flip * 5;
+        const irisRx = isShout ? 37 : 40;
+        const irisRy = isShout ? 46 : 50;
         const ig = ctx.createLinearGradient(0, -48, 0, 52);
         ig.addColorStop(0, '#090d1a');
         ig.addColorStop(0.28, eyeHex);
         ig.addColorStop(0.76, eyeHex);
-        ig.addColorStop(1, '#e0f2fe');
+        ig.addColorStop(1, isVictory ? '#fef08a' : '#e0f2fe');
         ctx.fillStyle = ig;
         ctx.beginPath();
-        ctx.ellipse(ix, 6, 40, 50, 0, 0, Math.PI * 2);
+        ctx.ellipse(ix, 6, irisRx, irisRy, 0, 0, Math.PI * 2);
         ctx.fill();
 
         // Dark outer iris ring
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.ellipse(ix, 6, 40, 50, 0, 0, Math.PI * 2);
+        ctx.ellipse(ix, 6, irisRx, irisRy, 0, 0, Math.PI * 2);
         ctx.stroke();
 
         // Luminous lower anime iris crescent highlight
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+        ctx.fillStyle = isVictory ? 'rgba(254, 240, 138, 0.62)' : 'rgba(255, 255, 255, 0.42)';
         ctx.beginPath();
-        ctx.ellipse(ix, 36, 24, 12, 0, 0, Math.PI * 2);
+        ctx.ellipse(ix, 35, 24, 12, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Deep pupil
+        // Deep pupil (focused & sharper during shout!)
         ctx.fillStyle = '#020617';
         ctx.beginPath();
-        ctx.ellipse(ix, 4, 19, 25, 0, 0, Math.PI * 2);
+        ctx.ellipse(ix, 4, isShout ? 15 : 19, isShout ? 20 : 25, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Iconic crisp anime double catchlights
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.ellipse(ix - 17, -18, 15, 13, -0.3, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(ix + 18, 18, 7.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(ix + 14, -26, 4.5, 0, Math.PI * 2);
-        ctx.fill();
+        if (isVictory) {
+          // Star-glint eyes! Radiant golden-white 4-point star catchlight + orbiting sparkle!
+          drawSparkleStar(ix - 12, -12, 23, 7.5, '#ffffff');
+          drawSparkleStar(ix - 12, -12, 14, 4.5, '#fef08a');
+          drawSparkleStar(ix + 16, 20, 12, 4, '#ffffff');
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(ix + 15, -24, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Iconic crisp anime double catchlights
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.ellipse(ix - 17, -18, isShout ? 13 : 15, isShout ? 11 : 13, -0.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(ix + 18, 18, 7.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(ix + 14, -26, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         ctx.restore();
 
         // Bold tapered upper eyelash arc with outer hero flick
         ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 17;
+        ctx.lineWidth = isShout ? 19 : 17;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(0, 8, 55, Math.PI * 1.12, Math.PI * 1.88);
+        if (isShout) {
+          // Fierce determined slanted upper lid
+          ctx.moveTo(-52 * flip, -26);
+          ctx.quadraticCurveTo(0, -44, 52 * flip, -14);
+        } else {
+          ctx.arc(0, 8, 55, Math.PI * 1.12, Math.PI * 1.88);
+        }
         ctx.stroke();
 
         // Outer wing eyelash tip
@@ -255,11 +355,17 @@ export function getFaceTexture(skinHex, hairHex, eyeHex, expr = 'normal', isViso
       ctx.lineCap = 'round';
       ctx.beginPath();
       if (expr === 'shout') {
-        ctx.moveTo(86, 134); ctx.quadraticCurveTo(150, 142, 208, 174);
-        ctx.moveTo(426, 134); ctx.quadraticCurveTo(362, 142, 304, 174);
+        ctx.moveTo(82, 128); ctx.quadraticCurveTo(150, 140, 212, 182);
+        ctx.moveTo(430, 128); ctx.quadraticCurveTo(362, 140, 300, 182);
       } else if (expr === 'hurt') {
         ctx.moveTo(92, 168); ctx.quadraticCurveTo(150, 152, 208, 138);
         ctx.moveTo(420, 168); ctx.quadraticCurveTo(362, 152, 304, 138);
+      } else if (expr === 'victory') {
+        ctx.moveTo(88, 142); ctx.quadraticCurveTo(152, 122, 210, 146);
+        ctx.moveTo(424, 142); ctx.quadraticCurveTo(360, 122, 302, 146);
+      } else if (expr === 'blink') {
+        ctx.moveTo(90, 154); ctx.quadraticCurveTo(152, 146, 208, 160);
+        ctx.moveTo(422, 154); ctx.quadraticCurveTo(360, 146, 304, 160);
       } else {
         ctx.moveTo(88, 150); ctx.quadraticCurveTo(152, 146, 210, 164);
         ctx.moveTo(424, 150); ctx.quadraticCurveTo(360, 146, 302, 164);
@@ -289,10 +395,10 @@ export function getFaceTexture(skinHex, hairHex, eyeHex, expr = 'normal', isViso
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 10;
     ctx.beginPath();
-    ctx.moveTo(-54, -22);
-    ctx.quadraticCurveTo(0, -30, 54, -22);
-    ctx.quadraticCurveTo(60, 38, 0, 40);
-    ctx.quadraticCurveTo(-60, 38, -54, -22);
+    ctx.moveTo(-56, -22);
+    ctx.quadraticCurveTo(0, -32, 56, -22);
+    ctx.quadraticCurveTo(62, 40, 0, 42);
+    ctx.quadraticCurveTo(-62, 40, -56, -22);
     ctx.closePath();
     ctx.fill();
 
@@ -300,7 +406,7 @@ export function getFaceTexture(skinHex, hairHex, eyeHex, expr = 'normal', isViso
     ctx.save();
     ctx.clip();
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(-56, -30, 112, 22);
+    ctx.fillRect(-58, -32, 116, 23);
     ctx.fillStyle = '#fb7185';
     ctx.beginPath();
     ctx.ellipse(0, 30, 38, 18, 0, 0, Math.PI * 2);
@@ -319,6 +425,29 @@ export function getFaceTexture(skinHex, hairHex, eyeHex, expr = 'normal', isViso
     ctx.beginPath();
     ctx.roundRect(-38, -12, 76, 15, 6);
     ctx.fill();
+    ctx.stroke();
+  } else if (expr === 'victory') {
+    // Confident gleaming triumphant anime hero grin!
+    ctx.fillStyle = '#be123c';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(-54, -14);
+    ctx.quadraticCurveTo(0, -4, 54, -14);
+    ctx.quadraticCurveTo(46, 40, 0, 40);
+    ctx.quadraticCurveTo(-46, 40, -54, -14);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-56, -18, 112, 22);
+    ctx.fillStyle = '#fb7185';
+    ctx.beginPath();
+    ctx.ellipse(0, 32, 34, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
     ctx.stroke();
   } else {
     // Cute confident anime hero grin!

@@ -771,12 +771,18 @@ export function buildItemModel(THREE, type) {
 /**
  * Builds a complete floating arena pickup `THREE.Group` for `scene3d.js`.
  * - `group.children[0]` is the rotating 3D item sub-group (compatible with `g.children[0].rotation.y = it.rot`)
- * - `group.children[1]` is the glowing floor halo ring colored by `item.color`
+ * - `group.children[1]` is the inner glowing floor halo ring colored by `item.color`
+ * - Also includes a tall floating glowing beacon pillar & a pulsing 2-tile outer pickup ring
+ *   so grabbable bottles and weapons read unmistakably from across the entire arena.
  */
 export function buildArenaItemMesh(THREE, item) {
   const type = typeof item === 'string' ? item : (item && item.type) || 'bottle';
   const def = ITEM_MAP[type] || ITEM_MAP.bottle;
   const color = (item && item.color) || def.color;
+
+  const baseColor = new THREE.Color(color);
+  const brightColor = baseColor.clone().lerp(new THREE.Color(0xffffff), 0.52);
+  const additive = THREE.AdditiveBlending;
 
   const root = new THREE.Group();
   const spinGroup = new THREE.Group();
@@ -808,26 +814,186 @@ export function buildArenaItemMesh(THREE, item) {
 
   spinGroup.add(model);
 
-  // Glowing floor pickup indicator ring
-  const haloGeo = new THREE.RingGeometry(12, 16.5, 36);
+  // 1. Inner glowing floor halo ring (kept at root.children[1] for full compatibility)
+  const haloGeo = new THREE.RingGeometry(12.5, 17.2, 36);
   haloGeo.rotateX(-Math.PI / 2);
   const haloMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(color),
+    color: baseColor.clone(),
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.85,
     side: THREE.DoubleSide,
-    depthWrite: false
+    depthWrite: false,
+    blending: additive
   });
   const halo = new THREE.Mesh(haloGeo, haloMat);
   halo.position.y = -10;
+  halo.castShadow = false;
+  halo.receiveShadow = false;
   halo.userData.noShadow = true;
 
-  root.add(spinGroup, halo);
+  // 2. Pulsing 2-tile outer pickup ring (clearly telegraphs the ~2-tile grab range)
+  const outerRingGroup = new THREE.Group();
+  outerRingGroup.position.y = -9.8;
+
+  const outerRingGeo = new THREE.RingGeometry(46, 52.5, 48);
+  outerRingGeo.rotateX(-Math.PI / 2);
+  const outerRingMat = new THREE.MeshBasicMaterial({
+    color: baseColor.clone(),
+    transparent: true,
+    opacity: 0.56,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: additive
+  });
+  const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
+  outerRing.castShadow = false;
+  outerRing.receiveShadow = false;
+  outerRing.userData.noShadow = true;
+
+  const echoRingGeo = new THREE.RingGeometry(31, 34.5, 40);
+  echoRingGeo.rotateX(-Math.PI / 2);
+  const echoRingMat = new THREE.MeshBasicMaterial({
+    color: brightColor.clone(),
+    transparent: true,
+    opacity: 0.34,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: additive
+  });
+  const echoRing = new THREE.Mesh(echoRingGeo, echoRingMat);
+  echoRing.position.y = 0.15;
+  echoRing.castShadow = false;
+  echoRing.receiveShadow = false;
+  echoRing.userData.noShadow = true;
+
+  outerRingGroup.add(outerRing, echoRing);
+
+  // 3. Floating glowing vertical beacon pillar (instant visibility across the whole arena)
+  const beaconGroup = new THREE.Group();
+  beaconGroup.position.y = -10;
+
+  const floorGlowGeo = new THREE.CircleGeometry(16, 28);
+  floorGlowGeo.rotateX(-Math.PI / 2);
+  const floorGlowMat = new THREE.MeshBasicMaterial({
+    color: baseColor.clone(),
+    transparent: true,
+    opacity: 0.24,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: additive
+  });
+  const floorGlow = new THREE.Mesh(floorGlowGeo, floorGlowMat);
+  floorGlow.position.y = -0.1;
+  floorGlow.castShadow = false;
+  floorGlow.receiveShadow = false;
+  floorGlow.userData.noShadow = true;
+
+  const beaconOuterMat = new THREE.MeshBasicMaterial({
+    color: baseColor.clone(),
+    transparent: true,
+    opacity: 0.2,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: additive
+  });
+  const beaconOuter = new THREE.Mesh(
+    new THREE.CylinderGeometry(6.2, 13.8, 86, 18, 1, true),
+    beaconOuterMat
+  );
+  beaconOuter.position.y = 43;
+  beaconOuter.castShadow = false;
+  beaconOuter.receiveShadow = false;
+  beaconOuter.userData.noShadow = true;
+
+  const beaconCoreMat = new THREE.MeshBasicMaterial({
+    color: brightColor.clone(),
+    transparent: true,
+    opacity: 0.34,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: additive
+  });
+  const beaconCore = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.0, 5.0, 94, 14, 1, true),
+    beaconCoreMat
+  );
+  beaconCore.position.y = 47;
+  beaconCore.castShadow = false;
+  beaconCore.receiveShadow = false;
+  beaconCore.userData.noShadow = true;
+
+  const beaconRingGeo = new THREE.RingGeometry(9.2, 11.8, 28);
+  beaconRingGeo.rotateX(-Math.PI / 2);
+  const beaconRingMat = new THREE.MeshBasicMaterial({
+    color: brightColor.clone(),
+    transparent: true,
+    opacity: 0.5,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: additive
+  });
+  const beaconRing = new THREE.Mesh(beaconRingGeo, beaconRingMat);
+  beaconRing.position.y = 34;
+  beaconRing.castShadow = false;
+  beaconRing.receiveShadow = false;
+  beaconRing.userData.noShadow = true;
+
+  beaconGroup.add(floorGlow, beaconOuter, beaconCore, beaconRing);
+
+  // Smooth pulse animation (self-driven on render and also callable via userData.updatePickupVisual)
+  const pulsePhase = Math.random() * Math.PI * 2;
+  let lastUpdateSec = -1;
+  const updatePickupVisual = (timeSec) => {
+    const t = typeof timeSec === 'number'
+      ? timeSec
+      : (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+    if (Math.abs(t - lastUpdateSec) < 0.004) return;
+    lastUpdateSec = t;
+
+    const wave = 0.5 + 0.5 * Math.sin(t * 3.8 + pulsePhase);
+    const echoCycle = ((t * 0.85 + pulsePhase) % 1 + 1) % 1;
+
+    // Outer 2-tile ring gently breathes in scale and brightness
+    const outerScale = 0.9 + wave * 0.18;
+    outerRing.scale.set(outerScale, 1, outerScale);
+    outerRingMat.opacity = 0.28 + wave * 0.38;
+
+    // Inner echo ring ripples outward from item center toward the 2-tile perimeter
+    const echoScale = 0.55 + echoCycle * 0.95;
+    echoRing.scale.set(echoScale, 1, echoScale);
+    echoRingMat.opacity = (1 - echoCycle) * 0.48;
+
+    // Beacon pillar & rising accent ring shimmer softly
+    const beamBreath = 0.92 + wave * 0.16;
+    beaconOuter.scale.set(beamBreath, 1, beamBreath);
+    beaconOuterMat.opacity = 0.14 + wave * 0.14;
+    beaconCoreMat.opacity = 0.24 + wave * 0.2;
+    haloMat.opacity = 0.68 + wave * 0.28;
+
+    beaconRing.position.y = 14 + echoCycle * 52;
+    const ringScale = 1.0 - echoCycle * 0.36;
+    beaconRing.scale.set(ringScale, 1, ringScale);
+    beaconRingMat.opacity = Math.sin(echoCycle * Math.PI) * 0.62;
+  };
+
+  outerRing.onBeforeRender = () => {
+    updatePickupVisual();
+  };
+
+  root.add(spinGroup, halo, outerRingGroup, beaconGroup);
   root.userData = {
     type: def.type,
     model: spinGroup,
     innerModel: model,
     halo,
+    outerRing,
+    outerRingGroup,
+    echoRing,
+    beacon: beaconGroup,
+    beaconOuter,
+    beaconCore,
+    beaconRing,
+    updatePickupVisual,
     fuseSpark: model.userData.fuseSpark || null,
     orbitRing: model.userData.orbitRing || null
   };
