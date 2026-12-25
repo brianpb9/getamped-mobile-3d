@@ -6,7 +6,7 @@ import {
   getSettings, updateSettings, getAchievements, claimAchievement,
   hasClaimableRewards, fetchGlobalLeaderboard
 } from './store.js';
-import { getSkillIconUrl, getArenaArtUrl, getSkinArtUrl, UI_ICONS } from './icons.js';
+import { getSkillIconUrl, getArenaArtUrl, getSkinArtUrl, PATCH_ACTION_URL, PATCH_LEGENDS_URL, UI_ICONS } from './icons.js';
 import { haptics } from './audio.js';
 import { mp } from './multiplayer.js';
 
@@ -138,18 +138,28 @@ export function initBrawlKuyUI(ctx) {
 
   function refreshDashboard() {
     const p = syncProfileToConfig();
+    const rk = getRankInfo(p.rankPoints);
+    const lv = getLevelInfo(p.xp);
     if ($('dashCoins')) $('dashCoins').textContent = p.coins.toLocaleString('id-ID');
     if ($('dashGems')) $('dashGems').textContent = p.gems.toLocaleString('id-ID');
     if ($('shopCoins')) $('shopCoins').textContent = p.coins.toLocaleString('id-ID');
     if ($('shopGems')) $('shopGems').textContent = p.gems.toLocaleString('id-ID');
+    if ($('dashNick')) $('dashNick').textContent = p.nickname || 'Fighter';
+    if ($('dashRankBadge')) {
+      const tierShort = (rk.name || 'Bronze').split(' ')[0];
+      $('dashRankBadge').textContent = `Lv.${lv.level} • ${tierShort}`;
+      $('dashRankBadge').title = `${rk.name} (${p.rankPoints} RP)`;
+    }
 
     const st = STYLES[Config.style] || STYLES.fighter;
     const ac = ACCESSORIES[Config.accessory] || ACCESSORIES.blaze;
     const pal = PALETTES.find((x) => x.id === Config.palette) || PALETTES[0];
-    if ($('heroSkinPortrait')) $('heroSkinPortrait').src = getSkinArtUrl(pal.id);
+    const skinUrl = getSkinArtUrl(pal.id);
+    if ($('heroSkinPortrait')) $('heroSkinPortrait').src = skinUrl;
+    if ($('dashAvatarImg')) $('dashAvatarImg').src = skinUrl;
     if ($('heroSkillBadge')) $('heroSkillBadge').src = getSkillIconUrl(ac.id);
-    if ($('heroSkinName')) $('heroSkinName').textContent = pal.name;
-    if ($('heroFighterTag')) $('heroFighterTag').textContent = `${p.nickname} • ${st.name} • ${ac.short}`;
+    if ($('heroSkinName')) $('heroSkinName').textContent = (pal.name || 'Fighter').toUpperCase();
+    if ($('heroFighterTag')) $('heroFighterTag').textContent = `${st.name} • ${ac.short}`;
 
     const modeLabels = { ffa: '4P FFA', '1v1': '1v1', '2v2': '2v2' };
     const stg = STAGES[Config.stage] || STAGES.colosseum;
@@ -183,7 +193,13 @@ export function initBrawlKuyUI(ctx) {
   // =========================================================================
   // AVATAR STUDIO DRAWER (Live 3D Preview Above!)
   // =========================================================================
-  function openAvatarStudio() {
+  function openAvatarStudio(initialTab = null) {
+    if (typeof initialTab === 'string' && initialTab) {
+      activeStudioTab = initialTab;
+      document.querySelectorAll('.s-tab').forEach((x) => {
+        x.classList.toggle('active', x.dataset.stab === activeStudioTab);
+      });
+    }
     $('dashboardOverlay').classList.add('hidden');
     $('avatarStudioLayer').classList.remove('hidden');
     const p = loadProfile();
@@ -1782,36 +1798,44 @@ export function initBrawlKuyUI(ctx) {
     };
   }
 
-  $('btnMatchSettings').onclick = () => { AudioEngine.uiClick?.(); renderMatchSettings(); openModal('matchSettingsModal'); };
-  $('btnOpenArenas').onclick = async () => {
+  if ($('btnMatchSettings')) $('btnMatchSettings').onclick = () => { AudioEngine.uiClick?.(); renderMatchSettings(); openModal('matchSettingsModal'); };
+  const openRoomsHandler = async () => {
     AudioEngine.uiClick?.();
     openModal('openRoomsModal');
     try { await mp.connect(); mp.listRooms(); } catch (_) { renderOpenRooms([]); }
   };
-  $('navRooms').onclick = $('btnOpenArenas').onclick;
-  $('btnRefreshRooms').onclick = () => mp.listRooms();
-  $('btnHostPublicRoom').onclick = async () => {
-    AudioEngine.uiClick?.();
-    try {
-      await mp.connect();
-      mp.createRoom({ name: Config.nickname, loadout: getLoadout(), stage: Config.stage, mode: Config.mode, isPublic: true });
-    } catch (_) { openLocalWaitingRoom(); }
-  };
-  $('btnPlayFriends').onclick = () => {
-    AudioEngine.uiClick?.();
-    if ($('createStageSel')) $('createStageSel').value = Config.stage;
-    if ($('createModeSel')) $('createModeSel').value = Config.mode;
-    openModal('friendsModal');
-  };
-  $('btnCreateFriendRoom').onclick = () => {
-    AudioEngine.uiClick?.();
-    openCharSelect('friends_create', false);
-  };
-  $('btnJoinRoomCode').onclick = async () => {
-    const code = ($('joinCodeInput').value || '').trim().toUpperCase();
-    if (code.length < 4) { showToast('Masukkan kode room yang valid'); return; }
-    try { await mp.connect(); mp.joinRoom(code, Config.nickname, getLoadout()); } catch (_) { showToast('Gagal terhubung ke server'); }
-  };
+  if ($('btnRooms')) $('btnRooms').onclick = openRoomsHandler;
+  if ($('btnRefreshRooms')) $('btnRefreshRooms').onclick = () => mp.listRooms();
+  if ($('btnHostPublicRoom')) {
+    $('btnHostPublicRoom').onclick = async () => {
+      AudioEngine.uiClick?.();
+      try {
+        await mp.connect();
+        mp.createRoom({ name: Config.nickname, loadout: getLoadout(), stage: Config.stage, mode: Config.mode, isPublic: true });
+      } catch (_) { openLocalWaitingRoom(); }
+    };
+  }
+  if ($('btnFriends')) {
+    $('btnFriends').onclick = () => {
+      AudioEngine.uiClick?.();
+      if ($('createStageSel')) $('createStageSel').value = Config.stage;
+      if ($('createModeSel')) $('createModeSel').value = Config.mode;
+      openModal('friendsModal');
+    };
+  }
+  if ($('btnCreateFriendRoom')) {
+    $('btnCreateFriendRoom').onclick = () => {
+      AudioEngine.uiClick?.();
+      openCharSelect('friends_create', false);
+    };
+  }
+  if ($('btnJoinRoomCode')) {
+    $('btnJoinRoomCode').onclick = async () => {
+      const code = ($('joinCodeInput').value || '').trim().toUpperCase();
+      if (code.length < 4) { showToast('Masukkan kode room yang valid'); return; }
+      try { await mp.connect(); mp.joinRoom(code, Config.nickname, getLoadout()); } catch (_) { showToast('Gagal terhubung ke server'); }
+    };
+  }
 
   // Waiting room controls: Quick Switcher Strip + Inline Profile + Voice Call / VN + Bots
   if ($('btnQuickProfil')) {
@@ -1980,15 +2004,18 @@ export function initBrawlKuyUI(ctx) {
     };
   }
 
-  // Quick strip & bottom nav
-  $('btnAvatarStudio').onclick = openAvatarStudio;
-  $('heroCustomizeBtn').onclick = openAvatarStudio;
-  $('btnStudioBack').onclick = closeAvatarStudio;
-  $('btnStudioShop').onclick = () => { closeAvatarStudio(); openShop(); };
-  $('btnSaveNick').onclick = () => {
-    const res = setNickname($('studioNickInput').value);
-    if (res.ok) { refreshDashboard(); syncRoomProfile(); showToast('Nickname disimpan!'); }
-  };
+  // Brawlhalla Homepage Menu, Center Hero CTA, Right Utility Bar & Quick Play Card
+  if ($('btnAvatar')) $('btnAvatar').onclick = () => { AudioEngine.uiClick?.(); openAvatarStudio(); };
+  if ($('heroCustomizeBtn')) $('heroCustomizeBtn').onclick = () => { AudioEngine.uiClick?.(); openAvatarStudio(); };
+  if ($('btnCenterHeroCta')) $('btnCenterHeroCta').onclick = () => { AudioEngine.uiClick?.(); openAvatarStudio('skin'); };
+  if ($('btnStudioBack')) $('btnStudioBack').onclick = closeAvatarStudio;
+  if ($('btnStudioShop')) $('btnStudioShop').onclick = () => { closeAvatarStudio(); openShop(); };
+  if ($('btnSaveNick')) {
+    $('btnSaveNick').onclick = () => {
+      const res = setNickname($('studioNickInput').value);
+      if (res.ok) { refreshDashboard(); syncRoomProfile(); showToast('Nickname disimpan!'); }
+    };
+  }
   document.querySelectorAll('.s-tab').forEach((t) => {
     t.onclick = () => {
       document.querySelectorAll('.s-tab').forEach((x) => x.classList.remove('active'));
@@ -1996,13 +2023,139 @@ export function initBrawlKuyUI(ctx) {
     };
   });
 
-  $('navShop').onclick = openShop;
-  $('dashCurrencyBtn').onclick = openShop;
-  $('navProfile').onclick = openProfile;
-  $('navRanks').onclick = openRanks;
-  $('btnDaily').onclick = openDaily;
-  $('navCombo').onclick = () => openModal('comboModal');
-  if ($('dashSettingsBtn')) $('dashSettingsBtn').onclick = () => { AudioEngine.uiClick?.(); openSettings(); };
+  if ($('btnShop')) $('btnShop').onclick = () => { AudioEngine.uiClick?.(); openShop(); };
+  if ($('dashCurrencyBtn')) $('dashCurrencyBtn').onclick = () => { AudioEngine.uiClick?.(); openShop(); };
+  if ($('dashAvatarBtn')) $('dashAvatarBtn').onclick = () => { AudioEngine.uiClick?.(); openProfile(); };
+  if ($('dashNick')) $('dashNick').onclick = () => { AudioEngine.uiClick?.(); openProfile(); };
+  if ($('btnLeaderboard')) $('btnLeaderboard').onclick = () => { AudioEngine.uiClick?.(); openRanks(); };
+  if ($('btnDaily')) $('btnDaily').onclick = () => { AudioEngine.uiClick?.(); openDaily(); };
+  if ($('btnControls')) $('btnControls').onclick = () => { AudioEngine.uiClick?.(); openModal('comboModal'); };
+  if ($('btnSettings')) $('btnSettings').onclick = () => { AudioEngine.uiClick?.(); openSettings(); };
+  if ($('btnQuickPlayCard')) $('btnQuickPlayCard').onclick = () => { AudioEngine.uiClick?.(); openCharSelect('online', false); };
+
+  // Fullscreen Landscape Mode (graceful requestFullscreen + orientation.lock('landscape'))
+  async function toggleFullscreenLandscape(forceEnter = false) {
+    AudioEngine.uiClick?.();
+    const docEl = document.documentElement;
+    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    try {
+      if (isFs && !forceEnter) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        try { screen.orientation?.unlock?.(); } catch (_) {}
+        $('btnLandscapeMode')?.classList.remove('active-util');
+        showToast('Keluar dari Fullscreen');
+        return;
+      }
+      if (!isFs) {
+        if (docEl.requestFullscreen) await docEl.requestFullscreen();
+        else if (docEl.webkitRequestFullscreen) docEl.webkitRequestFullscreen();
+      }
+      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+        try { await screen.orientation.lock('landscape'); } catch (_) {}
+      }
+      $('btnLandscapeMode')?.classList.add('active-util');
+      showToast('Mode Fullscreen Landscape Aktif!');
+    } catch (_) {
+      showToast('Putar HP ke posisi Horizontal (Landscape) untuk layar penuh!');
+    }
+  }
+  if ($('btnLandscapeMode')) {
+    if (UI_ICONS.landscape) $('btnLandscapeMode').innerHTML = UI_ICONS.landscape;
+    $('btnLandscapeMode').onclick = () => toggleFullscreenLandscape(false);
+  }
+  if ($('btnRotateFullscreen')) $('btnRotateFullscreen').onclick = () => toggleFullscreenLandscape(true);
+
+  let rotateHintDismissed = false;
+  const syncRotateHintVisibility = () => {
+    const pill = $('rotateHintPill');
+    if (!pill) return;
+    const isPortrait = window.innerHeight > window.innerWidth;
+    pill.classList.toggle('hidden', !isPortrait || rotateHintDismissed);
+    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    $('btnLandscapeMode')?.classList.toggle('active-util', isFs);
+  };
+  if ($('btnDismissRotateHint')) {
+    $('btnDismissRotateHint').onclick = () => {
+      AudioEngine.uiClick?.();
+      rotateHintDismissed = true;
+      syncRotateHintVisibility();
+    };
+  }
+  window.addEventListener('resize', syncRotateHintVisibility, { passive: true });
+  window.addEventListener('orientationchange', syncRotateHintVisibility, { passive: true });
+  document.addEventListener('fullscreenchange', syncRotateHintVisibility, { passive: true });
+  syncRotateHintVisibility();
+
+  // Featured Patch / What's New Carousel (#patchBannerCard) — 2 slides + 6s auto-rotate
+  const PATCH_SLIDES = [
+    {
+      img: PATCH_ACTION_URL,
+      title: "WHAT'S NEW: BRAWLHALLA COMBOS & 16 JURUS",
+      action: () => openModal('comboModal')
+    },
+    {
+      img: PATCH_LEGENDS_URL,
+      title: '24 SKINS UNLOCKED • VOICE CALL LOBBY',
+      action: () => openAvatarStudio('skin')
+    }
+  ];
+  let patchSlideIdx = 0;
+  let patchAutoTimer = null;
+
+  function renderPatchSlide(idx) {
+    patchSlideIdx = ((idx % PATCH_SLIDES.length) + PATCH_SLIDES.length) % PATCH_SLIDES.length;
+    const slide = PATCH_SLIDES[patchSlideIdx];
+    const imgEl = $('patchBannerImg');
+    if (imgEl && imgEl.getAttribute('src') !== slide.img) {
+      imgEl.classList.add('is-swapping');
+      imgEl.src = slide.img;
+      requestAnimationFrame(() => setTimeout(() => imgEl.classList.remove('is-swapping'), 160));
+    }
+    if ($('patchBannerTitle')) $('patchBannerTitle').textContent = slide.title;
+    $('patchDots')?.querySelectorAll('.bh-patch-dot').forEach((d, i) => {
+      d.classList.toggle('active', i === patchSlideIdx);
+    });
+  }
+  function resetPatchAutoTimer() {
+    clearInterval(patchAutoTimer);
+    patchAutoTimer = setInterval(() => {
+      if ($('dashboardOverlay')?.classList.contains('hidden')) return;
+      renderPatchSlide(patchSlideIdx + 1);
+    }, 6000);
+  }
+  if ($('btnPatchPrev')) {
+    $('btnPatchPrev').onclick = (e) => {
+      e.stopPropagation();
+      AudioEngine.uiClick?.();
+      renderPatchSlide(patchSlideIdx - 1);
+      resetPatchAutoTimer();
+    };
+  }
+  if ($('btnPatchNext')) {
+    $('btnPatchNext').onclick = (e) => {
+      e.stopPropagation();
+      AudioEngine.uiClick?.();
+      renderPatchSlide(patchSlideIdx + 1);
+      resetPatchAutoTimer();
+    };
+  }
+  $('patchDots')?.querySelectorAll('.bh-patch-dot').forEach((dot) => {
+    dot.onclick = (e) => {
+      e.stopPropagation();
+      AudioEngine.uiClick?.();
+      renderPatchSlide(Number(dot.dataset.slide) || 0);
+      resetPatchAutoTimer();
+    };
+  });
+  if ($('patchBannerStage')) {
+    $('patchBannerStage').onclick = () => {
+      AudioEngine.uiClick?.();
+      PATCH_SLIDES[patchSlideIdx]?.action?.();
+    };
+  }
+  renderPatchSlide(0);
+  resetPatchAutoTimer();
 
   // 360° Lobby Turntable Swipe & Tap Pose Interaction on 3D Hero Showcase
   const heroZone = $('dashHeroZone');
@@ -2068,10 +2221,12 @@ export function initBrawlKuyUI(ctx) {
     syncTopUtil();
     showToast(next ? 'Getaran HP: ON' : 'Getaran HP: OFF');
   };
-  $('dashQualityBtn').onclick = () => { scene3d.setQuality(!scene3d.highQuality); AudioEngine.uiClick?.(); syncTopUtil(); };
-  $('btnQuality').onclick = $('dashQualityBtn').onclick;
-  $('dashSoundBtn').onclick = () => { AudioEngine.toggle(); AudioEngine.uiClick?.(); syncTopUtil(); };
-  $('btnSound').onclick = $('dashSoundBtn').onclick;
+  const toggleQualityQuick = () => { scene3d.setQuality(!scene3d.highQuality); AudioEngine.uiClick?.(); syncTopUtil(); };
+  const toggleSoundQuick = () => { AudioEngine.toggle(); AudioEngine.uiClick?.(); syncTopUtil(); };
+  if ($('dashQualityBtn')) $('dashQualityBtn').onclick = toggleQualityQuick;
+  if ($('btnQuality')) $('btnQuality').onclick = toggleQualityQuick;
+  if ($('dashSoundBtn')) $('dashSoundBtn').onclick = toggleSoundQuick;
+  if ($('btnSound')) $('btnSound').onclick = toggleSoundQuick;
   if ($('dashBgmBtn')) $('dashBgmBtn').onclick = () => { AudioEngine.toggleBgm?.(); AudioEngine.uiClick?.(); syncTopUtil(); };
   if ($('btnBgmBattle')) $('btnBgmBattle').onclick = () => { AudioEngine.toggleBgm?.(); AudioEngine.uiClick?.(); syncTopUtil(); };
   if ($('dashHapticsBtn')) $('dashHapticsBtn').onclick = toggleHapticsQuick;

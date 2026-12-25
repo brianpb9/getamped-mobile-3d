@@ -75,8 +75,10 @@ const scene3d = new Scene3D(stageContainer);
 
 let canvasW = 390, canvasH = 844, dpr = 1;
 function resizeAll() {
-  canvasW = Math.max(300, Math.floor(window.innerWidth));
-  canvasH = Math.max(300, Math.floor(window.innerHeight));
+  const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  canvasW = Math.max(300, Math.floor(vw || window.innerWidth));
+  canvasH = Math.max(300, Math.floor(vh || window.innerHeight));
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   hudCanvas.width = Math.floor(canvasW * dpr);
   hudCanvas.height = Math.floor(canvasH * dpr);
@@ -84,7 +86,14 @@ function resizeAll() {
   scene3d.resize(canvasW, canvasH);
 }
 window.addEventListener('resize', resizeAll);
-window.addEventListener('orientationchange', () => setTimeout(resizeAll, 120));
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', resizeAll);
+}
+window.addEventListener('orientationchange', () => {
+  resizeAll();
+  setTimeout(resizeAll, 150);
+  setTimeout(resizeAll, 400);
+});
 resizeAll();
 
 const Cam = { x: 0, y: 290, z: 455, tx: 0, ty: 10, tz: 0, shake: 0, shakeX: 0, shakeY: 0 };
@@ -2764,22 +2773,62 @@ function drawHUD() {
   }
 
   if (Game.phase === 'lobby') return;
-  const isNarrow = canvasW < 580, topPad = 48;
+  const isLandscape = canvasW > canvasH;
+  const isCompactLandscape = isLandscape && canvasH < 480;
+  const isNarrow = !isLandscape && canvasW < 580;
+  const topPad = isLandscape ? (isCompactLandscape ? 36 : 42) : 48;
   const mins = Math.floor(Game.timer / 60), secs = Math.floor(Game.timer % 60);
-  const timeStr = `${mins}:${secs < 10 ? '0' : ''}${secs}`, timerX = isNarrow ? 12 : (canvasW*0.5 - 38);
+  const timeStr = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  const timerW = 76, timerH = isCompactLandscape ? 26 : 32;
+  const timerX = isNarrow ? 12 : Math.round(canvasW * 0.5 - timerW * 0.5);
+  const timerY = isCompactLandscape ? 6 : 9;
 
   uiCtx.save();
   uiCtx.fillStyle = 'rgba(15,23,42,0.84)'; uiCtx.strokeStyle = 'rgba(255,255,255,0.24)'; uiCtx.lineWidth = 1.5;
-  uiCtx.beginPath(); uiCtx.roundRect(timerX, 9, 76, 32, 16); uiCtx.fill(); uiCtx.stroke();
-  uiCtx.fillStyle = Game.timer < 15 ? '#f87171' : '#ffffff'; uiCtx.font = '900 15px ui-monospace, monospace'; uiCtx.textAlign = 'center';
-  uiCtx.fillText(timeStr, timerX + 38, 30);
+  uiCtx.beginPath(); uiCtx.roundRect(timerX, timerY, timerW, timerH, timerH * 0.5); uiCtx.fill(); uiCtx.stroke();
+  uiCtx.fillStyle = Game.timer < 15 ? '#f87171' : '#ffffff'; uiCtx.font = `900 ${isCompactLandscape ? 14 : 15}px ui-monospace, monospace`; uiCtx.textAlign = 'center';
+  uiCtx.fillText(timeStr, timerX + timerW * 0.5, timerY + (isCompactLandscape ? 18 : 21));
 
-  const count = Game.fighters.length, padX = 10, gap = 6, cols = isNarrow ? 2 : count;
-  const cardW = Math.floor((canvasW - padX*2 - gap*(cols - 1)) / cols), cardH = isNarrow ? 48 : 54;
+  const count = Game.fighters.length;
+  const padX = 10, gap = 6;
+  const cols = isLandscape ? count : (isNarrow ? 2 : count);
+  const cardH = isLandscape ? (isCompactLandscape ? 40 : 46) : (isNarrow ? 48 : 54);
+
+  // Compute crisp card rects: in Landscape, split into left & right groups in a single top row
+  // with generous center breathing space below the timer and clear view of the arena!
+  const cardRects = [];
+  if (isLandscape && count > 0) {
+    const leftCount = Math.ceil(count / 2);
+    const rightCount = count - leftCount;
+    const centerGap = Math.max(92, Math.min(144, Math.round(canvasW * 0.14)));
+    const sideAvail = Math.max(110, Math.floor((canvasW - padX * 2 - centerGap) * 0.5));
+    const maxCardW = isCompactLandscape ? 184 : 210;
+    const leftW = Math.min(maxCardW, Math.floor((sideAvail - gap * Math.max(0, leftCount - 1)) / Math.max(1, leftCount)));
+    const rightW = rightCount > 0
+      ? Math.min(maxCardW, Math.floor((sideAvail - gap * Math.max(0, rightCount - 1)) / rightCount))
+      : leftW;
+    const w = Math.max(96, Math.min(leftW, rightW));
+    for (let i = 0; i < count; i++) {
+      if (i < leftCount) {
+        cardRects.push({ x: padX + i * (w + gap), y: topPad, w, h: cardH });
+      } else {
+        const ri = i - leftCount;
+        const rightGroupW = rightCount * w + Math.max(0, rightCount - 1) * gap;
+        const rightStartX = canvasW - padX - rightGroupW;
+        cardRects.push({ x: rightStartX + ri * (w + gap), y: topPad, w, h: cardH });
+      }
+    }
+  } else {
+    const cardW = Math.floor((canvasW - padX * 2 - gap * (cols - 1)) / Math.max(1, cols));
+    for (let i = 0; i < count; i++) {
+      const col = i % cols, row = Math.floor(i / cols);
+      cardRects.push({ x: padX + col * (cardW + gap), y: topPad + row * (cardH + 5), w: cardW, h: cardH });
+    }
+  }
 
   for (let i = 0; i < count; i++) {
-    const f = Game.fighters[i], col = i % cols, row = Math.floor(i / cols);
-    const x = padX + col*(cardW + gap), y = topPad + row*(cardH + 5);
+    const f = Game.fighters[i];
+    const { x, y, w: cardW, h: curH } = cardRects[i];
     const tier = f.damageTier || getDamageColorTier(f);
     const pulseWave = tier.pulse ? (0.55 + 0.45 * Math.sin(Game.time * 16)) : 1.0;
 
@@ -2787,13 +2836,14 @@ function drawHUD() {
     uiCtx.fillStyle = 'rgba(15,23,42,0.86)';
     uiCtx.strokeStyle = f.ampedTimer > 0 ? '#fde047' : (tier.pulse ? tier.color : (f.isPlayer ? '#facc15' : 'rgba(255,255,255,0.22)'));
     uiCtx.lineWidth = (f.isPlayer || f.ampedTimer > 0 || tier.pulse) ? 2 : 1;
-    uiCtx.beginPath(); uiCtx.roundRect(x, y, cardW, cardH, 10); uiCtx.fill(); uiCtx.stroke();
+    uiCtx.beginPath(); uiCtx.roundRect(x, y, cardW, curH, isCompactLandscape ? 8 : 10); uiCtx.fill(); uiCtx.stroke();
 
     // Nano Banana 2 Studio-Painted Hero Portrait inside clipped rounded badge + Brawlhalla Damage Border!
-    const ax = x + 6, ay = y + 6, aw = isNarrow ? 34 : 38, ah = cardH - 12;
+    const aPad = isCompactLandscape ? 4 : 6;
+    const ax = x + aPad, ay = y + aPad, ah = curH - aPad * 2, aw = isCompactLandscape ? Math.min(30, ah) : (isNarrow ? 34 : 38);
     const pImg = getSkinPortraitImg(f.palette?.id || 'crimson');
     uiCtx.save();
-    uiCtx.beginPath(); uiCtx.roundRect(ax, ay, aw, ah, 8); uiCtx.clip();
+    uiCtx.beginPath(); uiCtx.roundRect(ax, ay, aw, ah, 7); uiCtx.clip();
     uiCtx.fillStyle = f.palette.main || '#1e293b';
     uiCtx.fillRect(ax, ay, aw, ah);
     if (pImg && pImg.complete && pImg.naturalWidth > 0) {
@@ -2813,10 +2863,10 @@ function drawHUD() {
       uiCtx.shadowColor = tier.color;
       uiCtx.shadowBlur = tier.pulse ? (6 + pulseWave * 8) : (tier.smoke ? 7 : 3);
     }
-    uiCtx.beginPath(); uiCtx.roundRect(ax, ay, aw, ah, 8); uiCtx.stroke();
+    uiCtx.beginPath(); uiCtx.roundRect(ax, ay, aw, ah, 7); uiCtx.stroke();
 
     // Crisp Brawlhalla Damage Glow Pill along bottom edge of portrait
-    const pillW = aw - 6, pillH = 5.5, pillX = ax + 3, pillY = ay + ah - pillH - 1.5;
+    const pillW = aw - 6, pillH = isCompactLandscape ? 4.5 : 5.5, pillX = ax + 3, pillY = ay + ah - pillH - 1.5;
     uiCtx.fillStyle = 'rgba(15,23,42,0.82)';
     uiCtx.beginPath(); uiCtx.roundRect(pillX - 1, pillY - 1, pillW + 2, pillH + 2, 3.5); uiCtx.fill();
     uiCtx.globalAlpha = (f.eliminated ? 0.4 : 1) * (tier.pulse ? (0.65 + 0.35 * pulseWave) : 1);
@@ -2824,19 +2874,23 @@ function drawHUD() {
     uiCtx.beginPath(); uiCtx.roundRect(pillX, pillY, pillW, pillH, 3); uiCtx.fill();
     uiCtx.restore();
 
-    const bx = ax + aw + 7, bw = Math.max(24, x + cardW - bx - 7);
-    uiCtx.fillStyle = '#ffffff'; uiCtx.font = '800 11px system-ui, sans-serif'; uiCtx.textAlign = 'left'; uiCtx.fillText(f.name, bx, y + 17);
-    uiCtx.fillStyle = '#facc15'; uiCtx.textAlign = 'right'; uiCtx.font = '700 11px system-ui, sans-serif'; uiCtx.fillText(f.lives > 0 ? '★'.repeat(f.lives) : 'KO', x + cardW - 7, y + 17);
+    const bx = ax + aw + (isCompactLandscape ? 6 : 7), bw = Math.max(24, x + cardW - bx - 6);
+    const nameY = y + (isCompactLandscape ? 14 : 17);
+    const hpY = y + (isCompactLandscape ? 19 : 23), hpH = isCompactLandscape ? 6.5 : 8;
+    const mpY = y + (isCompactLandscape ? 29 : 35), mpH = isCompactLandscape ? 3.8 : 4.5;
+    uiCtx.fillStyle = '#ffffff'; uiCtx.font = `800 ${isCompactLandscape ? 10 : 11}px system-ui, sans-serif`; uiCtx.textAlign = 'left'; uiCtx.fillText(f.name, bx, nameY);
+    uiCtx.fillStyle = '#facc15'; uiCtx.textAlign = 'right'; uiCtx.font = `700 ${isCompactLandscape ? 10 : 11}px system-ui, sans-serif`; uiCtx.fillText(f.lives > 0 ? '★'.repeat(f.lives) : 'KO', x + cardW - 6, nameY);
 
-    uiCtx.fillStyle = 'rgba(255,255,255,0.16)'; uiCtx.fillRect(bx, y + 23, bw, 8);
-    uiCtx.fillStyle = '#fef08a'; uiCtx.fillRect(bx, y + 23, bw*(f.hpGhost/f.maxHp), 8);
-    const hr = f.hp / f.maxHp; uiCtx.fillStyle = tier.tier === 'white' ? '#22c55e' : tier.color; uiCtx.fillRect(bx, y + 23, bw*hr, 8);
-    uiCtx.fillStyle = 'rgba(255,255,255,0.16)'; uiCtx.fillRect(bx, y + 35, bw, 4.5);
-    uiCtx.fillStyle = f.mp >= f.accessory.mpCost ? '#38bdf8' : '#64748b'; uiCtx.fillRect(bx, y + 35, bw*(f.mp/f.maxMp), 4.5);
+    uiCtx.fillStyle = 'rgba(255,255,255,0.16)'; uiCtx.fillRect(bx, hpY, bw, hpH);
+    uiCtx.fillStyle = '#fef08a'; uiCtx.fillRect(bx, hpY, bw*(f.hpGhost/f.maxHp), hpH);
+    const hr = f.hp / f.maxHp; uiCtx.fillStyle = tier.tier === 'white' ? '#22c55e' : tier.color; uiCtx.fillRect(bx, hpY, bw*hr, hpH);
+    uiCtx.fillStyle = 'rgba(255,255,255,0.16)'; uiCtx.fillRect(bx, mpY, bw, mpH);
+    uiCtx.fillStyle = f.mp >= f.accessory.mpCost ? '#38bdf8' : '#64748b'; uiCtx.fillRect(bx, mpY, bw*(f.mp/f.maxMp), mpH);
     uiCtx.restore();
   }
 
-  const hudBottom = topPad + Math.ceil(count / cols)*(cardH + 5) + 6;
+  const hudRows = isLandscape ? 1 : Math.ceil(count / cols);
+  const hudBottom = topPad + hudRows * (cardH + 5) + 6;
   const p1 = Game.fighters[0];
   if (p1 && !p1.eliminated && p1.state !== 'dead' && !isSafeFloor(p1.x, p1.z) && Math.floor(Game.time * 10) % 2 === 0) {
     uiCtx.save(); uiCtx.font = '900 13px system-ui, sans-serif'; uiCtx.textAlign = 'center';
@@ -2846,17 +2900,18 @@ function drawHUD() {
   }
   // Combo counter is rendered by the esports #comboRankWidget (D -> SSS Style Meter)
   // Off-screen Enemy Edge Indicators so you never lose enemies in the big GetAmped arena!
+  const bottomSafe = isLandscape ? 112 : 180;
   if (p1 && !p1.eliminated) {
     for (const f of Game.fighters) {
       if (f === p1 || f.eliminated || f.state === 'dead') continue;
       const sp = scene3d.projectToScreen(f.x, f.y + 30, f.z);
-      const off = !sp || sp.x < 18 || sp.x > canvasW - 18 || sp.y < hudBottom + 8 || sp.y > canvasH - 180;
+      const off = !sp || sp.x < 18 || sp.x > canvasW - 18 || sp.y < hudBottom + 8 || sp.y > canvasH - bottomSafe;
       if (off) {
         const ang = Math.atan2(f.z - p1.z, f.x - p1.x);
-        const cx = canvasW * 0.5, cy = (hudBottom + (canvasH - 180)) * 0.5;
-        const rx = canvasW * 0.44, ry = Math.max(80, (canvasH - 180 - hudBottom) * 0.42);
+        const cx = canvasW * 0.5, cy = (hudBottom + (canvasH - bottomSafe)) * 0.5;
+        const rx = canvasW * 0.44, ry = Math.max(64, (canvasH - bottomSafe - hudBottom) * 0.42);
         const ix = Math.max(24, Math.min(canvasW - 24, cx + Math.cos(ang) * rx));
-        const iy = Math.max(hudBottom + 18, Math.min(canvasH - 196, cy + Math.sin(ang) * ry));
+        const iy = Math.max(hudBottom + 18, Math.min(canvasH - bottomSafe - 14, cy + Math.sin(ang) * ry));
         uiCtx.save();
         uiCtx.translate(ix, iy); uiCtx.rotate(ang);
         uiCtx.fillStyle = f.palette.main; uiCtx.strokeStyle = '#ffffff'; uiCtx.lineWidth = 2;
@@ -2875,24 +2930,26 @@ function drawHUD() {
   }
   if (Game.phase === 'countdown') {
     const label = Game.countdown > 1.65 ? '3' : (Game.countdown > 0.95 ? '2' : (Game.countdown > 0.3 ? '1' : 'FIGHT!'));
-    uiCtx.save(); uiCtx.font = '900 58px system-ui, sans-serif'; uiCtx.textAlign = 'center'; uiCtx.lineWidth = 8; uiCtx.strokeStyle = 'rgba(15,23,42,0.9)';
+    uiCtx.save(); uiCtx.font = `900 ${isCompactLandscape ? 48 : 58}px system-ui, sans-serif`; uiCtx.textAlign = 'center'; uiCtx.lineWidth = 8; uiCtx.strokeStyle = 'rgba(15,23,42,0.9)';
     uiCtx.strokeText(label, canvasW/2, canvasH*0.44); uiCtx.fillStyle = label === 'FIGHT!' ? '#f97316' : '#fef08a'; uiCtx.fillText(label, canvasW/2, canvasH*0.44); uiCtx.restore();
   }
   uiCtx.restore();
 }
 
 // =========================================================================
-// CAMERA & MATCH MANAGEMENT (GETAMPED FOLLOW-PLAYER DYNAMIC CAMERA!)
+// CAMERA & MATCH MANAGEMENT (GETAMPED FOLLOW-PLAYER & 16:9 LANDSCAPE CAMERA!)
 // =========================================================================
 function updateCamera(dt) {
-  const portrait = canvasH > canvasW;
+  const aspect = canvasW / Math.max(1, canvasH);
+  const isLandscape = aspect > 1.15;
+  const portrait = !isLandscape;
   if (Game.phase === 'lobby') {
     const p1 = Game.fighters[0];
     if (p1) { if (Game.lobbyAutoSpin) Game.lobbySpin = Math.sin(Game.time * 0.8) * 0.85; p1.facing = Game.lobbySpin; updateFighterPose(p1, dt); }
-    Cam.tx = 0; Cam.ty = portrait ? -16 : -6; Cam.tz = 10;
+    Cam.tx = 0; Cam.ty = portrait ? -16 : 6; Cam.tz = 10;
     Cam.x += (Math.sin(Game.time * 0.35)*18 - Cam.x)*Math.min(1, dt*4);
-    Cam.y += ((portrait ? 86 : 92) - Cam.y)*Math.min(1, dt*4);
-    Cam.z += ((portrait ? 195 : 185) - Cam.z)*Math.min(1, dt*4);
+    Cam.y += ((portrait ? 86 : 78) - Cam.y)*Math.min(1, dt*4);
+    Cam.z += ((portrait ? 195 : 172) - Cam.z)*Math.min(1, dt*4);
   } else {
     const p1 = Game.fighters[0];
     let cx = 0, cz = 0, distToNearest = 180;
@@ -2900,8 +2957,10 @@ function updateCamera(dt) {
       const near = findLockTarget(p1, 900);
       if (near) {
         distToNearest = Math.hypot(near.x - p1.x, near.z - p1.z);
-        // True GetAmped camera: mostly follows YOU so you can freely explore the big arena, gently framing nearby opponent!
-        const wEnemy = distToNearest < 280 ? 0.28 : 0.14;
+        // In 16:9 landscape, frame BOTH players cleanly with wider enemy weight; in portrait follow player closely
+        const wEnemy = isLandscape
+          ? (distToNearest < 340 ? 0.38 : 0.22)
+          : (distToNearest < 280 ? 0.28 : 0.14);
         cx = p1.x * (1 - wEnemy) + near.x * wEnemy;
         cz = p1.z * (1 - wEnemy) + near.z * wEnemy;
       } else {
@@ -2912,14 +2971,14 @@ function updateCamera(dt) {
       for (const f of Game.fighters) { if (!f.eliminated && f.state !== 'dead') { sx += f.x; sz += f.z; cnt++; } }
       if (cnt > 0) { cx = sx / cnt; cz = sz / cnt; }
     }
-    const clampedDist = Math.max(120, Math.min(340, distToNearest));
-    const zoom = (portrait ? 1.16 : 0.84) + ((clampedDist - 120) / 360) * (portrait ? 0.36 : 0.32);
+    const clampedDist = Math.max(120, Math.min(isLandscape ? 400 : 340, distToNearest));
+    const zoom = (portrait ? 1.12 : 0.86) + ((clampedDist - 120) / 360) * (portrait ? 0.36 : 0.34);
     Cam.tx += (cx - Cam.tx)*Math.min(1, dt*6.5);
-    Cam.ty += ((portrait ? -12 : 12) - Cam.ty)*Math.min(1, dt*6.5);
+    Cam.ty += ((portrait ? -12 : -14) - Cam.ty)*Math.min(1, dt*6.5);
     Cam.tz += (cz - Cam.tz)*Math.min(1, dt*6.5);
     Cam.x += (Cam.tx - Cam.x)*Math.min(1, dt*6.5);
-    Cam.y += ((275*zoom) - Cam.y)*Math.min(1, dt*6.5);
-    Cam.z += ((Cam.tz + 410*zoom) - Cam.z)*Math.min(1, dt*6.5);
+    Cam.y += (((isLandscape ? 212 : 275)*zoom) - Cam.y)*Math.min(1, dt*6.5);
+    Cam.z += ((Cam.tz + (isLandscape ? 420 : 410)*zoom) - Cam.z)*Math.min(1, dt*6.5);
   }
   if (Cam.shake > 0.1) { Cam.shakeX = (Math.random()-0.5)*Cam.shake*2.2; Cam.shakeY = (Math.random()-0.5)*Cam.shake*2.2; Cam.shake *= Math.pow(0.008, dt); }
   else { Cam.shake = 0; Cam.shakeX = 0; Cam.shakeY = 0; }

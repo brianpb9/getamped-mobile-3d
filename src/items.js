@@ -312,6 +312,167 @@ export function pickRandomItemDef(rng = Math.random) {
 }
 
 // ---------------------------------------------------------------------------
+// Blender 4.0 Sculpted Weapon Geometry Registry (`/models/weapons.glb`)
+// ---------------------------------------------------------------------------
+
+let BLENDER_WEAPON_GEOMS = null;
+let BLENDER_TOON_GRAD = null;
+let BLENDER_OUTLINE_MAT = null;
+
+const WEAPON_TYPE_TO_GLB_NODE = Object.freeze({
+  rocket: 'RocketPod',
+  shield: 'Shield',
+  mjolnir: 'Mjolnir',
+  bat: 'Bat',
+  hammer: 'Hammer',
+  bottle: 'Bottle',
+  emptyBottle: 'Bottle',
+  scythe: 'Scythe',
+  katana: 'Katana'
+});
+
+/**
+ * Registers sculpted Blender `BufferGeometry` objects loaded from `/models/weapons.glb`
+ * along with the shared cel-shading gradient map and comic outline material.
+ */
+export function registerBlenderWeaponGeoms(geoms, toonGradient = null, outlineMat = null) {
+  if (!geoms || typeof geoms !== 'object') return;
+  BLENDER_WEAPON_GEOMS = { ...(BLENDER_WEAPON_GEOMS || {}), ...geoms };
+  if (toonGradient) BLENDER_TOON_GRAD = toonGradient;
+  if (outlineMat) BLENDER_OUTLINE_MAT = outlineMat;
+}
+
+/** Returns the currently registered Blender weapon geometry map (or `null`). */
+export function getBlenderWeaponGeoms() {
+  return BLENDER_WEAPON_GEOMS;
+}
+
+function _getWeaponOutlineMat(THREE) {
+  if (BLENDER_OUTLINE_MAT) return BLENDER_OUTLINE_MAT;
+  BLENDER_OUTLINE_MAT = new THREE.MeshBasicMaterial({
+    color: 0x090d1a,
+    side: THREE.BackSide
+  });
+  return BLENDER_OUTLINE_MAT;
+}
+
+/**
+ * Builds a cel-shaded, comic-outlined 3D weapon group from a sculpted Blender `.glb` mesh
+ * (preserving baked `COLOR_0` multi-tone vertex colors). Returns `null` if not loaded yet.
+ */
+function _makeBlenderWeaponGroup(THREE, type) {
+  const nodeName = WEAPON_TYPE_TO_GLB_NODE[type];
+  if (!nodeName || !BLENDER_WEAPON_GEOMS || !BLENDER_WEAPON_GEOMS[nodeName]) return null;
+
+  const geo = BLENDER_WEAPON_GEOMS[nodeName];
+  const hasVC = Boolean(geo.attributes && geo.attributes.color);
+  const g = new THREE.Group();
+
+  const isEmptyBottle = type === 'emptyBottle';
+  const isFilledBottle = type === 'bottle';
+
+  const matOpts = {
+    color: isEmptyBottle ? 0xbae6fd : 0xffffff,
+    vertexColors: !isEmptyBottle && hasVC
+  };
+  if (BLENDER_TOON_GRAD) matOpts.gradientMap = BLENDER_TOON_GRAD;
+  if (isEmptyBottle) {
+    matOpts.transparent = true;
+    matOpts.opacity = 0.62;
+  } else if (isFilledBottle) {
+    matOpts.emissive = new THREE.Color(0x0a3d1e);
+    matOpts.emissiveIntensity = 0.45;
+  }
+
+  const mesh = new THREE.Mesh(geo, new THREE.MeshToonMaterial(matOpts));
+  mesh.castShadow = !isEmptyBottle;
+  mesh.receiveShadow = true;
+
+  // Bold comic ink BackSide outline matching Blender fighter cel-shading
+  const outlineScale = (type === 'shield' || type === 'katana' || type === 'scythe') ? 1.042 : 1.052;
+  const outline = new THREE.Mesh(geo, _getWeaponOutlineMat(THREE));
+  outline.scale.setScalar(outlineScale);
+  outline.castShadow = false;
+  outline.receiveShadow = false;
+  outline.userData.noShadow = true;
+  outline.userData.isOutline = true;
+  mesh.add(outline);
+  mesh.userData.outlineMesh = outline;
+
+  // Exact alignment with procedural coordinate conventions (pivots & axes)
+  if (type === 'bat') {
+    // weapons.glb Bat extends along +Z (-4.8..+24.3); rotate to +Y (-14.5..+14.5) to match _makeBatMesh
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = -9.75;
+  } else if (isFilledBottle || isEmptyBottle) {
+    // weapons.glb Bottle spans Y [-4.35..+8.95]; scale & center to match _makeBottleMesh
+    mesh.scale.setScalar(1.22);
+    mesh.position.y = -1.8;
+  } else if (type === 'hammer') {
+    mesh.position.y = -2.2;
+    mesh.scale.setScalar(0.96);
+  } else if (type === 'mjolnir') {
+    mesh.scale.setScalar(1.0);
+  }
+
+  g.add(mesh);
+
+  // Preserve lightweight accent / VFX hooks expected by scene3d.js
+  if (type === 'rocket') {
+    const muzzleRef = new THREE.Group();
+    muzzleRef.position.set(0, 0.8, 14.0);
+    g.add(muzzleRef);
+    g.userData.muzzle = muzzleRef;
+  } else if (type === 'shield') {
+    const edgeRim = new THREE.Mesh(
+      new THREE.TorusGeometry(11.0, 0.42, 8, 32),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.95, 2.65) })
+    );
+    edgeRim.rotation.x = Math.PI / 2;
+    edgeRim.position.y = 0.6;
+    edgeRim.userData.noShadow = true;
+    g.add(edgeRim);
+    g.userData.orbitRing = edgeRim;
+  } else if (type === 'mjolnir') {
+    const stormHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(9.6, 0.42, 8, 24),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 0.65, 2.75) })
+    );
+    stormHalo.position.y = 9.4;
+    stormHalo.rotation.set(0.35, 0.25, 0.4);
+    stormHalo.userData.noShadow = true;
+    g.add(stormHalo);
+    g.userData.orbitRing = stormHalo;
+  } else if (isFilledBottle) {
+    const glowCore = new THREE.Mesh(
+      new THREE.SphereGeometry(3.2, 10, 8),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.38, 2.1, 0.72),
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false
+      })
+    );
+    glowCore.position.y = -2.0;
+    glowCore.userData.noShadow = true;
+    g.add(glowCore);
+  } else if (type === 'scythe') {
+    const soulGem = new THREE.Mesh(
+      new THREE.OctahedronGeometry(2.1, 0),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 2.3, 2.65) })
+    );
+    soulGem.position.set(0, 1.6, 26.2);
+    soulGem.userData.noShadow = true;
+    g.add(soulGem);
+    g.userData.soulGem = soulGem;
+  }
+
+  g.userData.isBlenderWeapon = true;
+  g.userData.weaponMesh = mesh;
+  return _enableShadows(g);
+}
+
+// ---------------------------------------------------------------------------
 // Internal 3D Geometry Builders (shared across Arena Pickups & Held Weapons)
 // ---------------------------------------------------------------------------
 
@@ -1084,9 +1245,14 @@ function _makeMjolnirMesh(THREE) {
 
 /**
  * Builds the bare 3D Three.js model for any item `type` (without floor halo ring).
- * Useful for thrown weapon projectiles, UI previews, or custom attachments.
+ * Prefers sculpted Blender `.glb` weapon geometry (with baked vertex colors + toon cel-shading +
+ * comic outline) once loaded via `registerBlenderWeaponGeoms`, falling back instantaneously to
+ * procedural meshes while loading.
  */
 export function buildItemModel(THREE, type) {
+  const blenderMesh = _makeBlenderWeaponGroup(THREE, type);
+  if (blenderMesh) return blenderMesh;
+
   switch (type) {
     case 'bottle':
       return _makeBottleMesh(THREE, { filled: true });
@@ -1113,6 +1279,49 @@ export function buildItemModel(THREE, type) {
   }
 }
 
+/** Applies the heroic floating arena pickup orientation & scale for any item `type`. */
+export function applyArenaItemPose(model, type) {
+  if (!model) return model;
+  if (type === 'bat') {
+    model.rotation.z = 0.55;
+    model.position.y = 2.5;
+  } else if (type === 'hammer') {
+    model.rotation.z = 0.42;
+    model.rotation.y = 0.35;
+    model.position.y = 1.5;
+    model.scale.setScalar(0.95);
+  } else if (type === 'pistol') {
+    model.rotation.x = -0.22;
+    model.rotation.y = 0.35;
+    model.position.y = 2.5;
+    model.scale.setScalar(1.08);
+  } else if (type === 'bottle' || type === 'emptyBottle') {
+    model.rotation.z = 0.14;
+    model.position.y = 1.5;
+    model.scale.setScalar(1.08);
+  } else if (type === 'bomb') {
+    model.position.y = 1.0;
+  } else if (type === 'iceOrb') {
+    model.position.y = 2.0;
+  } else if (type === 'rocket') {
+    model.rotation.x = -0.2;
+    model.rotation.y = 0.3;
+    model.position.y = 2.5;
+    model.scale.setScalar(1.0);
+  } else if (type === 'shield') {
+    model.rotation.x = 0.95;
+    model.rotation.z = 0.25;
+    model.position.y = 3.0;
+    model.scale.setScalar(1.02);
+  } else if (type === 'mjolnir') {
+    model.rotation.z = 0.44;
+    model.rotation.y = 0.35;
+    model.position.y = 2.0;
+    model.scale.setScalar(1.0);
+  }
+  return model;
+}
+
 // ---------------------------------------------------------------------------
 // Exported Arena Pickup & Fighter-Mounted Weapon Mesh Builders
 // ---------------------------------------------------------------------------
@@ -1135,46 +1344,7 @@ export function buildArenaItemMesh(THREE, item) {
 
   const root = new THREE.Group();
   const spinGroup = new THREE.Group();
-  const model = buildItemModel(THREE, def.type);
-
-  // Give each item a heroic, instantly recognizable arena floating pose
-  if (def.type === 'bat') {
-    model.rotation.z = 0.55;
-    model.position.y = 2.5;
-  } else if (def.type === 'hammer') {
-    model.rotation.z = 0.42;
-    model.rotation.y = 0.35;
-    model.position.y = 1.5;
-    model.scale.setScalar(0.95);
-  } else if (def.type === 'pistol') {
-    model.rotation.x = -0.22;
-    model.rotation.y = 0.35;
-    model.position.y = 2.5;
-    model.scale.setScalar(1.08);
-  } else if (def.type === 'bottle' || def.type === 'emptyBottle') {
-    model.rotation.z = 0.14;
-    model.position.y = 1.5;
-    model.scale.setScalar(1.08);
-  } else if (def.type === 'bomb') {
-    model.position.y = 1.0;
-  } else if (def.type === 'iceOrb') {
-    model.position.y = 2.0;
-  } else if (def.type === 'rocket') {
-    model.rotation.x = -0.2;
-    model.rotation.y = 0.3;
-    model.position.y = 2.5;
-    model.scale.setScalar(1.0);
-  } else if (def.type === 'shield') {
-    model.rotation.x = 0.95;
-    model.rotation.z = 0.25;
-    model.position.y = 3.0;
-    model.scale.setScalar(1.02);
-  } else if (def.type === 'mjolnir') {
-    model.rotation.z = 0.44;
-    model.rotation.y = 0.35;
-    model.position.y = 2.0;
-    model.scale.setScalar(1.0);
-  }
+  const model = applyArenaItemPose(buildItemModel(THREE, def.type), def.type);
 
   spinGroup.add(model);
 
@@ -1373,7 +1543,7 @@ export function buildArenaItemMesh(THREE, item) {
 export function buildHeldItemMeshes(THREE) {
   // 1. Slugger Bat — grip seated in right fist (0.6, -11.2, 2.0), barrel extending along +Z
   const bat = new THREE.Group();
-  const batModel = _makeBatMesh(THREE);
+  const batModel = buildItemModel(THREE, 'bat');
   batModel.rotation.x = Math.PI / 2;
   batModel.position.set(0, 0, 11.2);
   bat.add(batModel);
@@ -1382,7 +1552,7 @@ export function buildHeldItemMeshes(THREE) {
 
   // 2. Giant Toy Hammer — grip seated in right fist, red/gold drum head out front with vertical striking faces
   const hammer = new THREE.Group();
-  const hammerModel = _makeHammerMesh(THREE);
+  const hammerModel = buildItemModel(THREE, 'hammer');
   hammerModel.rotation.x = Math.PI / 2;
   hammerModel.position.set(0, 0, 10.6);
   hammerModel.scale.setScalar(0.95);
@@ -1402,7 +1572,7 @@ export function buildHeldItemMeshes(THREE) {
 
   // 4. Health Potion Bottle — clutched upright in right hand, ready to drink or toss
   const bottle = new THREE.Group();
-  const bottleModel = _makeBottleMesh(THREE, { filled: true });
+  const bottleModel = buildItemModel(THREE, 'bottle');
   bottleModel.scale.setScalar(0.8);
   bottleModel.rotation.x = 0.26;
   bottle.add(bottleModel);
@@ -1411,7 +1581,7 @@ export function buildHeldItemMeshes(THREE) {
 
   // 5. Empty Glass Bottle — same grip placement as full bottle, ready to hurl & shatter
   const emptyBottle = new THREE.Group();
-  const emptyBottleModel = _makeBottleMesh(THREE, { filled: false });
+  const emptyBottleModel = buildItemModel(THREE, 'emptyBottle');
   emptyBottleModel.scale.setScalar(0.8);
   emptyBottleModel.rotation.x = 0.26;
   emptyBottle.add(emptyBottleModel);
@@ -1420,7 +1590,7 @@ export function buildHeldItemMeshes(THREE) {
 
   // 6. Micro Rocket Pod — quad-tube crimson launcher aimed forward along +Z
   const rocket = new THREE.Group();
-  const rocketModel = _makeRocketMesh(THREE);
+  const rocketModel = buildItemModel(THREE, 'rocket');
   rocketModel.position.set(0, 4.8, 5.4);
   rocketModel.scale.setScalar(0.86);
   rocket.add(rocketModel);
@@ -1430,7 +1600,7 @@ export function buildHeldItemMeshes(THREE) {
 
   // 7. Vibranium Disc — strapped along right forearm/hand facing outward, ready to sling
   const shield = new THREE.Group();
-  const shieldModel = _makeShieldMesh(THREE);
+  const shieldModel = buildItemModel(THREE, 'shield');
   shieldModel.rotation.z = Math.PI / 2;
   shieldModel.scale.setScalar(0.9);
   shield.add(shieldModel);
@@ -1439,7 +1609,7 @@ export function buildHeldItemMeshes(THREE) {
 
   // 8. Thunder Hammer (Mjolnir) — grip seated in right fist, rune-etched warhammer head out front
   const mjolnir = new THREE.Group();
-  const mjolnirModel = _makeMjolnirMesh(THREE);
+  const mjolnirModel = buildItemModel(THREE, 'mjolnir');
   mjolnirModel.rotation.x = Math.PI / 2;
   mjolnirModel.position.set(0, 0, 9.8);
   mjolnirModel.scale.setScalar(0.95);

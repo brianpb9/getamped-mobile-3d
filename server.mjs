@@ -23,6 +23,8 @@ const MIME = {
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
   '.wasm': 'application/wasm',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
 };
 
 // =========================================================================
@@ -438,7 +440,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   const ext = path.extname(filePath).toLowerCase();
-  const isAsset = urlPath.startsWith('/assets/') || urlPath.startsWith('/art/');
+  const isAsset = urlPath.startsWith('/assets/') || urlPath.startsWith('/art/') || (urlPath.startsWith('/models/') && (ext === '.glb' || ext === '.gltf'));
   res.writeHead(200, {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Cache-Control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',

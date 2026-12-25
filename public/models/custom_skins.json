@@ -1,0 +1,4 @@
+{
+  "skins": {},
+  "note": "Drop Meshy/Tripo3D/Mixamo .glb paths here by skinId (e.g. \"ironmech\": \"/models/skins/ironmech.glb\") for automatic loading in Three.js!"
+}

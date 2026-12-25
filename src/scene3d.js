@@ -3,6 +3,8 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {
   getToonGradient,
   getFaceTexture,
@@ -14,7 +16,20 @@ import {
 } from './textures.js';
 import { buildArenaDecor, ARENA_THEME_LIGHTING } from './arenas.js';
 import { buildAnimeHeadgear } from './skins.js';
-import { buildArenaItemMesh, buildHeldItemMeshes, buildHeldHeadBomb, buildItemModel } from './items.js';
+import {
+  buildArenaItemMesh,
+  buildHeldItemMeshes,
+  buildHeldHeadBomb,
+  buildItemModel,
+  registerBlenderWeaponGeoms,
+  applyArenaItemPose
+} from './items.js';
+
+// Shared Blender 4.0 Sculpted Asset Caches (non-blocking async load with instant procedural fallback)
+const BLENDER_FIGHTER_GEOMS = {};
+const BLENDER_WEAPON_GEOMS = {};
+const CUSTOM_SKIN_GLBS = new Map();
+const CUSTOM_SKIN_MANIFEST = { loaded: false, skins: {} };
 
 export class Scene3D {
   constructor(container) {
@@ -24,9 +39,11 @@ export class Scene3D {
     this.useComposer = false;
     this.width = Math.max(300, window.innerWidth);
     this.height = Math.max(300, window.innerHeight);
+    this.isLandscape = (this.width / this.height) > 1.15;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(45, this.width / this.height, 10, 3400);
+    this._baseFov = this.isLandscape ? 42 : 52;
+    this.camera = new THREE.PerspectiveCamera(this._baseFov, this.width / this.height, 10, 3400);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -48,12 +65,15 @@ export class Scene3D {
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(this.outputPass);
 
-    // Studio-quality 3-point Anime Lighting + Real-time Soft Shadows
-    this.hemiLight = new THREE.HemisphereLight(0xbbe6ff, 0x9a6b3c, 0.84);
+    // True Anime 4-Band Cel-Shading Gradient Map ([68, 138, 215, 255], NearestFilter for razor-crisp Brawlhalla/GetAmped shadow bands!)
+    this.toonGradientMap = this._createToonGradientMap();
+
+    // Studio-quality 3-point Warm Key + Cool Rim Anime Cel Lighting + Real-time Soft Shadows
+    this.hemiLight = new THREE.HemisphereLight(0xc8ebff, 0x6b5642, 0.78);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff6e0, 1.48);
-    this.sunLight.position.set(260, 520, 260);
+    this.sunLight = new THREE.DirectionalLight(0xfff4d6, 1.56);
+    this.sunLight.position.set(245, 505, 285);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 60;
@@ -67,26 +87,27 @@ export class Scene3D {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Cool/Golden Rim Backlight for crisp anime cel-shaded silhouette pop
-    this.rimLight = new THREE.DirectionalLight(0x93e5ff, 1.22);
-    this.rimLight.position.set(-220, 275, -260);
+    // Crisp Cool Rim Backlight for bold anime cel-shaded silhouette separation
+    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.36);
+    this.rimLight.position.set(-230, 260, -270);
     this.scene.add(this.rimLight);
 
     this.accentPoint = new THREE.PointLight(0xff7b00, 0, 560);
     this.accentPoint.position.set(0, 65, 0);
     this.scene.add(this.accentPoint);
 
-    // Shared Cel-Shaded Anime Ink Outline Material (BackSide shell) & Pure White 2-Frame Hit-Flash Silhouette Material
+    // Shared Cel-Shaded Anime Comic Ink Outline Material (BackSide shell) & Pure White 2-Frame Hit-Flash Material
     this.outlineMat = new THREE.MeshBasicMaterial({
-      color: 0x0b1120,
+      color: 0x090d1a,
       side: THREE.BackSide
     });
     this._hitFlashMat = new THREE.MeshBasicMaterial({
       color: 0xffffff
     });
 
-    // Texture Loader & Caches for Painted Arena Backdrops + Floating 3D Pickup Icon Badges
+    // Loaders & Caches for Painted Arena Backdrops, Floating 3D Pickup Icon Badges, and Sculpted Blender GLBs
     this._textureLoader = new THREE.TextureLoader();
+    this._gltfLoader = new GLTFLoader();
     this._backdropCache = new Map();
     this._itemIconCache = new Map();
 
@@ -113,7 +134,6 @@ export class Scene3D {
     this._tmpVec = new THREE.Vector3();
     this._tmpVec2 = new THREE.Vector3();
     this._tmpColor = new THREE.Color();
-    this._baseFov = 45;
     this._lastGameTime = 0;
 
     this._vfxGeo = {
@@ -188,6 +208,497 @@ export class Scene3D {
     this.lockRing.visible = false;
     this.chargeRing.visible = false;
     this.vfxGroup.add(this.playerRing, this.lockRing, this.chargeRing);
+
+    // Non-blocking async load of sculpted Blender 4.0 GLB assets + Opsi 2 custom skin manifest
+    this._initBlenderAssets();
+  }
+
+  // =========================================================================
+  // 4-BAND ANIME CEL-SHADING GRADIENT & BLENDER 4.0 GLB ASSET PIPELINE
+  // =========================================================================
+  _createToonGradientMap() {
+    // 4 crisp shading bands [68, 138, 215, 255] with subtle cool shadow tint for Brawlhalla/GetAmped contrast
+    const data = new Uint8Array([
+       68,  68,  76, 255,
+      138, 138, 148, 255,
+      215, 215, 222, 255,
+      255, 255, 255, 255
+    ]);
+    const tex = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
+    tex.minFilter = THREE.NearestFilter;
+    tex.magFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  _initBlenderAssets() {
+    if (!this._gltfLoader) return;
+
+    // 1. Sculpted Blender Chibi Fighter parts (`/models/chibi_fighter.glb`)
+    if (Object.keys(BLENDER_FIGHTER_GEOMS).length === 0) {
+      this._gltfLoader.load(
+        '/models/chibi_fighter.glb',
+        (gltf) => {
+          gltf.scene.traverse((child) => {
+            if (child.isMesh && child.geometry) {
+              const name = child.name || child.parent?.name;
+              if (name) {
+                if (!child.geometry.attributes.normal) child.geometry.computeVertexNormals();
+                BLENDER_FIGHTER_GEOMS[name] = child.geometry;
+              }
+            }
+          });
+          this._upgradeAllFighterRigs();
+        },
+        undefined,
+        (err) => {
+          console.warn('[Scene3D] chibi_fighter.glb unavailable, keeping procedural fighter rig:', err?.message || err);
+        }
+      );
+    }
+
+    // 2. Sculpted Blender Multi-Tone Vertex-Color Weapons (`/models/weapons.glb`)
+    if (Object.keys(BLENDER_WEAPON_GEOMS).length === 0) {
+      this._gltfLoader.load(
+        '/models/weapons.glb',
+        (gltf) => {
+          gltf.scene.traverse((child) => {
+            if (child.isMesh && child.geometry) {
+              const name = child.name || child.parent?.name;
+              if (name) {
+                if (!child.geometry.attributes.normal) child.geometry.computeVertexNormals();
+                BLENDER_WEAPON_GEOMS[name] = child.geometry;
+              }
+            }
+          });
+          registerBlenderWeaponGeoms(BLENDER_WEAPON_GEOMS, this.toonGradientMap, this.outlineMat);
+          this._upgradeAllWeaponMeshes();
+        },
+        undefined,
+        (err) => {
+          console.warn('[Scene3D] weapons.glb unavailable, keeping procedural weapons:', err?.message || err);
+        }
+      );
+    } else {
+      registerBlenderWeaponGeoms(BLENDER_WEAPON_GEOMS, this.toonGradientMap, this.outlineMat);
+    }
+
+    // 3. Opsi 2 Custom GLB Drop-In Manifest (`/models/custom_skins.json`) for Meshy / Tripo3D / Mixamo models
+    if (!CUSTOM_SKIN_MANIFEST.loaded && typeof fetch === 'function') {
+      CUSTOM_SKIN_MANIFEST.loaded = true;
+      fetch('/models/custom_skins.json', { cache: 'no-cache' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((manifest) => {
+          const skins = manifest && typeof manifest.skins === 'object' ? manifest.skins : {};
+          CUSTOM_SKIN_MANIFEST.skins = skins;
+          for (const [skinId, url] of Object.entries(skins)) {
+            if (skinId && typeof url === 'string' && url.trim()) {
+              this.loadCustomSkinGlb(skinId, url.trim());
+            }
+          }
+        })
+        .catch(() => {
+          // Optional manifest — silent fallback when empty/unavailable
+        });
+    }
+  }
+
+  /**
+   * Loads a custom Meshy.ai / Tripo3D / Mixamo `.glb` character model for a given `skinId`,
+   * auto-normalizes its scale & ground alignment to match chibi fighter height (~48 units),
+   * caches its `AnimationClip`s, and upgrades any active fighter rigs using that `skinId`.
+   */
+  async loadCustomSkinGlb(skinId, url) {
+    if (!skinId || !url || !this._gltfLoader) return null;
+    try {
+      const gltf = await this._gltfLoader.loadAsync(url);
+      const scene = gltf.scene;
+      scene.updateMatrixWorld(true);
+
+      const box = new THREE.Box3().setFromObject(scene);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      const targetHeight = 48;
+      const scale = targetHeight / Math.max(0.01, size.y);
+      const offset = new THREE.Vector3(-center.x * scale, -box.min.y * scale, -center.z * scale);
+
+      scene.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+        }
+      });
+
+      const entry = {
+        skinId,
+        url,
+        scene,
+        animations: Array.isArray(gltf.animations) ? gltf.animations : [],
+        scale,
+        offset
+      };
+      CUSTOM_SKIN_GLBS.set(skinId, entry);
+      this._applyCustomSkinToMatchingRigs(skinId);
+      return entry;
+    } catch (err) {
+      console.warn(`[Scene3D] Failed to load custom skin GLB "${skinId}" from ${url}:`, err?.message || err);
+      return null;
+    }
+  }
+
+  _swapMeshGeometry(mesh, newGeo, outlineScale = null) {
+    if (!mesh || !newGeo) return;
+    mesh.geometry = newGeo;
+    if (mesh.userData?.outlineMesh) {
+      mesh.userData.outlineMesh.geometry = newGeo;
+      if (outlineScale !== null) {
+        mesh.userData.outlineMesh.scale.setScalar(1 + (outlineScale - 1) * 0.90);
+      }
+    }
+    for (const child of mesh.children) {
+      if (child.isMesh && (child.userData?.isOutline || child.material === this.outlineMat)) {
+        child.geometry = newGeo;
+        if (outlineScale !== null) {
+          child.scale.setScalar(1 + (outlineScale - 1) * 0.90);
+        }
+      }
+    }
+  }
+
+  _applyBlenderGeomsToRig(rig) {
+    if (!rig || !rig.parts || rig._blenderFighterApplied) return;
+    const G = BLENDER_FIGHTER_GEOMS;
+    if (!G.Head || !G.Torso) return;
+
+    const p = rig.parts;
+    const sc = p.sc || { w: 1, h: 1, d: 1 };
+
+    // 1. Head & Ears (keeps headGroup.children[0..3] exact & faceDecal cleanly in front of +Z!)
+    if (p.head && G.Head) {
+      this._swapMeshGeometry(p.head, G.Head, 1.055);
+      p.head.scale.set(1, 1, 1);
+    }
+    if (p.earL && G.EarL) {
+      this._swapMeshGeometry(p.earL, G.EarL, 1.08);
+      p.earL.scale.set(1, 1, 1);
+    }
+    if (p.earR && G.EarR) {
+      this._swapMeshGeometry(p.earR, G.EarR, 1.08);
+      p.earR.scale.set(1, 1, 1);
+    }
+
+    // 2. Sculpted Chibi Torso (UV u=0.5 faces +Z, matches torsoTex cleanly!)
+    if (p.torso && G.Torso) {
+      this._swapMeshGeometry(p.torso, G.Torso, 1.058);
+      p.torso.position.set(0, 1.8 * sc.h, 0);
+      p.torso.scale.set(sc.w, sc.h, sc.d);
+    }
+
+    // 3. Sculpted Waist Belt (already upright Y-up with sculpted front buckle at +Z)
+    if (p.belt && G.Belt) {
+      this._swapMeshGeometry(p.belt, G.Belt, 1.06);
+      p.belt.rotation.set(0, 0, 0);
+      p.belt.position.set(0, -3.4 * sc.h, 0);
+      p.belt.scale.set(sc.w, sc.h, sc.d);
+      if (p.buckleOuter) p.buckleOuter.visible = false;
+      if (p.buckleGem) {
+        p.buckleGem.position.set(0, -3.4 * sc.h, 7.6 * sc.d);
+        p.buckleGem.scale.set(0.75, 0.75, 0.65);
+      }
+    }
+
+    // 4. Sculpted Arms (shoulder cap pivot (0,0,0), hangs -Y) & Forearms
+    if (p.armL && G.ArmL) {
+      this._swapMeshGeometry(p.armL, G.ArmL, 1.065);
+      p.armL.position.set(0, 0, 0);
+      p.armL.scale.set(1, 1, 1);
+    }
+    if (p.armR && G.ArmR) {
+      this._swapMeshGeometry(p.armR, G.ArmR, 1.065);
+      p.armR.position.set(0, 0, 0);
+      p.armR.scale.set(1, 1, 1);
+    }
+    if (p.forearmL && G.ArmL) {
+      this._swapMeshGeometry(p.forearmL, G.ArmL, 1.065);
+      p.forearmL.position.set(0, -0.35, 0);
+      p.forearmL.scale.set(0.92, 0.88, 0.92);
+    }
+    if (p.forearmR && G.ArmR) {
+      this._swapMeshGeometry(p.forearmR, G.ArmR, 1.065);
+      p.forearmR.position.set(0, -0.35, 0);
+      p.forearmR.scale.set(0.92, 0.88, 0.92);
+    }
+
+    // 5. Sculpted Fists / Gloves (fist center pivot, knuckles +Z, thumb inward)
+    if (p.gloveL && G.GloveL) {
+      const gScale = p.accessoryId === 'blaze' ? 1.22 : 0.96;
+      this._swapMeshGeometry(p.gloveL, G.GloveL, 1.06);
+      p.gloveL.scale.setScalar(gScale);
+      p.gloveL.position.set(0, p.accessoryId === 'blaze' ? -7.0 : -6.6, p.accessoryId === 'blaze' ? 1.3 : 0.95);
+      if (p.gloveExtrasL) for (const ex of p.gloveExtrasL) ex.visible = false;
+    }
+    if (p.gloveR && G.GloveR) {
+      const gScale = p.accessoryId === 'blaze' ? 1.22 : 0.96;
+      this._swapMeshGeometry(p.gloveR, G.GloveR, 1.06);
+      p.gloveR.scale.setScalar(gScale);
+      p.gloveR.position.set(0, p.accessoryId === 'blaze' ? -7.0 : -6.6, p.accessoryId === 'blaze' ? 1.3 : 0.95);
+      if (p.gloveExtrasR) for (const ex of p.gloveExtrasR) ex.visible = false;
+    }
+
+    // 6. Sculpted Legs (hip pivot (0,0,0), hangs -Y) & Shins
+    if (p.legL && G.LegL) {
+      this._swapMeshGeometry(p.legL, G.LegL, 1.065);
+      p.legL.position.set(0, 0, 0);
+      p.legL.scale.set(sc.w, 1, sc.d);
+    }
+    if (p.legR && G.LegR) {
+      this._swapMeshGeometry(p.legR, G.LegR, 1.065);
+      p.legR.position.set(0, 0, 0);
+      p.legR.scale.set(sc.w, 1, sc.d);
+    }
+    if (p.shinL && G.LegL) {
+      this._swapMeshGeometry(p.shinL, G.LegL, 1.065);
+      p.shinL.position.set(0, -0.2, 0);
+      p.shinL.scale.set(0.90 * sc.w, 0.86, 0.90 * sc.d);
+    }
+    if (p.shinR && G.LegR) {
+      this._swapMeshGeometry(p.shinR, G.LegR, 1.065);
+      p.shinR.position.set(0, -0.2, 0);
+      p.shinR.scale.set(0.90 * sc.w, 0.86, 0.90 * sc.d);
+    }
+
+    // 7. Sculpted Boots (center pivot, toe +Z, sole sits right at ground y≈0!)
+    if (p.bootL && G.BootL) {
+      this._swapMeshGeometry(p.bootL, G.BootL, 1.06);
+      p.bootL.rotation.set(0, 0, 0);
+      p.bootL.position.set(0, -5.0, 1.1);
+      p.bootL.scale.set(sc.w, 1.0, sc.d);
+      if (p.bootExtrasL) for (const ex of p.bootExtrasL) ex.visible = false;
+    }
+    if (p.bootR && G.BootR) {
+      this._swapMeshGeometry(p.bootR, G.BootR, 1.06);
+      p.bootR.rotation.set(0, 0, 0);
+      p.bootR.position.set(0, -5.0, 1.1);
+      p.bootR.scale.set(sc.w, 1.0, sc.d);
+      if (p.bootExtrasR) for (const ex of p.bootExtrasR) ex.visible = false;
+    }
+
+    // 8. Sculpted Hero Cape (shoulder hinge y≈0, drapes -Y/-Z, replaces flat box panels while preserving clasps/mantle!)
+    if (rig.cape && G.Cape) {
+      let capeMat = null;
+      for (let i = rig.cape.children.length - 1; i >= 0; i--) {
+        const ch = rig.cape.children[i];
+        if (ch.isMesh && ch.position.z < 0) {
+          if (!capeMat && ch.material) capeMat = ch.material;
+          rig.cape.remove(ch);
+        }
+      }
+      if (!capeMat) {
+        capeMat = new THREE.MeshToonMaterial({
+          color: p.capeColor || 0xdc2626,
+          gradientMap: this.toonGradientMap,
+          side: THREE.DoubleSide
+        });
+      } else {
+        capeMat.side = THREE.DoubleSide;
+      }
+      const capeMesh = new THREE.Mesh(G.Cape, capeMat);
+      capeMesh.position.set(0, 0.2, 0);
+      capeMesh.castShadow = true;
+      capeMesh.receiveShadow = true;
+      this._addOutline(capeMesh, 1.035);
+      rig.cape.add(capeMesh);
+    }
+
+    // Also upgrade Shadow accessory cloak main drape onto sculpted Blender Cape!
+    if (rig.shadowCloak && G.Cape) {
+      let cloakMat = null;
+      for (let i = rig.shadowCloak.children.length - 1; i >= 0; i--) {
+        const ch = rig.shadowCloak.children[i];
+        if (ch.isMesh) {
+          if (!cloakMat && ch.material) cloakMat = ch.material;
+          rig.shadowCloak.remove(ch);
+        }
+      }
+      const cMat = cloakMat || new THREE.MeshToonMaterial({ color: 0x111827, gradientMap: this.toonGradientMap, side: THREE.DoubleSide });
+      cMat.side = THREE.DoubleSide;
+      const scMesh = new THREE.Mesh(G.Cape, cMat);
+      scMesh.scale.set(0.86 * sc.w, 0.88, 0.9);
+      scMesh.castShadow = true;
+      this._addOutline(scMesh, 1.04);
+      rig.shadowCloak.add(scMesh);
+    }
+
+    rig._blenderFighterApplied = true;
+  }
+
+  _upgradeAllFighterRigs() {
+    for (const rig of this.fighterMeshes.values()) this._applyBlenderGeomsToRig(rig);
+    for (const rig of this.cloneMeshes.values()) this._applyBlenderGeomsToRig(rig);
+  }
+
+  _upgradeRigWeaponMeshes(rig) {
+    if (!rig || rig._blenderWeaponsApplied || Object.keys(BLENDER_WEAPON_GEOMS).length === 0) return;
+
+    const swapGroupContent = (group, newModel, setupFn = null) => {
+      if (!group || !newModel) return;
+      while (group.children.length) group.remove(group.children[0]);
+      if (setupFn) setupFn(newModel);
+      group.add(newModel);
+    };
+
+    // 1. Equipped Character Accessory Weapons (`Katana` & `Scythe`)
+    if (rig.accKatana && BLENDER_WEAPON_GEOMS.Katana) {
+      const m = buildItemModel(THREE, 'katana');
+      swapGroupContent(rig.accKatana, m);
+    }
+    if (rig.accScythe && BLENDER_WEAPON_GEOMS.Scythe) {
+      const m = buildItemModel(THREE, 'scythe');
+      swapGroupContent(rig.accScythe, m);
+      if (m?.userData?.soulGem) rig.accScythe.userData.soulGem = m.userData.soulGem;
+    }
+
+    // 2. Right-Hand Held Arena Pickup Weapons (`bat`, `hammer`, `rocket`, `shield`, `mjolnir`, `bottle`, `emptyBottle`)
+    const ud = rig.rArm?.userData;
+    if (ud) {
+      if (ud.bat && BLENDER_WEAPON_GEOMS.Bat) {
+        const m = buildItemModel(THREE, 'bat');
+        swapGroupContent(ud.bat, m, (bm) => {
+          bm.rotation.x = Math.PI / 2;
+          bm.position.set(0, 0, 9.8);
+        });
+      }
+      if (ud.hammer && BLENDER_WEAPON_GEOMS.Hammer) {
+        const m = buildItemModel(THREE, 'hammer');
+        swapGroupContent(ud.hammer, m, (hm) => {
+          hm.rotation.x = Math.PI / 2;
+          hm.position.set(0, 0, 10.6);
+          hm.scale.setScalar(0.95);
+        });
+      }
+      if (ud.rocket && BLENDER_WEAPON_GEOMS.RocketPod) {
+        const m = buildItemModel(THREE, 'rocket');
+        swapGroupContent(ud.rocket, m, (rm) => {
+          rm.position.set(0, 4.8, 5.4);
+          rm.scale.setScalar(0.86);
+        });
+        if (m?.userData?.muzzle) ud.rocket.userData.muzzle = m.userData.muzzle;
+      }
+      if (ud.shield && BLENDER_WEAPON_GEOMS.Shield) {
+        const m = buildItemModel(THREE, 'shield');
+        swapGroupContent(ud.shield, m, (sm) => {
+          sm.rotation.z = Math.PI / 2;
+          sm.scale.setScalar(0.9);
+        });
+      }
+      if (ud.mjolnir && BLENDER_WEAPON_GEOMS.Mjolnir) {
+        const m = buildItemModel(THREE, 'mjolnir');
+        swapGroupContent(ud.mjolnir, m, (mm) => {
+          mm.rotation.x = Math.PI / 2;
+          mm.position.set(0, 0, 9.8);
+          mm.scale.setScalar(0.95);
+        });
+      }
+      if (ud.bottle && BLENDER_WEAPON_GEOMS.Bottle) {
+        const m = buildItemModel(THREE, 'bottle');
+        swapGroupContent(ud.bottle, m, (bm) => {
+          bm.scale.setScalar(0.76);
+          bm.rotation.x = 0.26;
+        });
+      }
+      if (ud.emptyBottle && BLENDER_WEAPON_GEOMS.Bottle) {
+        const m = buildItemModel(THREE, 'emptyBottle');
+        swapGroupContent(ud.emptyBottle, m, (bm) => {
+          bm.scale.setScalar(0.76);
+          bm.rotation.x = 0.26;
+        });
+      }
+    }
+
+    rig._blenderWeaponsApplied = true;
+  }
+
+  _upgradeAllWeaponMeshes() {
+    for (const rig of this.fighterMeshes.values()) this._upgradeRigWeaponMeshes(rig);
+    for (const rig of this.cloneMeshes.values()) this._upgradeRigWeaponMeshes(rig);
+
+    // Hot-swap any arena floor pickups already spawned before weapons.glb finished loading
+    for (const [it, g] of this.itemMeshes.entries()) {
+      const spinner = g.userData?.spinner || g.userData?.model;
+      if (!spinner) continue;
+      const type = it.type || g.userData?.type;
+      const upgraded = buildItemModel(THREE, type);
+      if (upgraded && upgraded.userData?.isBlenderWeapon) {
+        while (spinner.children.length) spinner.remove(spinner.children[0]);
+        applyArenaItemPose(upgraded, type);
+        spinner.add(upgraded);
+        g.userData.innerModel = upgraded;
+        g.userData.orbitRing = upgraded.userData.orbitRing || null;
+      }
+    }
+  }
+
+  _applyCustomSkinToRig(rig, skinId) {
+    if (!rig || !skinId || !CUSTOM_SKIN_GLBS.has(skinId) || rig.customSkinId === skinId) return;
+    const entry = CUSTOM_SKIN_GLBS.get(skinId);
+    if (!entry) return;
+
+    if (rig.customModel) {
+      rig.root.remove(rig.customModel);
+      rig.customModel = null;
+      rig.mixer = null;
+      rig.customActions = null;
+    }
+
+    const cloned = SkeletonUtils.clone(entry.scene);
+    cloned.scale.setScalar(entry.scale);
+    cloned.position.copy(entry.offset);
+
+    const wrapper = new THREE.Group();
+    wrapper.name = `custom_skin_${skinId}`;
+    wrapper.add(cloned);
+    rig.root.add(wrapper);
+
+    // Hide chibi body rig while preserving shadow rings, guard sphere, slash arcs & root squash/stretch
+    rig.body.visible = false;
+    rig.customModel = wrapper;
+    rig.customSkinId = skinId;
+
+    if (entry.animations.length > 0) {
+      const mixer = new THREE.AnimationMixer(cloned);
+      const actions = {};
+      const pick = (patterns) => {
+        for (const pat of patterns) {
+          const clip = entry.animations.find((c) => pat.test(c.name || ''));
+          if (clip) return mixer.clipAction(clip);
+        }
+        return null;
+      };
+      const fallback = mixer.clipAction(entry.animations[0]);
+      actions.idle = pick([/idle/i, /stand/i, /breath/i]) || fallback;
+      actions.move = pick([/run/i, /walk/i, /sprint/i, /move/i]) || actions.idle;
+      actions.attack = pick([/attack/i, /punch/i, /kick/i, /slash/i, /hit/i, /fight/i]) || actions.idle;
+      actions.jump = pick([/jump/i, /air/i, /fall/i, /fly/i]) || actions.idle;
+      actions.hurt = pick([/hurt/i, /damage/i, /knock/i, /stagger/i, /die/i]) || actions.idle;
+      actions.victory = pick([/victory/i, /win/i, /dance/i, /cheer/i, /taunt/i]) || actions.idle;
+      actions.idle.play();
+      rig.mixer = mixer;
+      rig.customActions = actions;
+      rig.activeCustomAction = actions.idle;
+    }
+  }
+
+  _applyCustomSkinToMatchingRigs(skinId) {
+    for (const rig of this.fighterMeshes.values()) {
+      if (rig.parts?.skinId === skinId) this._applyCustomSkinToRig(rig, skinId);
+    }
+    for (const rig of this.cloneMeshes.values()) {
+      if (rig.parts?.skinId === skinId) this._applyCustomSkinToRig(rig, skinId);
+    }
   }
 
   // Tapered 3D Curved Anime Crescent Slash Ribbon Geometry (2x wider, sweeping & razor-tipped!)
@@ -287,11 +798,14 @@ export class Scene3D {
 
   _addOutline(mesh, scale = 1.055) {
     const out = new THREE.Mesh(mesh.geometry, this.outlineMat);
-    const refined = 1 + (scale - 1) * 0.78;
+    const refined = 1 + (scale - 1) * 0.90;
     out.scale.setScalar(refined);
     out.castShadow = false;
     out.receiveShadow = false;
+    out.userData.isOutline = true;
+    out.userData.noShadow = true;
     mesh.add(out);
+    mesh.userData.outlineMesh = out;
     return out;
   }
 
@@ -372,7 +886,7 @@ export class Scene3D {
       // Warm wooden cork stopper
       const cork = new THREE.Mesh(
         new THREE.CylinderGeometry(1.42, 1.22, 2.4, 12),
-        new THREE.MeshToonMaterial({ color: 0xb45309, gradientMap: getToonGradient() })
+        new THREE.MeshToonMaterial({ color: 0xb45309, gradientMap: this.toonGradientMap })
       );
       cork.position.y = 7.45;
       this._addOutline(cork, 1.09);
@@ -419,10 +933,11 @@ export class Scene3D {
   resize(w, h) {
     this.width = Math.max(300, Math.floor(w));
     this.height = Math.max(300, Math.floor(h));
-    const portrait = this.height > this.width;
-    this._baseFov = portrait ? 48 : 42;
+    const aspect = this.width / this.height;
+    this.isLandscape = aspect > 1.15;
+    this._baseFov = this.isLandscape ? 42 : 52;
     this.camera.fov = this._baseFov;
-    this.camera.aspect = this.width / this.height;
+    this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.width, this.height);
     if (this.useComposer) {
@@ -2474,9 +2989,10 @@ export class Scene3D {
   // =========================================================================
   _createFighterRig(f, opts = {}) {
     const isClone = !!opts.isClone;
-    const grad = getToonGradient();
+    const grad = this.toonGradientMap || getToonGradient();
     const pal = f.palette;
     const sc = f.style.bodyScale;
+    const isMetallicSkin = Boolean(pal.metallic || pal.id === 'ironmech' || pal.id === 'valkyrie' || pal.id === 'goldking');
     const toon = (col, extra = {}) => new THREE.MeshToonMaterial({ color: col, gradientMap: grad, ...extra });
     const glossy = (col, metal = 0.55, rough = 0.26, extra = {}) => new THREE.MeshStandardMaterial({ color: col, metalness: metal, roughness: rough, ...extra });
 
@@ -2485,11 +3001,13 @@ export class Scene3D {
     root.add(body);
 
     const torsoTex = getTorsoTexture(pal.main, pal.sub, pal.trim, f.style.id);
-    const mainMat = pal.metallic ? glossy(pal.main, 0.72, 0.22) : toon(pal.main);
-    const torsoMat = new THREE.MeshToonMaterial({ map: torsoTex, gradientMap: grad });
-    const subMat = pal.metallic ? glossy(pal.sub, 0.65, 0.26) : toon(pal.sub);
+    const mainMat = isMetallicSkin ? glossy(pal.main, 0.76, 0.20) : toon(pal.main);
+    const torsoMat = isMetallicSkin
+      ? new THREE.MeshStandardMaterial({ map: torsoTex, metalness: 0.68, roughness: 0.24 })
+      : new THREE.MeshToonMaterial({ map: torsoTex, gradientMap: grad });
+    const subMat = isMetallicSkin ? glossy(pal.sub, 0.68, 0.24) : toon(pal.sub);
     const skinMat = toon(pal.skin);
-    const trimMat = glossy(pal.trim, 0.52, 0.28);
+    const trimMat = isMetallicSkin ? glossy(pal.trim, 0.78, 0.20) : toon(pal.trim);
     const hairMat = toon(pal.hair);
     const whiteMat = toon(0xf8fafc);
 
@@ -2993,7 +3511,7 @@ export class Scene3D {
 
       hip.add(knee);
       body.add(hip);
-      return { hip, knee, shin };
+      return { hip, knee, shin, thigh, shinMesh, bootBody, bootExtras: [cuff, sole, toeCap, tongue] };
     };
     const leftLegParts = makeLeg(-4.5 * sc.w);
     const rightLegParts = makeLeg(4.5 * sc.w);
@@ -3045,6 +3563,9 @@ export class Scene3D {
       wrist.position.y = -3.6;
       forearm.add(wrist);
 
+      let gloveMesh = null;
+      const gloveExtras = [];
+
       if (f.accessory.id === 'blaze') {
         // Oversized Sculpted Flaming Gauntlets + Glowing HDR Knuckle Gems!
         const cuff = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 3.9, 5.0, 14), glossy(0xb91c1c, 0.55, 0.25));
@@ -3060,6 +3581,8 @@ export class Scene3D {
         const thumb = new THREE.Mesh(new THREE.SphereGeometry(2.6, 10, 8), glossy(0xdc2626, 0.4, 0.28));
         thumb.position.set(-side * 4.4, -7.0, 3.8);
         this._addOutline(thumb, 1.08);
+        gloveMesh = gauntlet;
+        gloveExtras.push(thumb);
 
         const gemMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 1.5, 0.24) });
         for (const gx of [-2.4, 0, 2.4]) {
@@ -3230,6 +3753,8 @@ export class Scene3D {
         knuckle.position.set(0, -6.2, 5.25);
 
         forearm.add(glove, thumb, knuckle);
+        gloveMesh = glove;
+        gloveExtras.push(thumb, knuckle);
 
         if (isDragon) {
           const dragonCuff = new THREE.Mesh(
@@ -3484,7 +4009,7 @@ export class Scene3D {
 
       shoulder.add(elbow);
       body.add(shoulder);
-      return { shoulder, elbow, forearm };
+      return { shoulder, elbow, forearm, upperArm, forearmMesh, gloveMesh, gloveExtras };
     };
     const leftArmParts = makeArm(-1);
     const rightArmParts = makeArm(1);
@@ -3565,6 +4090,7 @@ export class Scene3D {
     headGroup.add(headSphere);
 
     // Indices 1..2: Cute Sculpted Chibi Ears (or hidden placeholders for full helmet so indices 0..3 stay exact!)
+    let earL = null, earR = null;
     for (const s of [-1, 1]) {
       const ear = new THREE.Mesh(new THREE.SphereGeometry(2.2, 10, 8), skinMat);
       ear.scale.set(0.62, 1.0, 0.82);
@@ -3572,6 +4098,8 @@ export class Scene3D {
       this._addOutline(ear, 1.08);
       if (f.style.headGear === 'helmet' && !pal.headGearOverride) ear.visible = false;
       headGroup.add(ear);
+      if (s < 0) earL = ear;
+      else earR = ear;
     }
 
     // Index 3: Curved Front Face Decal Patch with 5 Dynamic Expressions!
@@ -4032,7 +4560,7 @@ export class Scene3D {
     }
 
     this.entitiesGroup.add(root);
-    return {
+    const rig = {
       root, body, headGroup, faceMat, faceDecal,
       lLeg, lKnee, lShin,
       rLeg, rKnee, rShin,
@@ -4050,6 +4578,42 @@ export class Scene3D {
       whiteFlashActive: false,
       dustCooldown: 0,
       trailCooldown: 0,
+      parts: {
+        head: headSphere,
+        earL,
+        earR,
+        torso,
+        belt: beltRing,
+        buckleOuter,
+        buckleGem,
+        armL: leftArmParts.upperArm,
+        armR: rightArmParts.upperArm,
+        forearmL: leftArmParts.forearmMesh,
+        forearmR: rightArmParts.forearmMesh,
+        gloveL: leftArmParts.gloveMesh,
+        gloveR: rightArmParts.gloveMesh,
+        gloveExtrasL: leftArmParts.gloveExtras,
+        gloveExtrasR: rightArmParts.gloveExtras,
+        legL: leftLegParts.thigh,
+        legR: rightLegParts.thigh,
+        shinL: leftLegParts.shinMesh,
+        shinR: rightLegParts.shinMesh,
+        bootL: leftLegParts.bootBody,
+        bootR: rightLegParts.bootBody,
+        bootExtrasL: leftLegParts.bootExtras,
+        bootExtrasR: rightLegParts.bootExtras,
+        capeColor: pal.capeColor || null,
+        sc,
+        skinId: pal.id,
+        accessoryId: f.accessory.id
+      },
+      customModel: null,
+      customSkinId: null,
+      mixer: null,
+      customActions: null,
+      activeCustomAction: null,
+      _blenderFighterApplied: false,
+      _blenderWeaponsApplied: false,
       // Per-rig martial-arts animation, squash-and-stretch & VFX state
       sq: { y: 1.0, xz: 1.0 },
       anim: {
@@ -4071,6 +4635,12 @@ export class Scene3D {
       prevFlashTimer: 0,
       specialVfxFired: false
     };
+
+    // Upgrade immediately if Blender GLBs or custom GLB skin are already cached
+    this._applyBlenderGeomsToRig(rig);
+    this._upgradeRigWeaponMeshes(rig);
+    this._applyCustomSkinToRig(rig, pal.id);
+    return rig;
   }
 
   // =========================================================================
@@ -4910,6 +5480,26 @@ export class Scene3D {
     rig.body.rotation.set(a.bp, facingYaw + a.by, a.br, 'YXZ');
     rig.body.scale.set(1 / Math.sqrt(Math.max(0.65, a.landSq)), a.landSq, 1 / Math.sqrt(Math.max(0.65, a.landSq)));
 
+    // Opsi 2 Custom GLB Skin Support: orient custom model & advance AnimationMixer clips!
+    if (rig.customModel) {
+      rig.customModel.rotation.set(a.bp * 0.35, facingYaw + a.by, a.br * 0.35, 'YXZ');
+      if (rig.mixer && rig.customActions) {
+        let desired = rig.customActions.idle;
+        if (isVictory || (isLobbyPosing && this.lobbyPoseName === 'victory')) desired = rig.customActions.victory;
+        else if (f.state === 'hurt' || f.state === 'knocked' || f.state === 'dead') desired = rig.customActions.hurt;
+        else if (f.state === 'attack' || f.state === 'special' || isLobbyPosing) desired = rig.customActions.attack;
+        else if (!f.onGround) desired = rig.customActions.jump;
+        else if (f.state === 'move' || f.state === 'dash' || f.state === 'roll') desired = rig.customActions.move;
+
+        if (desired && desired !== rig.activeCustomAction) {
+          desired.reset().fadeIn(0.14).play();
+          if (rig.activeCustomAction) rig.activeCustomAction.fadeOut(0.14);
+          rig.activeCustomAction = desired;
+        }
+        rig.mixer.update(dt);
+      }
+    }
+
     rig.headGroup.rotation.set(a.hp, a.hy, 0, 'YXZ');
 
     rig.lArm.rotation.set(a.lap, 0, a.lar);
@@ -5290,45 +5880,33 @@ export class Scene3D {
     if (rig.whiteFlashActive === active) return;
     rig.whiteFlashActive = active;
     if (rig.faceDecal) rig.faceDecal.visible = !active;
-    rig.body.traverse((obj) => {
-      if (!obj.isMesh) return;
-      if (obj === rig.faceDecal || obj === rig.slashMesh || obj === rig.slashCoreMesh || obj === rig.slashWaveMesh) return;
-      if (obj.material === this.outlineMat) return;
-      if (rig.aura && (obj === rig.aura || obj.parent === rig.aura)) return;
-      if (active) {
-        if (obj.userData._origMat === undefined) obj.userData._origMat = obj.material;
-        obj.material = this._hitFlashMat;
-      } else if (obj.userData._origMat !== undefined) {
-        obj.material = obj.userData._origMat;
-        delete obj.userData._origMat;
-      }
-    });
+    const applyFlash = (group) => {
+      if (!group) return;
+      group.traverse((obj) => {
+        if (!obj.isMesh) return;
+        if (obj === rig.faceDecal || obj === rig.slashMesh || obj === rig.slashCoreMesh || obj === rig.slashWaveMesh) return;
+        if (obj.userData?.isOutline || obj.material === this.outlineMat) return;
+        if (rig.aura && (obj === rig.aura || obj.parent === rig.aura)) return;
+        if (active) {
+          if (obj.userData._origMat === undefined) obj.userData._origMat = obj.material;
+          obj.material = this._hitFlashMat;
+        } else if (obj.userData._origMat !== undefined) {
+          obj.material = obj.userData._origMat;
+          delete obj.userData._origMat;
+        }
+      });
+    };
+    applyFlash(rig.body);
+    if (rig.customModel) applyFlash(rig.customModel);
   }
 
   // =========================================================================
-  // MAIN SYNC & RENDER PIPELINE
+  // DYNAMIC CAMERA FRAMING (16:9 LANDSCAPE BATTLE CAMERA + KO ZOOM + VICTORY ORBIT)
   // =========================================================================
-  syncAndRender(game, camState, stage) {
-    this.buildStage(stage);
-
-    // Accurate per-frame dt (freezes cleanly when paused)
-    let dt = game.time - this._lastGameTime;
-    if (this._lastGameTime === 0 && dt > 0.1) dt = 0.016;
-    dt = Math.max(0, Math.min(0.05, dt));
-    this._lastGameTime = game.time;
-
-    // Lobby 360° Turntable inertia & showcase pose timer
-    if (game.phase === 'lobby') {
-      if (this.lobbyYawOverride && Math.abs(this.lobbyYawVel) > 0.001) {
-        this.lobbyYaw += this.lobbyYawVel * dt;
-        this.lobbyYawVel *= Math.pow(0.04, dt);
-      }
-      if (this.lobbyPoseTimer > 0) {
-        this.lobbyPoseTimer = Math.max(0, this.lobbyPoseTimer - dt);
-      }
-    } else {
-      this.lobbyPoseTimer = 0;
-    }
+  _updateCamera(game, camState, stage, dt) {
+    const aspect = this.width / Math.max(1, this.height);
+    this.isLandscape = aspect > 1.15;
+    this._baseFov = this.isLandscape ? 42 : 52;
 
     // Update Dramatic Zoom timer & smooth blend factor
     if (this.dramaZoom.active) {
@@ -5338,13 +5916,54 @@ export class Scene3D {
     const targetDrama = this.dramaZoom.active ? this.dramaZoom.strength : 0;
     this.dramaZoom.curStrength += (targetDrama - this.dramaZoom.curStrength) * Math.min(1, dt * 10);
 
-    // Compute Final Camera Transform (Normal -> Dramatic KO Zoom -> Victory Podium Orbit!)
+    // Base camera transform from game state
     let cx = camState.x + camState.shakeX;
     let cy = camState.y + camState.shakeY;
     let cz = camState.z;
     let tx = camState.tx;
     let ty = camState.ty;
     let tz = camState.tz;
+
+    // 16:9 Horizontal Landscape Fighting-Game Camera Framing:
+    // Lower dramatic pitch, wider horizontal margin showing BOTH fighters + left/right Ring-Out edges,
+    // and clean vertical elevation so bottom touch controls never obstruct the fight!
+    if (this.isLandscape && game.phase !== 'lobby' && game.phase !== 'gameover') {
+      const alive = (game.fighters || []).filter((f) => !f.eliminated && f.state !== 'dead');
+      let spanX = 240;
+      if (alive.length >= 2) {
+        let minX = Infinity, maxX = -Infinity;
+        for (const f of alive) {
+          if (f.x < minX) minX = f.x;
+          if (f.x > maxX) maxX = f.x;
+        }
+        spanX = Math.max(240, maxX - minX);
+      }
+      // Ensure wide horizontal framing covers both fighters + left/right Ring-Out edge margins
+      const mainPlat = stage?.platforms?.find((p) => p.isMain);
+      const stageSpan = mainPlat ? Math.min(580, mainPlat.w * 0.94) : 500;
+      const desiredHalfW = Math.max(spanX * 0.56 + 115, stageSpan * 0.54);
+      const tanHalfV = Math.tan(THREE.MathUtils.degToRad(this._baseFov * 0.5));
+      const tanHalfH = tanHalfV * aspect;
+      const minDistForEdges = desiredHalfW / Math.max(0.45, tanHalfH);
+
+      const relZ = Math.max(300, cz - tz);
+      const relY = Math.max(150, cy - ty);
+      const curDist = Math.hypot(relY, relZ);
+      const rawTargetDist = Math.max(curDist, Math.min(620, minDistForEdges));
+      if (!Number.isFinite(this._landscapeDist)) this._landscapeDist = rawTargetDist;
+      else this._landscapeDist += (rawTargetDist - this._landscapeDist) * Math.min(1, dt * 6.5);
+      const targetDist = this._landscapeDist;
+      const distScale = targetDist / Math.max(1, curDist);
+
+      // Slightly lower heroic Brawlhalla/GetAmped pitch angle (~25-27 deg) & lift arena above bottom touch HUD
+      ty = Math.min(ty, -12);
+      const pitchY = Math.min(relY * distScale, targetDist * 0.455);
+      const pullZ = Math.sqrt(Math.max(10000, targetDist * targetDist - pitchY * pitchY));
+      cy = ty + pitchY + camState.shakeY;
+      cz = tz + pullZ;
+    } else {
+      this._landscapeDist = undefined;
+    }
 
     if (game.phase === 'gameover') {
       // Heroic Victory Podium Camera Orbit around the winning survivor!
@@ -5353,12 +5972,12 @@ export class Scene3D {
                   || game.fighters.find((x) => !x.eliminated && x.state !== 'dead')
                   || game.fighters[0];
       if (winner) {
-        const orbitR = this.height > this.width ? 195 : 170;
+        const orbitR = this.isLandscape ? 162 : 195;
         const wx = winner.x;
         const wy = winner.y + 24;
         const wz = winner.z;
         const targetCamX = wx + Math.sin(this.victoryOrbitAngle) * orbitR;
-        const targetCamY = wy + 62;
+        const targetCamY = wy + (this.isLandscape ? 52 : 62);
         const targetCamZ = wz + Math.cos(this.victoryOrbitAngle) * orbitR;
         cx = cx + (targetCamX - cx) * 0.72;
         cy = cy + (targetCamY - cy) * 0.72;
@@ -5396,9 +6015,38 @@ export class Scene3D {
     this.camera.position.set(cx, cy, cz);
     this.camera.lookAt(tx, ty, tz);
     this.camera.updateMatrixWorld();
-    this.sunLight.position.set(tx + 260, 520, tz + 260);
+    this.sunLight.position.set(tx + 245, 505, tz + 285);
     this.sunLight.target.position.set(tx, 0, tz);
     this.sunLight.target.updateMatrixWorld();
+  }
+
+  // =========================================================================
+  // MAIN SYNC & RENDER PIPELINE
+  // =========================================================================
+  syncAndRender(game, camState, stage) {
+    this.buildStage(stage);
+
+    // Accurate per-frame dt (freezes cleanly when paused)
+    let dt = game.time - this._lastGameTime;
+    if (this._lastGameTime === 0 && dt > 0.1) dt = 0.016;
+    dt = Math.max(0, Math.min(0.05, dt));
+    this._lastGameTime = game.time;
+
+    // Lobby 360° Turntable inertia & showcase pose timer
+    if (game.phase === 'lobby') {
+      if (this.lobbyYawOverride && Math.abs(this.lobbyYawVel) > 0.001) {
+        this.lobbyYaw += this.lobbyYawVel * dt;
+        this.lobbyYawVel *= Math.pow(0.04, dt);
+      }
+      if (this.lobbyPoseTimer > 0) {
+        this.lobbyPoseTimer = Math.max(0, this.lobbyPoseTimer - dt);
+      }
+    } else {
+      this.lobbyPoseTimer = 0;
+    }
+
+    // Update Camera (16:9 Landscape Framing -> Dramatic KO Zoom -> Victory Podium Orbit)
+    this._updateCamera(game, camState, stage, dt);
 
     // Subtle living motion on Painted Panoramic Horizon Backdrop & Animated Ring-Out Danger Strips
     if (this.backdropMesh) {

@@ -12,6 +12,9 @@ const UI_SVG = (body) =>
 
 export const LOGO_ART_URL = '/art/logo.webp';
 export const DASHBOARD_BG_URL = '/art/dashboard_bg.webp';
+export const HOME_SKY_BG_URL = '/art/home_sky_bg.webp';
+export const PATCH_ACTION_URL = '/art/patch_action.webp';
+export const PATCH_LEGENDS_URL = '/art/patch_legends.webp';
 export const WAITING_BG_URL = '/art/waiting_bg.webp';
 
 export const SKIN_ART_URLS = Object.freeze({
@@ -378,6 +381,15 @@ export const UI_ICONS = Object.freeze({
       '<circle cx="9" cy="6.5" r="2.2" fill="#0f172a" stroke="currentColor" stroke-width="1.85"/>',
       '<circle cx="15.5" cy="12" r="2.2" fill="#0f172a" stroke="currentColor" stroke-width="1.85"/>',
       '<circle cx="10.5" cy="17.5" r="2.2" fill="#0f172a" stroke="currentColor" stroke-width="1.85"/>',
+    ].join('')
+  ),
+
+  /** Fullscreen landscape / rotate-to-horizontal mobile icon */
+  landscape: UI_SVG(
+    [
+      '<rect x="2.6" y="6.2" width="18.8" height="11.6" rx="2.2" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.85"/>',
+      '<path d="M6.2 9.4V8.4h2.2M17.8 9.4V8.4h-2.2M6.2 14.6v1h2.2M17.8 14.6v1h-2.2" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<circle cx="19.1" cy="12" r="0.9" fill="currentColor"/>',
     ].join('')
   ),
 });
